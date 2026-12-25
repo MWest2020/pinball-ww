@@ -1,0 +1,540 @@
+// Pure game state, modes (Calm & Classic), scoring, skill shot, multiball launcher,
+// nudge/tilt, and table rule dispatch (no DOM).
+
+import {
+  STEP,
+  BASE_GRAVITY,
+  PULL_FULL,
+  TAP_POWER,
+  PLUNGER_TOP,
+  LANE_CX,
+  R,
+  FLIP_REST,
+  createRng,
+  createBall,
+  placeBallOnPlunger,
+  launchSpeed,
+  stepPhysics,
+} from './physics.js';
+import { getTable } from './tables/index.js';
+
+export const MODES = Object.freeze(['calm', 'classic']);
+export const CLASSIC_BALLS = 3;
+export const CLASSIC_BALL_SAVER = 8.0; // seconds after launch
+export const EXTRA_BALL_SCORE = 12000; // classic mode extra ball threshold (max 1 per game)
+export const RETURN_PAUSE = 0.95; // soft pause in calm mode / between balls
+export const SAVER_RETURN_PAUSE = 0.45;
+export const SKILL_CYCLE_PERIOD = 1.15; // seconds per lit top rollover lane shift
+
+/** Create a brand-new game session for `tableId` ('lantern'|'tide'|'atlas') and `mode` ('calm'|'classic'). */
+export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
+  const cleanMode = mode === 'classic' ? 'classic' : 'calm';
+  const entry = getTable(tableId);
+  const def = entry.def;
+  const geo = entry.buildGeo();
+  const seed = options.seed ?? 1337;
+  const rand = options.rand || createRng(seed);
+
+  const gravityScale = cleanMode === 'calm' ? 0.85 : 1.0;
+  const gravity = BASE_GRAVITY * def.gravityMult * gravityScale;
+
+  const firstBall = createBall(LANE_CX, PLUNGER_TOP - R, 0, 0);
+  const world = {
+    geo,
+    gravity,
+    bumperKick: def.bumperKick,
+    slingKick: def.slingKick,
+    outlaneSaver: cleanMode === 'calm',
+    currentField: null,
+    balls: [firstBall],
+    plungerBall: firstBall,
+    flippers: {
+      left: { a: FLIP_REST, w: 0, up: false },
+      right: { a: FLIP_REST, w: 0, up: false },
+    },
+    dropTargets: Object.create(null),
+    scoopBusy: Object.create(null),
+    cool: Object.create(null),
+    time: 0,
+    maxSubsteps: 0,
+    resets: 0,
+  };
+
+  for (const dt of geo.dropTargets) {
+    world.dropTargets[dt.id] = false;
+  }
+
+  const game = {
+    tableId: def.id,
+    tableEntry: entry,
+    tableDef: def,
+    mode: cleanMode,
+    world,
+    tableState: entry.createState(),
+    rand,
+
+    // Mode & ball progression
+    phase: 'ready', // 'ready' | 'playing' | 'returning' | 'gameover'
+    score: 0,
+    ballNumber: 1,
+    totalBalls: cleanMode === 'classic' ? CLASSIC_BALLS : Infinity,
+    extraBallEarned: false,
+    drains: 0,
+    ballsSaved: 0,
+    ballSaverLeft: 0,
+    returnTimer: 0,
+    returnWasSave: false,
+
+    // Plunger
+    pull: 0,
+    pulling: false,
+
+    // Skill shot & top rollover lanes
+    topLanes: [false, false, false],
+    skillLane: 1,
+    skillTimer: 0,
+    skillActive: true,
+
+    // Multiball auto-launcher queue
+    pendingLaunches: 0,
+    launchQueueTimer: 0,
+
+    // Classic nudge & tilt
+    tiltHeat: 0,
+    tiltWarnings: 0,
+    tilted: false,
+    nudgeCool: 0,
+
+    // Visual/audio events collected during step
+    frameEvents: [],
+    prevInput: { left: false, right: false, pull: false },
+    accumulator: 0,
+
+    // Helpers exposed to table rule handlers
+    addScore(pts) {
+      if (this.tilted || pts <= 0) return;
+      this.score += Math.round(pts);
+      if (
+        this.mode === 'classic' &&
+        !this.extraBallEarned &&
+        this.score >= EXTRA_BALL_SCORE
+      ) {
+        this.grantExtraBall();
+      }
+    },
+    grantExtraBall() {
+      if (this.mode !== 'classic' || this.extraBallEarned) return;
+      this.extraBallEarned = true;
+      this.totalBalls += 1;
+      this.frameEvents.push({
+        kind: 'label',
+        key: 'label.extraBall',
+        points: 0,
+        x: 254,
+        y: 360,
+        important: true,
+      });
+      this.frameEvents.push({ kind: 'extraBall' });
+    },
+    awardExtraBallEligible() {
+      if (this.mode === 'classic' && !this.extraBallEarned) {
+        this.grantExtraBall();
+      }
+    },
+    queueMultiball(count) {
+      this.pendingLaunches += Math.max(0, count);
+      if (this.launchQueueTimer <= 0) this.launchQueueTimer = 0.25;
+    },
+  };
+
+  placeBallOnPlunger(firstBall, 0);
+  return game;
+}
+
+/** Whether the ball saver (launch saver or multiball saver) is currently active. */
+export function isBallSaverActive(game) {
+  if (game.ballSaverLeft > 0) return true;
+  if (game.tableState && game.tableState.multiballSaverLeft > 0) return true;
+  return false;
+}
+
+/** Apply a gentle physical nudge (Classic mode only; triggers tilt warnings if abused). */
+export function triggerNudge(game, dirX = 0) {
+  if (game.phase !== 'playing' || game.tilted) return false;
+  if (game.mode === 'calm') return false; // Calm mode has no tilt/nudge needed
+  if (game.nudgeCool > 0) return false;
+
+  game.nudgeCool = 0.25;
+  game.tiltHeat += 1.0;
+
+  if (game.tiltHeat >= 2.65) {
+    game.tilted = true;
+    game.tiltWarnings = 3;
+    game.frameEvents.push({ kind: 'tilt' });
+    game.frameEvents.push({
+      kind: 'label',
+      key: 'label.tilt',
+      points: 0,
+      x: 254,
+      y: 440,
+      important: true,
+    });
+    return true;
+  }
+
+  const dx = dirX === 0 ? (game.rand() < 0.5 ? -1 : 1) : Math.sign(dirX);
+  for (let i = 0; i < game.world.balls.length; i++) {
+    const b = game.world.balls[i];
+    if (b.scoopId || b === game.world.plungerBall) continue;
+    b.vx += dx * 95;
+    b.vy -= 75;
+  }
+
+  game.frameEvents.push({ kind: 'nudge', dx });
+  if (game.tiltHeat >= 1.55) {
+    game.tiltWarnings++;
+    game.frameEvents.push({ kind: 'tiltWarning' });
+    game.frameEvents.push({
+      kind: 'label',
+      key: 'label.tiltWarning',
+      points: 0,
+      x: 254,
+      y: 440,
+    });
+  }
+  return true;
+}
+
+/** Serve a fresh ball onto the plunger. */
+function serveNextBall(game) {
+  const b = createBall(LANE_CX, PLUNGER_TOP - R, 0, 0);
+  placeBallOnPlunger(b, 0);
+  game.world.balls = [b];
+  game.world.plungerBall = b;
+  game.world.scoopBusy = Object.create(null);
+  game.phase = 'ready';
+  game.pull = 0;
+  game.pulling = false;
+  game.skillActive = true;
+  game.tilted = false;
+  game.tiltHeat = 0;
+  game.tiltWarnings = 0;
+  game.frameEvents.push({ kind: 'ballReady', ballNumber: game.ballNumber });
+}
+
+/** Launch an extra ball automatically up the shooter lane (for multiball / saved launch). */
+function autoLaunchBall(game, power = 0.72) {
+  const b = createBall(LANE_CX, PLUNGER_TOP - R, 0, 0);
+  placeBallOnPlunger(b, 0);
+  b.vy = -launchSpeed(power, game.world.gravity);
+  b.ridingLaunch = true;
+  game.world.balls.push(b);
+  game.frameEvents.push({ kind: 'launch', power, auto: true });
+}
+
+/** Handle a single ball draining below the flippers. */
+function handleBallDrain(game, ballId) {
+  const idx = game.world.balls.findIndex((b) => b.id === ballId);
+  if (idx >= 0) {
+    game.world.balls.splice(idx, 1);
+  }
+
+  // If multiball saver is active while multiball is running, auto-relaunch the drained ball!
+  if (
+    game.tableState &&
+    game.tableState.multiball &&
+    game.tableState.multiballSaverLeft > 0 &&
+    !game.tilted
+  ) {
+    game.ballsSaved++;
+    game.queueMultiball(1);
+    game.frameEvents.push({ kind: 'ballSaved' });
+    game.frameEvents.push({ kind: 'label', key: 'label.ballSaved', points: 0, x: 254, y: 760 });
+    return;
+  }
+
+  // If other balls are still in play (or queued to launch), keep playing!
+  if (game.world.balls.length > 0 || game.pendingLaunches > 0) {
+    game.frameEvents.push({ kind: 'extraBallDrain' });
+    return;
+  }
+
+  // Last ball drained!
+  if (game.mode === 'calm') {
+    game.drains++;
+    game.phase = 'returning';
+    game.returnWasSave = true;
+    game.returnTimer = RETURN_PAUSE;
+    game.frameEvents.push({ kind: 'drain', calm: true });
+    game.frameEvents.push({ kind: 'label', key: 'label.ballReturns', points: 0, x: 254, y: 740 });
+    return;
+  }
+
+  // Classic mode: check 8-second launch ball saver (disabled if tilted)
+  if (!game.tilted && game.ballSaverLeft > 0) {
+    game.ballsSaved++;
+    game.ballSaverLeft = 0;
+    game.phase = 'returning';
+    game.returnWasSave = true;
+    game.returnTimer = SAVER_RETURN_PAUSE;
+    game.frameEvents.push({ kind: 'ballSaved' });
+    game.frameEvents.push({ kind: 'label', key: 'label.ballSaved', points: 0, x: 254, y: 740 });
+    return;
+  }
+
+  // Classic mode: real ball lost
+  game.drains++;
+  game.frameEvents.push({ kind: 'drain', calm: false });
+
+  if (game.ballNumber >= game.totalBalls) {
+    game.phase = 'gameover';
+    game.frameEvents.push({ kind: 'gameover', score: game.score });
+  } else {
+    game.ballNumber++;
+    game.phase = 'returning';
+    game.returnWasSave = false;
+    game.returnTimer = RETURN_PAUSE;
+  }
+}
+
+/** Run one fixed 240 Hz step of the full game (physics + rules + modes). */
+export function stepFixed(game, input = {}) {
+  const stepEvents = [];
+  if (game.phase === 'gameover') return stepEvents;
+
+  // Decay tilt heat & nudge cooldown
+  if (game.nudgeCool > 0) game.nudgeCool = Math.max(0, game.nudgeCool - STEP);
+  if (game.tiltHeat > 0) game.tiltHeat = Math.max(0, game.tiltHeat - STEP * 0.38);
+
+  // Classic launch ball saver countdown (only ticks while ball is actively in play)
+  if (game.phase === 'playing' && game.ballSaverLeft > 0) {
+    game.ballSaverLeft = Math.max(0, game.ballSaverLeft - STEP);
+  }
+
+  // Skill shot lane indicator cycles smoothly while ready or riding launch
+  if (game.skillActive) {
+    game.skillTimer += STEP;
+    if (game.skillTimer >= SKILL_CYCLE_PERIOD) {
+      game.skillTimer -= SKILL_CYCLE_PERIOD;
+      game.skillLane = (game.skillLane + 1) % 3;
+    }
+  }
+
+  // Handle ball return pause
+  if (game.phase === 'returning') {
+    game.returnTimer -= STEP;
+    if (game.returnTimer <= 0) {
+      if (game.returnWasSave && game.mode === 'classic') {
+        // Saved ball launches straight back onto playfield
+        game.phase = 'playing';
+        game.world.balls = [];
+        game.world.plungerBall = null;
+        autoLaunchBall(game, 0.68);
+      } else {
+        serveNextBall(game);
+      }
+    }
+    game.prevInput.left = !!input.left;
+    game.prevInput.right = !!input.right;
+    game.prevInput.pull = !!input.pull;
+    return game.frameEvents;
+  }
+
+  // Handle plunger pull & release when ready
+  if (game.phase === 'ready' && game.world.plungerBall) {
+    if (input.pull) {
+      game.pulling = true;
+      if (typeof input.pullAmount === 'number') {
+        game.pull = Math.max(0, Math.min(1, input.pullAmount));
+      } else {
+        game.pull = Math.min(1, game.pull + STEP / PULL_FULL);
+      }
+      placeBallOnPlunger(game.world.plungerBall, game.pull);
+    } else if (game.pulling) {
+      const p = TAP_POWER + (1 - TAP_POWER) * game.pull;
+      const b = game.world.plungerBall;
+      game.pulling = false;
+      game.pull = 0;
+      placeBallOnPlunger(b, 0);
+      b.vy = -launchSpeed(p, game.world.gravity);
+      b.ridingLaunch = true;
+      game.world.plungerBall = null;
+      game.phase = 'playing';
+      if (game.mode === 'classic') {
+        game.ballSaverLeft = CLASSIC_BALL_SAVER;
+      }
+      game.frameEvents.push({ kind: 'launch', power: p, auto: false });
+    } else {
+      placeBallOnPlunger(game.world.plungerBall, 0);
+    }
+  }
+
+  // Auto-launch queued multiball balls smoothly
+  if (game.pendingLaunches > 0) {
+    game.launchQueueTimer -= STEP;
+    if (game.launchQueueTimer <= 0) {
+      game.pendingLaunches--;
+      game.launchQueueTimer = 0.45;
+      autoLaunchBall(game, 0.72 + game.rand() * 0.16);
+    }
+  }
+
+  // Step physics
+  const physInput = {
+    left: !!input.left,
+    right: !!input.right,
+    pull: !!input.pull,
+    tilted: game.tilted,
+  };
+  const physEvents = stepPhysics(game.world, physInput, game.rand);
+
+  const emitLabel = (key, points, x, y, important = false) => {
+    game.frameEvents.push({ kind: 'label', key, points, x, y, important });
+  };
+  const addScore = (pts) => game.addScore(pts);
+
+  // Process physics events
+  for (let i = 0; i < physEvents.length; i++) {
+    const ev = physEvents[i];
+    game.frameEvents.push(ev);
+
+    if (ev.kind === 'flip') {
+      // Flipper lane-change: shift top rollover lights left/right
+      if (game.phase === 'playing' && !game.tilted) {
+        const L = game.topLanes;
+        if (L[0] || L[1] || L[2]) {
+          if (ev.side === 'left') {
+            game.topLanes = [L[1], L[2], L[0]];
+          } else {
+            game.topLanes = [L[2], L[0], L[1]];
+          }
+          game.frameEvents.push({ kind: 'laneShift', side: ev.side });
+        }
+      }
+    } else if (ev.kind === 'lane') {
+      if (!game.tilted) {
+        // Skill shot check!
+        if (ev.fromLaunch && game.skillActive && ev.index === game.skillLane) {
+          game.skillActive = false;
+          addScore(500);
+          emitLabel('label.skillShot', 500, ev.x, ev.y + 34, true);
+          game.frameEvents.push({ kind: 'skillShot', index: ev.index });
+        } else {
+          game.skillActive = false;
+          addScore(100);
+        }
+        // Light the rollover lane
+        if (!game.topLanes[ev.index]) {
+          game.topLanes[ev.index] = true;
+          if (game.topLanes[0] && game.topLanes[1] && game.topLanes[2]) {
+            addScore(350);
+            game.topLanes = [false, false, false];
+            game.tableEntry.onEvent(
+              game,
+              { kind: 'lanesComplete', x: ev.x, y: ev.y },
+              addScore,
+              emitLabel,
+            );
+          }
+        }
+      }
+    } else if (ev.kind === 'returnedToPlunger') {
+      // Soft launch rolled back onto plunger: let player launch again
+      if (game.world.balls.length === 1) {
+        const b = game.world.balls[0];
+        placeBallOnPlunger(b, 0);
+        game.world.plungerBall = b;
+        game.phase = 'ready';
+        game.pull = 0;
+        game.pulling = false;
+        game.skillActive = true;
+      } else {
+        const b = game.world.balls.find((x) => x.id === ev.ballId);
+        if (b) {
+          b.vy = -launchSpeed(0.75, game.world.gravity);
+        }
+      }
+    } else if (ev.kind === 'outsideReset') {
+      const b = game.world.balls.find((x) => x.id === ev.ballId);
+      if (b) {
+        if (game.world.balls.length === 1) {
+          placeBallOnPlunger(b, 0);
+          game.world.plungerBall = b;
+          game.phase = 'ready';
+        } else {
+          b.x = LANE_CX;
+          b.y = PLUNGER_TOP - R;
+          b.vx = 0;
+          b.vy = -launchSpeed(0.75, game.world.gravity);
+          b.layer = 0;
+          b.rampId = null;
+          b.gate = false;
+        }
+      }
+    } else if (ev.kind === 'drain') {
+      handleBallDrain(game, ev.ballId);
+    } else if (!game.tilted) {
+      game.tableEntry.onEvent(game, ev, addScore, emitLabel);
+    }
+  }
+
+  // Step table-specific timers & signature mechanics (scoops, current field, spinner, telescope)
+  const tableEvents = [];
+  game.tableEntry.step(game, tableEvents, input);
+  for (let i = 0; i < tableEvents.length; i++) {
+    game.frameEvents.push(tableEvents[i]);
+  }
+
+  game.prevInput.left = !!input.left;
+  game.prevInput.right = !!input.right;
+  game.prevInput.pull = !!input.pull;
+  return game.frameEvents;
+}
+
+/**
+ * Advance the game by frame delta `dt` seconds using a fixed-step 240 Hz accumulator
+ * (clamped at 0.05 s to avoid spiral of death on tab switches).
+ * Returns all events emitted during this frame.
+ */
+export function stepGame(game, input, dt) {
+  game.frameEvents = [];
+  const clamped = Math.min(0.05, Math.max(0, dt));
+  game.accumulator += clamped;
+  while (game.accumulator >= STEP) {
+    stepFixed(game, input);
+    game.accumulator -= STEP;
+  }
+  return game.frameEvents;
+}
+
+/** Pure snapshot for HUD and `?test` inspection. */
+export function getGameSnapshot(game) {
+  return {
+    table: game.tableId,
+    mode: game.mode,
+    phase: game.phase,
+    score: game.score,
+    ballNumber: game.ballNumber,
+    totalBalls: game.mode === 'classic' ? game.totalBalls : null,
+    extraBallEarned: game.extraBallEarned,
+    ballSaverActive: isBallSaverActive(game),
+    outlaneSaver: game.world.outlaneSaver,
+    tilted: game.tilted,
+    time: Number(game.world.time.toFixed(3)),
+    maxSubsteps: game.world.maxSubsteps,
+    resets: game.world.resets,
+    topLanes: [...game.topLanes],
+    skillLane: game.skillLane,
+    balls: game.world.balls.map((b) => ({
+      id: b.id,
+      x: Math.round(b.x * 10) / 10,
+      y: Math.round(b.y * 10) / 10,
+      vx: Math.round(b.vx),
+      vy: Math.round(b.vy),
+      layer: b.layer,
+      rampId: b.rampId,
+      scoopId: b.scoopId,
+    })),
+    tableState: { ...game.tableState },
+  };
+}

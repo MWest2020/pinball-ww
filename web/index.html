@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#111d30" />
+    <meta name="description" content="Calm, ad-free pinball for all ages by Westerweel Works." />
+    <title>Stillwater Pinball</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <main id="app" class="app">
+      <!-- Title & Table Select Menu -->
+      <section id="menu-screen" class="menu-screen" aria-label="Menu">
+        <header class="menu-header">
+          <div class="brand">
+            <h1 id="app-title" class="brand__title">Stillwater Pinball</h1>
+            <p id="app-subtitle" class="brand__subtitle">Calm, ad-free pinball for all ages</p>
+          </div>
+          <nav class="menu-actions" aria-label="Options">
+            <button id="btn-help" type="button" class="pill-btn">How to play</button>
+            <button id="btn-settings" type="button" class="pill-btn">Settings</button>
+          </nav>
+        </header>
+
+        <section class="mode-bar" aria-label="Game mode">
+          <div class="mode-bar__top">
+            <span id="mode-label" class="mode-bar__label">Mode</span>
+            <div class="segmented" role="group">
+              <button id="mode-calm" type="button" class="segmented__btn is-active">Calm</button>
+              <button id="mode-classic" type="button" class="segmented__btn">Classic</button>
+            </div>
+          </div>
+          <p id="mode-desc" class="mode-bar__desc"></p>
+        </section>
+
+        <section id="table-grid" class="table-grid" aria-label="Tables"></section>
+
+        <footer class="menu-footer">
+          <span id="app-credit" class="credit">Westerweel Works</span>
+        </footer>
+      </section>
+
+      <!-- Active Table Screen -->
+      <section id="game-screen" class="game-screen is-hidden" aria-label="Pinball table">
+        <header class="hud">
+          <div class="hud__group">
+            <div class="hud__score-box">
+              <span id="hud-score-label" class="hud__label">Score</span>
+              <span id="hud-score" class="hud__score">0</span>
+            </div>
+            <span id="hud-ball" class="hud__pill">Calm</span>
+            <span id="hud-feature" class="hud__pill hud__pill--feature"></span>
+          </div>
+          <button id="btn-pause" type="button" class="hud__pause">Pause</button>
+        </header>
+
+        <div id="play-area" class="play-area">
+          <canvas id="table-canvas" class="table-canvas"></canvas>
+        </div>
+      </section>
+
+      <!-- Modal Layer (Pause, Game Over, Settings, How to Play) -->
+      <div id="modal-backdrop" class="modal-backdrop is-hidden" role="dialog" aria-modal="true">
+        <div id="pause-modal" class="modal-card is-hidden">
+          <h2 id="pause-title" class="modal-card__title">Paused</h2>
+          <div class="modal-stack">
+            <button id="btn-resume" type="button" class="btn-primary">Resume</button>
+            <button id="btn-restart" type="button" class="btn-secondary">Restart</button>
+            <button id="btn-pause-sound" type="button" class="btn-secondary">Sound: On</button>
+            <button id="btn-pause-help" type="button" class="btn-secondary">How to play</button>
+            <button id="btn-pause-menu" type="button" class="btn-ghost">Back to menu</button>
+          </div>
+        </div>
+
+        <div id="gameover-modal" class="modal-card is-hidden">
+          <h2 id="gameover-title" class="modal-card__title">Game finished</h2>
+          <p id="gameover-new-best" class="badge-new-best is-hidden">New best score</p>
+          <dl class="score-summary">
+            <div class="score-summary__row">
+              <dt id="gameover-score-label">Score</dt>
+              <dd id="gameover-score">0</dd>
+            </div>
+            <div class="score-summary__row">
+              <dt id="gameover-best-label">Best score</dt>
+              <dd id="gameover-best">0</dd>
+            </div>
+          </dl>
+          <div class="modal-stack">
+            <button id="btn-play-again" type="button" class="btn-primary">Play again</button>
+            <button id="btn-gameover-menu" type="button" class="btn-secondary">Tables</button>
+          </div>
+        </div>
+
+        <div id="settings-modal" class="modal-card is-hidden">
+          <h2 id="settings-title" class="modal-card__title">Settings</h2>
+          <div class="setting-row">
+            <span id="settings-sound-label" class="setting-row__label">Sound</span>
+            <div class="segmented" role="group">
+              <button id="btn-sound-on" type="button" class="segmented__btn is-active">On</button>
+              <button id="btn-sound-off" type="button" class="segmented__btn">Off</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span id="settings-lang-label" class="setting-row__label">Language</span>
+            <div class="segmented" role="group">
+              <button id="btn-lang-en" type="button" class="segmented__btn is-active">English</button>
+              <button id="btn-lang-nl" type="button" class="segmented__btn">Nederlands</button>
+            </div>
+          </div>
+          <div class="modal-stack">
+            <button id="btn-settings-close" type="button" class="btn-primary">Done</button>
+          </div>
+        </div>
+
+        <div id="help-modal" class="modal-card modal-card--wide is-hidden">
+          <h2 id="help-title" class="modal-card__title">How to play</h2>
+          <div class="help-content">
+            <h3 id="help-touch-title" class="help-heading">Touch</h3>
+            <p id="help-touch-body" class="help-text"></p>
+            <h3 id="help-keys-title" class="help-heading">Keyboard</h3>
+            <p id="help-keys-body" class="help-text"></p>
+            <h3 id="help-tips-title" class="help-heading">Ball control</h3>
+            <p id="help-tips-body" class="help-text"></p>
+            <ul id="help-tables-list" class="help-list"></ul>
+          </div>
+          <div class="modal-stack">
+            <button id="btn-help-close" type="button" class="btn-primary">Got it</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
