@@ -1,0 +1,80 @@
+// Offline-first cache-first service worker with versioned cache name.
+const CACHE_NAME = 'pinball-ww-v1';
+
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './app.css',
+  './manifest.webmanifest',
+  './icon.svg',
+  './js/main.js',
+  './js/physics.js',
+  './js/game.js',
+  './js/render.js',
+  './js/input.js',
+  './js/audio.js',
+  './js/i18n.js',
+  './js/storage.js',
+  './js/tables/common.js',
+  './js/tables/lantern.js',
+  './js/tables/tide.js',
+  './js/tables/atlas.js',
+  './js/tables/index.js',
+];
+
+const OPTIONAL_ART = [
+  './img/cover-lantern.webp',
+  './img/cover-tide.webp',
+  './img/cover-atlas.webp',
+  './img/field-lantern.webp',
+  './img/field-tide.webp',
+  './img/field-atlas.webp',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(CORE_ASSETS);
+      // Pre-cache optional art best-effort so install succeeds even if images are absent
+      await Promise.all(
+        OPTIONAL_ART.map((url) =>
+          fetch(url)
+            .then((res) => (res.ok ? cache.put(url, res) : null))
+            .catch(() => null),
+        ),
+      );
+      self.skipWaiting();
+    }),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      });
+    }),
+  );
+});

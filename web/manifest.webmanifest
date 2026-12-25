@@ -1,0 +1,19 @@
+{
+  "name": "Stillwater Pinball",
+  "short_name": "Pinball",
+  "description": "Calm, ad-free pinball for all ages by Westerweel Works.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e1828",
+  "theme_color": "#111d30",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
