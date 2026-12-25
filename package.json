@@ -1,0 +1,13 @@
+{
+  "name": "pinball-ww",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Calm, ad-free pinball for all ages. Browser prototype (Westerweel Works).",
+  "license": "EUPL-1.2",
+  "type": "module",
+  "scripts": {
+    "serve": "node tools/serve.mjs 8095",
+    "test": "node --test tests/unit/",
+    "check": "for f in $(find web -name '*.js'); do node --check \"$f\" || exit 1; done && node --test tests/unit/"
+  }
+}

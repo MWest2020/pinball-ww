@@ -1,0 +1,6 @@
+pinball-ww (working name), Westerweel Works. Licensed under the EUPL-1.2 (see LICENSE).
+
+The ball physics approach (fixed-step substepping, circle-versus-segment contacts, the moving flipper's surface velocity in
+the bounce) follows the Flipperkast game in MWest2020/bazibo (MIT, same maker).
+
+No third-party code, fonts, sounds or images. Table art is original (generated for this project or drawn as vectors).

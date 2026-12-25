@@ -1,0 +1,22 @@
+# Syntax check of every script and the unit tests (physics, tables, modes, strings) on every push and pull request.
+# No dependencies, no deploy from CI: the private preview is deployed by hand (docs/how-to/preview.md).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: syntax
+        run: for f in $(find web -name '*.js'); do node --check "$f"; done
+      - name: unit tests
+        run: npm test
