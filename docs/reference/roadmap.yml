@@ -21,7 +21,11 @@ items:
     evidence: "PR #2 and #3: honest physics tests (inlane-fed timing sweeps, bot drain/ball-life/score balance); reviews round 2 Opus 5/6/6.5, agy 6.5/6/7"
   - id: structure
     title: Table structure like real machines (Mark 26 Dec): story, 5 ranks of missions, goal lights, mode starts, finale, jackpot per table, on-device top-5 with initials
-    status: in_progress
+    status: done
+    evidence: "PR #3 (rounds 3a-3c): web/js/missions.js, 46 unit tests green on the agent host; end-card e2e (initials, top-5, no soft-lock) verified in the browser; final reviews Opus 6.5/6.5/6.5, agy 7.2/7/7.5"
+  - id: round-4
+    title: Open after round 3 (final reviews) - Tide finale reachability, Lantern outlane share 65% (test passes on its seeds, probe says otherwise), finale as a 30-45 s mode, Atlas scoring -33%, distinct lower thirds, Escape closes Pause/Settings/Help again
+    status: todo
   - id: quality-8
     title: Both reviewers at 8 on fun, feel and look (a goal, not a gate)
     status: todo
