@@ -4,10 +4,7 @@ import assert from 'node:assert/strict';
 import {
   STEP,
   VMAX,
-  FLIP_UP,
-  FLIP_REST,
   FLIP_R0,
-  PIVOTS,
   PULL_FULL,
   TAP_POWER,
   R,
@@ -46,7 +43,7 @@ test('no tunneling through walls or flippers at maximum speed across many random
       // Also explicitly fire straight down onto swinging flippers on every 4th trial
       if (trial % 4 === 0) {
         const side = trial % 8 === 0 ? 'left' : 'right';
-        const p = PIVOTS[side];
+        const p = game.world.geo.flippers.pivots[side];
         b.x = p.x + (side === 'left' ? 42 : -42);
         b.y = p.y - 55;
         b.vx = 0;
@@ -81,8 +78,9 @@ test('ball fired at VMAX straight onto a swinging or raised flipper never tunnel
       game.phase = 'playing';
       b.gate = true;
 
+      const fSpec = game.world.geo.flippers;
       const tPos = 0.2 + (trial / 30) * 0.65;
-      const L = flipperLine(side, FLIP_REST);
+      const L = flipperLine(side, fSpec.rest, fSpec);
       b.x = L.p.x + (L.q.x - L.p.x) * tPos;
       b.y = L.p.y - 45;
       b.vx = 0;
@@ -102,7 +100,7 @@ test('ball fired at VMAX straight onto a swinging or raised flipper never tunnel
           `Ball tunneled through ${side} flipper at t=${tPos.toFixed(2)} (trial ${trial})`,
         );
       }
-      assert.ok(b.y < PIVOTS[side].y + 40, `Ball must remain above ${side} flipper, got y=${b.y}`);
+      assert.ok(b.y < fSpec.pivots[side].y + 40, `Ball must remain above ${side} flipper, got y=${b.y}`);
     }
   }
 });
@@ -113,12 +111,13 @@ test('cradle: ball dropped onto a raised still flipper comes to rest within 2 s'
     const b = game.world.balls[0];
     game.world.plungerBall = null;
     game.phase = 'playing';
-    game.world.flippers[side].a = FLIP_UP;
+    const fSpec = game.world.geo.flippers;
+    game.world.flippers[side].a = fSpec.up;
     game.world.flippers[side].up = true;
     game.world.flippers[side].w = 0;
 
     // Drop ball cleanly above the raised still flipper (clear of slingshot)
-    const L = flipperLine(side, FLIP_UP);
+    const L = flipperLine(side, fSpec.up, fSpec);
     b.x = L.p.x + (L.q.x - L.p.x) * 0.58;
     b.y = L.p.y - 62;
     b.vx = 0;
@@ -145,9 +144,10 @@ test('dead-flipper catch: ball dropped onto a lowered still flipper loses most o
   const b = game.world.balls[0];
   game.world.plungerBall = null;
   game.phase = 'playing';
-  game.world.flippers.left.a = FLIP_REST;
+  const fSpec = game.world.geo.flippers;
+  game.world.flippers.left.a = fSpec.rest;
 
-  const L = flipperLine('left', FLIP_REST);
+  const L = flipperLine('left', fSpec.rest, fSpec);
   b.x = L.p.x + (L.q.x - L.p.x) * 0.45;
   b.y = L.p.y - 24;
   b.vx = 0;
@@ -177,14 +177,15 @@ test('aiming by contact point: base shot vs tip shot produce distinct angles and
     const b = game.world.balls[0];
     game.world.plungerBall = null;
     game.phase = 'playing';
-    game.world.flippers.left.a = FLIP_REST;
+    const fSpec = game.world.geo.flippers;
+    game.world.flippers.left.a = fSpec.rest;
 
-    const L = flipperLine('left', FLIP_REST);
+    const L = flipperLine('left', fSpec.rest, fSpec);
     const cx = L.p.x + (L.q.x - L.p.x) * tPos;
     const cy = L.p.y + (L.q.y - L.p.y) * tPos;
     // Place ball resting right on top of the lowered left flipper at fraction tPos
-    const nx = Math.sin(FLIP_REST);
-    const ny = -Math.cos(FLIP_REST);
+    const nx = Math.sin(fSpec.rest);
+    const ny = -Math.cos(fSpec.rest);
     const rr = L.r0 + (L.r1 - L.r0) * tPos;
     b.x = cx + nx * (R + rr + 0.5);
     b.y = cy + ny * (R + rr + 0.5);
@@ -259,15 +260,16 @@ test('cradle-to-crook: ball on raised still flipper rolls to crook and rests in 
     game.world.plungerBall = null;
     game.phase = 'playing';
     b.gate = true;
-    game.world.flippers[side].a = FLIP_UP;
+    const fSpec = game.world.geo.flippers;
+    game.world.flippers[side].a = fSpec.up;
     game.world.flippers[side].up = true;
 
-    const L = flipperLine(side, FLIP_UP);
+    const L = flipperLine(side, fSpec.up, fSpec);
     const t0 = 0.55;
     const rr = L.r0 + (L.r1 - L.r0) * t0;
     const dir = side === 'left' ? 1 : -1;
-    const nx = dir * Math.sin(FLIP_UP);
-    const ny = -Math.cos(FLIP_UP);
+    const nx = dir * Math.sin(fSpec.up);
+    const ny = -Math.cos(fSpec.up);
     b.x = L.p.x + (L.q.x - L.p.x) * t0 + nx * (R + rr + 1);
     b.y = L.p.y + (L.q.y - L.p.y) * t0 + ny * (R + rr + 1);
     b.vx = 0;
@@ -298,7 +300,7 @@ test('soft tap: 2-step tap from cradle gives a soft pass < 600 u/s', () => {
   game.world.plungerBall = null;
   game.phase = 'playing';
   b.gate = true;
-  game.world.flippers.left.a = FLIP_UP;
+  game.world.flippers.left.a = game.world.geo.flippers.up;
   game.world.flippers.left.up = true;
 
   // Feed from inlane onto raised flipper to cradle in crook
@@ -333,7 +335,8 @@ test('shot direction range across flipper and timing is >= 90 degrees', () => {
   game0.world.plungerBall = null;
   game0.phase = 'playing';
   b0.gate = true;
-  game0.world.flippers.left.a = FLIP_UP;
+  const fSpec0 = game0.world.geo.flippers;
+  game0.world.flippers.left.a = fSpec0.up;
   game0.world.flippers.left.up = true;
   b0.x = 92;
   b0.y = 770;
@@ -350,7 +353,7 @@ test('shot direction range across flipper and timing is >= 90 degrees', () => {
     g.world.plungerBall = null;
     g.phase = 'playing';
     b.gate = true;
-    g.world.flippers.left.a = FLIP_UP;
+    g.world.flippers.left.a = g.world.geo.flippers.up;
     g.world.flippers.left.up = true;
     b.x = b0.x;
     b.y = b0.y;
@@ -370,7 +373,7 @@ test('shot direction range across flipper and timing is >= 90 degrees', () => {
   }
 
   // 2. Incoming falling balls across the left flipper (t = 0.25..0.90) with varied flip timing
-  const Lrest = flipperLine('left', FLIP_REST);
+  const Lrest = flipperLine('left', fSpec0.rest, fSpec0);
   for (const tPos of [0.25, 0.5, 0.75, 0.92]) {
     for (let flipDelay = 0; flipDelay <= 24; flipDelay += 4) {
       const g = createGame('lantern', 'classic', { seed: 7 });
@@ -401,7 +404,8 @@ test('inlane end leaves >= 4 u gap to pivot and rolls freely without wedging on 
   const g = createGame('lantern', 'classic', { seed: 7 });
   const inlane = g.world.geo.segs.find((s) => s.kind === 'inlane');
   assert.ok(inlane, 'Expected left inlane segment');
-  const piv = PIVOTS.left;
+  const fSpec = g.world.geo.flippers;
+  const piv = fSpec.pivots.left;
   const distToPivot = Math.hypot(inlane.b[0] - piv.x, inlane.b[1] - piv.y);
   const gap = distToPivot - inlane.t - FLIP_R0;
   assert.ok(gap >= 4, `Expected >= 4 u gap between inlane end and pivot, got ${gap.toFixed(2)}`);
@@ -411,7 +415,7 @@ test('inlane end leaves >= 4 u gap to pivot and rolls freely without wedging on 
   g.world.plungerBall = null;
   g.phase = 'playing';
   b.gate = true;
-  g.world.flippers.left.a = FLIP_UP;
+  g.world.flippers.left.a = fSpec.up;
   g.world.flippers.left.up = true;
   b.x = 92;
   b.y = 770;
@@ -425,7 +429,7 @@ test('inlane end leaves >= 4 u gap to pivot and rolls freely without wedging on 
     g.frameEvents = [];
     stepFixed(g, {});
   }
-  const L = flipperLine('left', FLIP_REST);
+  const L = flipperLine('left', fSpec.rest, fSpec);
   const c = closestOnSeg(b.x, b.y, L.p.x, L.p.y, L.q.x, L.q.y);
   assert.ok(c.t > 0.40, `Expected ball to roll freely past t=0.40 within 400 ms of drop, got t=${c.t.toFixed(2)}`);
 });
@@ -570,12 +574,13 @@ test('post pass: tapping briefly from a cradle sends the ball across toward the 
   const b = game.world.balls[0];
   game.world.plungerBall = null;
   game.phase = 'playing';
-  game.world.flippers.left.a = FLIP_UP;
+  const fSpec = game.world.geo.flippers;
+  game.world.flippers.left.a = fSpec.up;
   game.world.flippers.left.up = true;
   b.gate = true;
 
   // First cradle the ball cleanly on the raised left flipper
-  const L = flipperLine('left', FLIP_UP);
+  const L = flipperLine('left', fSpec.up, fSpec);
   b.x = L.p.x + (L.q.x - L.p.x) * 0.52;
   b.y = L.p.y - 58;
   b.vx = 0;
@@ -603,10 +608,11 @@ test('post pass: tapping briefly from a cradle sends the ball across toward the 
 test('snappier flipper stroke (0.026-0.030 s), tip shot <= 2100 u/s, and lowered flipper live catch loses speed', () => {
   // 1. Measure full stroke duration
   const g = createGame('lantern', 'classic', { seed: 1 });
+  const fSpecLantern = g.world.geo.flippers;
   let strokeSteps = 0;
   for (let i = 1; i <= 60; i++) {
     stepFixed(g, { left: true });
-    if (g.world.flippers.left.a <= FLIP_UP + 1e-6) {
+    if (g.world.flippers.left.a <= fSpecLantern.up + 1e-6) {
       strokeSteps = i;
       break;
     }
@@ -619,15 +625,16 @@ test('snappier flipper stroke (0.026-0.030 s), tip shot <= 2100 u/s, and lowered
 
   // 2. Full tip shot <= 2100 u/s
   const gt = createGame('atlas', 'classic', { seed: 15 });
+  const fSpecAtlas = gt.world.geo.flippers;
   const bt = gt.world.balls[0];
   gt.world.plungerBall = null;
   gt.phase = 'playing';
   bt.gate = true;
-  const Ltip = flipperLine('left', FLIP_REST);
+  const Ltip = flipperLine('left', fSpecAtlas.rest, fSpecAtlas);
   const tPos = 0.88;
   const rr = Ltip.r0 + (Ltip.r1 - Ltip.r0) * tPos;
-  bt.x = Ltip.p.x + (Ltip.q.x - Ltip.p.x) * tPos + Math.sin(FLIP_REST) * (R + rr + 0.5);
-  bt.y = Ltip.p.y + (Ltip.q.y - Ltip.p.y) * tPos - Math.cos(FLIP_REST) * (R + rr + 0.5);
+  bt.x = Ltip.p.x + (Ltip.q.x - Ltip.p.x) * tPos + Math.sin(fSpecAtlas.rest) * (R + rr + 0.5);
+  bt.y = Ltip.p.y + (Ltip.q.y - Ltip.p.y) * tPos - Math.cos(fSpecAtlas.rest) * (R + rr + 0.5);
   bt.vx = 0;
   bt.vy = 20;
   for (let i = 0; i < 16; i++) stepFixed(gt, { left: true });

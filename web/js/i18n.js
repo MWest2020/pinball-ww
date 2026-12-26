@@ -32,9 +32,14 @@ export const STRINGS = Object.freeze({
     'table.atlas.tagline': 'Brass observatory, comet ramp & aiming telescope',
     'table.atlas.mechanic': 'Aim and fire from the Telescope for a Telescope Jackpot on either ramp. Complete 5 orbit lines for the Star Jackpot, and finish 5 observatory missions for the Grand Solstice.',
 
+    'table.alice.name': 'Alice in Wonderland',
+    'table.alice.tagline': 'Shrinking mushroom, little door & rabbit-hole multiball',
+    'table.alice.mechanic': 'Shrink on the left mushroom ramp to fit through the Little Door, or grow on the right for x2 scoring. Hit the White Rabbit to light the Rabbit Hole for 3-ball multiball, and finish 5 story ranks for The Trial.',
+
     'story.lantern': 'At dusk by the quiet river, guide the lanterns from the reeds across the bridge to the Grand River Parade.',
     'story.tide': 'Follow the moonlit tide from the shallow reef through the kelp spiral to the Spring Tide Bloom.',
     'story.atlas': 'Chart the night sky from the brass astrolabe along the sweeping orbits to the Grand Solstice.',
+    'story.alice': 'Follow the White Rabbit down the hole, change your size at the mushroom, and keep your head at the Queen’s croquet.',
 
     'mission.lantern.r1.title': 'River Reeds',
     'mission.lantern.r1.goal': 'Hit 3 reed or lock targets',
@@ -80,6 +85,21 @@ export const STRINGS = Object.freeze({
     'mission.atlas.startFinale': 'Shoot Telescope for Finale!',
     'mission.atlas.finale.title': 'Grand Solstice',
     'mission.atlas.finale.goal': 'Shoot both ramps for Jackpots!',
+
+    'mission.alice.r1.title': 'Down the Rabbit Hole',
+    'mission.alice.r1.goal': 'Hit White Rabbit, then Rabbit Hole',
+    'mission.alice.r2.title': 'Drink Me',
+    'mission.alice.r2.goal': 'Shrink left, enter Little Door',
+    'mission.alice.r3.title': 'The Caucus-Race',
+    'mission.alice.r3.goal': 'Complete 2 orbits within 12 s',
+    'mission.alice.r4.title': 'The Mad Tea-Party',
+    'mission.alice.r4.goal': 'Follow the moving tea-party seat',
+    'mission.alice.r5.title': "The Queen's Croquet",
+    'mission.alice.r5.goal': 'Drop 5 card guards, then 2 orbits',
+    'mission.alice.startMode': "Shoot Hatter's Scoop to start",
+    'mission.alice.startFinale': "Shoot Hatter's Scoop for Trial!",
+    'mission.alice.finale.title': 'The Trial',
+    'mission.alice.finale.goal': 'Both mushroom ramps for Jackpots!',
 
     'hud.score': 'Score',
     'hud.ball': 'Ball',
@@ -155,6 +175,8 @@ export const STRINGS = Object.freeze({
     'label.grandJackpot': 'Grand Jackpot',
     'label.finaleSummary': 'Finale: {n} jackpots, {score}',
     'label.finaleSummaryOne': 'Finale: 1 jackpot, {score}',
+    'label.aliceFinaleSummary': 'You woke up on the riverbank — {n} jackpots, {score}',
+    'label.aliceFinaleSummaryOne': 'You woke up on the riverbank — 1 jackpot, {score}',
     'label.missionComplete': 'Mission complete — start next',
     'label.finaleReady': 'All ranks lit — start Finale',
     'label.bridgeRamp': 'Bridge Ramp',
@@ -176,6 +198,20 @@ export const STRINGS = Object.freeze({
     'label.cometRamp': 'Comet Ramp',
     'label.spinnerBoost': 'Spinner boosted',
     'label.astrolabeBonus': 'Astrolabe bonus',
+    'label.whiteRabbit': 'Oh dear! Lock lit',
+    'label.rabbitHole': 'Down the Rabbit Hole',
+    'label.rabbitLocked': 'Rabbit Hole locked',
+    'label.rabbitMultiball': 'Down the Rabbit Hole!',
+    'label.tartsJackpot': 'The Tarts Jackpot',
+    'label.superJackpot': 'Super Jackpot',
+    'label.shrunk': 'Smaller! Enter the door',
+    'label.grown': 'Taller! Double score',
+    'label.theGarden': 'The Rose Garden',
+    'label.rosesPainted': 'Roses painted red',
+    'label.roseSave': 'Card guard save',
+    'label.hatterScoop': "Hatter's Tea-Party",
+    'label.cheshireGrin': 'Cheshire Grin',
+    'label.caucusOrbit': 'Caucus-Race Orbit',
 
     'constellation.compass': 'Compass',
     'constellation.hourglass': 'Hourglass',
@@ -210,9 +246,14 @@ export const STRINGS = Object.freeze({
     'table.atlas.tagline': 'Messing sterrenwacht, komeetramp & richttelescoop',
     'table.atlas.mechanic': 'Richt en vuur vanuit de Telescoop voor een Telescoopjackpot op een ramp. 5 lussen geven de Sterrenjackpot; 5 missies openen de Grote Zonnewende.',
 
+    'table.alice.name': 'Alice in Wonderland',
+    'table.alice.tagline': 'Krimppaddenstoel, klein deurtje & konijnenhol-multiball',
+    'table.alice.mechanic': 'Krimp op de linker paddenstoelramp voor het Kleine Deurtje, of groei rechts voor 2x score. Raak het Witte Konijn om het Konijnenhol te openen voor multiball, en voltooi 5 rangen voor Het Proces.',
+
     'story.lantern': 'In de schemering aan de stille rivier leid je de lantaarns vanaf het riet over de brug naar de Grote Rivierparade.',
     'story.tide': 'Volg het maanverlichte tij van het ondiepe rif door de kelpspiraal naar de Springtijbloei.',
     'story.atlas': 'Breng de nachthemel in kaart van het messing astrolabium langs de sterrenlussen tot de Grote Zonnewende.',
+    'story.alice': 'Volg het Witte Konijn het hol in, verander van grootte bij de paddenstoel en houd je hoofd koel bij het croquet van de Koningin.',
 
     'mission.lantern.r1.title': 'Rietoevers',
     'mission.lantern.r1.goal': 'Raak 3 riet- of slotdoelen',
@@ -258,6 +299,21 @@ export const STRINGS = Object.freeze({
     'mission.atlas.startFinale': 'Schiet Telescoop voor Finale!',
     'mission.atlas.finale.title': 'Grote Zonnewende',
     'mission.atlas.finale.goal': 'Schiet beide ramps voor Jackpots!',
+
+    'mission.alice.r1.title': 'Het Konijnenhol',
+    'mission.alice.r1.goal': 'Raak Witte Konijn, dan het hol',
+    'mission.alice.r2.title': 'Drink Mij',
+    'mission.alice.r2.goal': 'Krimp links, ga door het deurtje',
+    'mission.alice.r3.title': 'De Kaukus-Race',
+    'mission.alice.r3.goal': 'Voltooi 2 lussen binnen 12 s',
+    'mission.alice.r4.title': 'Het Dolle Theepartijtje',
+    'mission.alice.r4.goal': 'Volg de schuivende stoel rond',
+    'mission.alice.r5.title': 'Croquet van de Koningin',
+    'mission.alice.r5.goal': 'Vel 5 kaartwachten, dan 2 lussen',
+    'mission.alice.startMode': 'Schiet Hoedenkuil om te starten',
+    'mission.alice.startFinale': 'Schiet Hoedenkuil voor Finale!',
+    'mission.alice.finale.title': 'Het Proces',
+    'mission.alice.finale.goal': 'Beide paddenstoelramps: Jackpots!',
 
     'hud.score': 'Score',
     'hud.ball': 'Bal',
@@ -333,6 +389,8 @@ export const STRINGS = Object.freeze({
     'label.grandJackpot': 'Grote Jackpot',
     'label.finaleSummary': 'Finale: {n} jackpots, {score}',
     'label.finaleSummaryOne': 'Finale: 1 jackpot, {score}',
+    'label.aliceFinaleSummary': 'Je werd wakker aan de rivieroever — {n} jackpots, {score}',
+    'label.aliceFinaleSummaryOne': 'Je werd wakker aan de rivieroever — 1 jackpot, {score}',
     'label.missionComplete': 'Missie klaar — start volgende',
     'label.finaleReady': 'Alle rangen vol — start Finale',
     'label.bridgeRamp': 'Brugramp',
@@ -354,6 +412,20 @@ export const STRINGS = Object.freeze({
     'label.cometRamp': 'Komeetramp',
     'label.spinnerBoost': 'Spinner versterkt',
     'label.astrolabeBonus': 'Astrolabiumbonus',
+    'label.whiteRabbit': 'O jee! Slot staat open',
+    'label.rabbitHole': 'Het Konijnenhol in',
+    'label.rabbitLocked': 'Bal in het Konijnenhol',
+    'label.rabbitMultiball': 'Het Konijnenhol Multiball!',
+    'label.tartsJackpot': 'Taartjes-jackpot',
+    'label.superJackpot': 'Superjackpot',
+    'label.shrunk': 'Kleiner! Door het deurtje',
+    'label.grown': 'Groter! Dubbele score',
+    'label.theGarden': 'De Rozentuin',
+    'label.rosesPainted': 'Rozen rood geverfd',
+    'label.roseSave': 'Kaartwacht redt',
+    'label.hatterScoop': 'Dolle Theepartijtje',
+    'label.cheshireGrin': 'Kolderkat-grijns',
+    'label.caucusOrbit': 'Kaukus-Race Lus',
 
     'constellation.compass': 'Kompas',
     'constellation.hourglass': 'Zandloper',
@@ -381,8 +453,12 @@ export function formatScore(score, lang = 'en') {
 }
 
 /** Format calm Finale end summary string, e.g. "Finale: 4 jackpots, 120,000". */
-export function formatFinaleSummary(lang, jackpots, score) {
+export function formatFinaleSummary(lang, jackpots, score, keys = null) {
   const n = Math.max(0, Math.floor(jackpots || 0));
-  const tmpl = t(lang, n === 1 ? 'label.finaleSummaryOne' : 'label.finaleSummary');
+  const key =
+    n === 1
+      ? (keys && keys.summaryKeyOne) || 'label.finaleSummaryOne'
+      : (keys && keys.summaryKey) || 'label.finaleSummary';
+  const tmpl = t(lang, key);
   return tmpl.replace('{n}', String(n)).replace('{score}', formatScore(score, lang));
 }

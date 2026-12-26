@@ -17,6 +17,7 @@ import {
   stepPhysics,
 } from './physics.js';
 import { getTable } from './tables/index.js';
+import { resetAliceSizes } from './tables/alice.js';
 import {
   createMissionState,
   handleMissionEvent,
@@ -224,6 +225,13 @@ function applyMissionTransition(game, res) {
       ts.cometGateLit = true;
       ts.cometGateTimer = Math.max(ts.cometGateTimer || 0, 8.0);
       ts.telescopeJackpotTimer = Math.max(ts.telescopeJackpotTimer, 15.0);
+    } else if (game.tableId === 'alice') {
+      // "The Trial" finale: 2-ball with ~10 s saver (keeps rabbitMultiball off so banked locks & mushroom scoring stay separate), safe size reset
+      ts.multiball = true;
+      ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
+      resetAliceSizes(game, true);
+      const needed = Math.max(0, 2 - game.world.balls.length);
+      if (needed > 0) game.queueMultiball(needed);
     }
   } else if (res.type === 'finaleJackpot') {
     game.addScore(res.jackpot);
@@ -235,7 +243,6 @@ function applyMissionTransition(game, res) {
       y: 310,
       important: true,
     });
-    game.frameEvents.push({ kind: 'jackpot' });
     game.frameEvents.push({
       kind: 'finaleJackpot',
       jackpot: res.jackpot,
@@ -247,7 +254,8 @@ function applyMissionTransition(game, res) {
       applyMissionTransition(game, res.ended);
     }
   } else if (res.type === 'finaleEnd') {
-    const titleKey = getMissionDef(game.tableId).finale.titleKey;
+    const finDef = getMissionDef(game.tableId).finale;
+    const titleKey = finDef.titleKey;
     game.frameEvents.push({
       kind: 'finaleEnd',
       jackpots: res.jackpots ?? 0,
@@ -257,6 +265,8 @@ function applyMissionTransition(game, res) {
     game.frameEvents.push({
       kind: 'finaleSummary',
       titleKey,
+      summaryKey: finDef.summaryKey || null,
+      summaryKeyOne: finDef.summaryKeyOne || null,
       jackpots: res.jackpots ?? 0,
       totalScore: res.totalScore ?? 0,
       nextCycle: res.nextCycle,
@@ -264,6 +274,15 @@ function applyMissionTransition(game, res) {
   } else if (res.type === 'missionReset') {
     game.frameEvents.push({ kind: res.type });
   }
+}
+
+/** Return the finaleSummary event to display as a toast, or null (suppressed on gameover). */
+export function findFinaleSummaryForToast(phase, events) {
+  if (phase === 'gameover' || !events) return null;
+  for (let i = 0; i < events.length; i++) {
+    if (events[i] && events[i].kind === 'finaleSummary') return events[i];
+  }
+  return null;
 }
 
 /** Whether the ball saver (launch saver or multiball saver) is currently active. */
@@ -336,7 +355,11 @@ function serveNextBall(game) {
   game.tilted = false;
   game.tiltHeat = 0;
   game.tiltWarnings = 0;
-  // Reset earned Classic outlane saves when serving a fresh ball
+  // Reset earned Classic outlane saves & Alice ball-size state when serving a fresh ball
+  if (game.tableState && 'sizeMode' in game.tableState) {
+    game.tableState.sizeMode = 'normal';
+    game.tableState.sizeTimer = 0;
+  }
   if (game.mode === 'classic' && game.tableState) {
     if ('kickbackLit' in game.tableState) {
       game.tableState.kickbackLit = false;
@@ -349,6 +372,10 @@ function serveNextBall(game) {
     if ('cometGateLit' in game.tableState) {
       game.tableState.cometGateLit = false;
       game.tableState.cometGateTimer = 0;
+    }
+    if ('cardSaveLit' in game.tableState) {
+      game.tableState.cardSaveLit = false;
+      game.tableState.cardSaveTimer = 0;
     }
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
@@ -393,7 +420,11 @@ function handleBallDrain(game, ballId) {
     return;
   }
 
-  // Last ball drained!
+  // Last ball drained! Reset Alice size state immediately on drain.
+  if (game.tableState && 'sizeMode' in game.tableState) {
+    game.tableState.sizeMode = 'normal';
+    game.tableState.sizeTimer = 0;
+  }
   if (game.mode === 'calm') {
     // During Calm Finale, honour the short finale ball saver; once expired, draining ends the Finale.
     if (game.missions && game.missions.phase === 'finale') {
@@ -433,11 +464,19 @@ function handleBallDrain(game, ballId) {
     return;
   }
 
-  // Classic mode: real ball lost
+  // Classic mode: real ball lost.
+  // Finale drain policy (consistent with Calm):
+  // - Calm has infinite balls and no Finale timer, so draining the last active playfield ball ends Finale via endFinale.
+  // - Classic has a 40 s Finale timer and finite balls: losing a non-last ball pauses the Finale timer while returning
+  //   so the timed Finale stays active into the next ball, whereas draining the LAST ball concludes the active Finale
+  //   via endFinale (emitting finaleEnd/finaleSummary & updating cycle) before gameover.
   game.drains++;
   game.frameEvents.push({ kind: 'drain', calm: false });
 
   if (game.ballNumber >= game.totalBalls) {
+    if (game.missions && game.missions.phase === 'finale') {
+      applyMissionTransition(game, endFinale(game.missions));
+    }
     game.phase = 'gameover';
     game.frameEvents.push({ kind: 'gameover', score: game.score });
   } else {
@@ -590,7 +629,7 @@ export function stepFixed(game, input = {}) {
         // Light the rollover lane
         if (!game.topLanes[ev.index]) {
           game.topLanes[ev.index] = true;
-          const laneLitEv = { kind: 'laneLit', index: ev.index, x: ev.x, y: ev.y };
+          const laneLitEv = { kind: 'laneLit', index: ev.index, x: ev.x, y: ev.y, ballId: ev.ballId };
           game.tableEntry.onEvent(game, laneLitEv, addScore, emitLabel);
           game.notifyMissionEvent(laneLitEv);
           if (game.topLanes[0] && game.topLanes[1] && game.topLanes[2]) {
@@ -701,6 +740,7 @@ export function getGameSnapshot(game) {
       y: Math.round(b.y * 10) / 10,
       vx: Math.round(b.vx),
       vy: Math.round(b.vy),
+      r: Math.round((b.r || R) * 10) / 10,
       layer: b.layer,
       rampId: b.rampId,
       scoopId: b.scoopId,

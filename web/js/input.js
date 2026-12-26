@@ -37,6 +37,10 @@ export function createInput(playArea, callbacks) {
     // Escape and P close Pause, Settings, and Help via onDismissModal; gameover stays protected.
     if (isModalOpen()) {
       if (callbacks.getActiveModal && callbacks.onDismissModal) {
+        if (e.repeat && (e.code === 'Escape' || e.code === 'KeyP')) {
+          e.preventDefault();
+          return;
+        }
         const mRes = handleModalKey(callbacks.getActiveModal(), e.code);
         if (mRes.close) {
           e.preventDefault();
@@ -48,6 +52,10 @@ export function createInput(playArea, callbacks) {
     const code = e.code;
 
     if (code === 'Escape' || code === 'KeyP') {
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
       if (callbacks.onPauseToggle) {
         e.preventDefault();
         callbacks.onPauseToggle();

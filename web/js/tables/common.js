@@ -419,6 +419,11 @@ export function buildTableGeo(spec) {
     coolId: `spinner-${sp.id}`,
   }));
 
+  const rollovers = (spec.rollovers || []).map((rv) => ({
+    ...rv,
+    coolId: `rollover-${rv.id}`,
+  }));
+
   const fSpecRaw = spec.flippers || {};
   const flipPivotX = fSpecRaw.pivotX ?? PIVOTS.left.x;
   const flipPivotY = fSpecRaw.pivotY ?? PIVOTS.left.y;
@@ -445,6 +450,7 @@ export function buildTableGeo(spec) {
     rampsById,
     scoops: spec.scoops || [],
     spinners,
+    rollovers,
     arch,
     flippers,
     apronLeft,

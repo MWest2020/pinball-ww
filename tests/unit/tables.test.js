@@ -8,8 +8,6 @@ import {
   XL,
   XC,
   R,
-  FLIP_UP,
-  PIVOTS,
   PULL_FULL,
   OUT_GUIDE_X,
   LANE_X,
@@ -411,7 +409,7 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits 
       g0.world.plungerBall = null;
       g0.phase = 'playing';
       b0.gate = true;
-      g0.world.flippers[side].a = FLIP_UP;
+      g0.world.flippers[side].a = g0.world.geo.flippers.up;
       g0.world.flippers[side].up = true;
       b0.x = side === 'left' ? 92 : mirrorX(92);
       b0.y = 770;
@@ -431,7 +429,7 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits 
         g.world.plungerBall = null;
         g.phase = 'playing';
         b.gate = true;
-        g.world.flippers[side].a = FLIP_UP;
+        g.world.flippers[side].a = g.world.geo.flippers.up;
         g.world.flippers[side].up = true;
         b.x = startX;
         b.y = startY;
@@ -510,7 +508,7 @@ test('honest 3-minute bot play per table: ramps >= 1/min and auto-nudges < 0.5/m
           st.cool[side]--;
           continue;
         }
-        const p = PIVOTS[side];
+        const p = g.world.geo.flippers.pivots[side];
         for (const b of g.world.balls) {
           if (b.layer || b.scoopId) continue;
           const dx = side === 'left' ? b.x - p.x : p.x - b.x;
@@ -608,7 +606,7 @@ test('three tables have physically distinct upper and lower layouts and Atlas te
     g0.world.plungerBall = null;
     g0.phase = 'playing';
     b0.gate = true;
-    g0.world.flippers[side].a = FLIP_UP;
+    g0.world.flippers[side].a = g0.world.geo.flippers.up;
     g0.world.flippers[side].up = true;
     b0.x = side === 'left' ? 92 : mirrorX(92);
     b0.y = 770;
@@ -625,7 +623,7 @@ test('three tables have physically distinct upper and lower layouts and Atlas te
       g.world.plungerBall = null;
       g.phase = 'playing';
       b.gate = true;
-      g.world.flippers[side].a = FLIP_UP;
+      g.world.flippers[side].a = g.world.geo.flippers.up;
       g.world.flippers[side].up = true;
       b.x = sx;
       b.y = sy;
@@ -828,7 +826,7 @@ test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER 
           st.cool[side]--;
           continue;
         }
-        const p = PIVOTS[side];
+        const p = g.world.geo.flippers.pivots[side];
         for (const b of g.world.balls) {
           if (b.layer || b.scoopId) continue;
           const dx = side === 'left' ? b.x - p.x : p.x - b.x;

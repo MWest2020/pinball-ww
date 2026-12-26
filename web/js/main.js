@@ -1,8 +1,8 @@
 // Application boot, screens, HUD, rAF loop, storage, service worker, and ?test hook.
 
 import { TABLE_LIST } from './tables/index.js';
-import { createGame, stepGame, triggerNudge, getGameSnapshot } from './game.js';
-import { getMissionDef, getMissionHudInfo } from './missions.js';
+import { createGame, stepGame, triggerNudge, getGameSnapshot, findFinaleSummaryForToast } from './game.js';
+import { getMissionDef, getMissionHudInfo, formatMissionBadge } from './missions.js';
 import { createRenderer } from './render.js';
 import { createInput, handleInitialsKey } from './input.js';
 import { createAudio } from './audio.js';
@@ -508,7 +508,10 @@ function showFinaleSummaryToast(ev) {
   hideStoryToast();
   const lang = settings.lang;
   els.storyToastTitle.textContent = t(lang, ev.titleKey || 'hud.finale');
-  els.storyToastText.textContent = formatFinaleSummary(lang, ev.jackpots, ev.totalScore);
+  els.storyToastText.textContent = formatFinaleSummary(lang, ev.jackpots, ev.totalScore, {
+    summaryKey: ev.summaryKey,
+    summaryKeyOne: ev.summaryKeyOne,
+  });
   els.storyToast.classList.remove('is-hidden', 'is-fading');
   storyFadeTimer = setTimeout(() => {
     els.storyToast.classList.add('is-fading');
@@ -529,6 +532,7 @@ function openModal(name, returnTo = null) {
   modalReturnTo = returnTo;
   paused = screen === 'game';
   input.clearAll();
+  haptics.stop();
 
   els.modalBackdrop.classList.remove('is-hidden');
   els.pauseModal.classList.toggle('is-hidden', name !== 'pause');
@@ -603,6 +607,7 @@ function startTable(tableId) {
 }
 
 function showGameOver() {
+  hideStoryToast();
   const lang = settings.lang;
   const currentList = getTopScores(game.tableId, game.mode);
   const prevBest = getBestScore(game.tableId, game.mode);
@@ -650,18 +655,7 @@ function updateHud() {
   const titleBase = t(lang, mh.titleKey);
   const titleText = mh.cycle > 1 ? `${titleBase} · ×${(1 + (mh.cycle - 1) * 0.5).toFixed(1)}` : titleBase;
   const goalText = t(lang, mh.goalKey);
-  let badgeText = '';
-  if (mh.phase === 'active') {
-    const prog = `${mh.progress}/${mh.target}`;
-    const activeSec = mh.comboTimer !== null ? mh.comboTimer : mh.timer;
-    badgeText = activeSec !== null ? `${prog} · ${Math.ceil(activeSec)} s` : prog;
-  } else if (mh.phase === 'finale') {
-    if (mh.timer !== null) {
-      badgeText = mh.progress > 0 ? `${mh.progress}× · ${Math.ceil(mh.timer)} s` : `${Math.ceil(mh.timer)} s`;
-    } else if (mh.target !== null) {
-      badgeText = `${mh.progress}/${mh.target}`;
-    }
-  }
+  const badgeText = formatMissionBadge(mh);
 
   if (titleText !== lastHudTitleText) {
     lastHudTitleText = titleText;
@@ -819,12 +813,10 @@ function tick(ts) {
       renderer.processEvents(events, settings.lang);
       updateHud();
 
-      // Show calm Finale summary toast when Finale mode ends
-      for (let i = 0; i < events.length; i++) {
-        if (events[i].kind === 'finaleSummary') {
-          showFinaleSummaryToast(events[i]);
-          break;
-        }
+      // Show calm Finale summary toast when Finale mode ends (never alongside Classic game-over modal)
+      const finSummary = findFinaleSummaryForToast(game.phase, events);
+      if (finSummary) {
+        showFinaleSummaryToast(finSummary);
       }
 
       // Dismiss table-start story toast softly once the player launches

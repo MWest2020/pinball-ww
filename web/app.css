@@ -167,17 +167,55 @@ body {
   color: var(--accent-ink);
 }
 
-/* Portrait 2:3 Table Cover Cards */
+/* Portrait / Responsive 4-Card Table Grid (fits 4 cards at 390x844 and 768x1024, no overflow) */
 .table-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1059px) and (min-width: 721px) {
+  .menu-screen {
+    padding: max(14px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+  .mode-bar {
+    padding: 10px 14px;
+    gap: 5px;
+  }
+  .table-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
 }
 
 @media (max-width: 720px) {
+  .menu-screen {
+    padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .brand__title {
+    font-size: 1.38rem;
+  }
+  .brand__subtitle {
+    margin-top: 2px;
+    font-size: 0.8rem;
+  }
+  .pill-btn {
+    padding: 7px 11px;
+    font-size: 0.8rem;
+  }
+  .mode-bar {
+    padding: 9px 12px;
+    gap: 5px;
+  }
+  .mode-bar__desc {
+    font-size: 0.78rem;
+    line-height: 1.3;
+  }
   .table-grid {
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 9px;
   }
 }
 
@@ -210,15 +248,66 @@ body {
   overflow: hidden;
 }
 
+@media (max-width: 1059px) and (min-width: 721px) {
+  .table-card__art {
+    aspect-ratio: 16 / 10;
+  }
+  .table-card__body {
+    padding: 10px 12px 11px;
+    gap: 4px;
+  }
+  .table-card__title {
+    font-size: 1.05rem;
+  }
+  .table-card__tagline {
+    font-size: 0.8rem;
+    line-height: 1.3;
+  }
+  .table-card__scores {
+    margin-top: 3px;
+    padding: 4px 7px;
+  }
+  .table-card__footer {
+    margin-top: 4px;
+  }
+}
+
 @media (max-width: 720px) {
   .table-card {
     flex-direction: row;
     align-items: stretch;
   }
   .table-card__art {
-    width: 118px;
+    width: 88px;
     flex-shrink: 0;
-    aspect-ratio: 2 / 3;
+    aspect-ratio: 3 / 4;
+  }
+  .table-card__body {
+    padding: 8px 10px 9px;
+    gap: 3px;
+  }
+  .table-card__title {
+    font-size: 0.98rem;
+  }
+  .table-card__tagline {
+    font-size: 0.75rem;
+    line-height: 1.26;
+  }
+  .table-card__scores {
+    margin-top: 2px;
+    padding: 3px 6px;
+  }
+  .card-scores__row,
+  .card-scores__empty {
+    font-size: 0.68rem;
+    line-height: 1.22;
+  }
+  .table-card__footer {
+    margin-top: 3px;
+  }
+  .table-card__best,
+  .table-card__cta {
+    font-size: 0.74rem;
   }
 }
 
@@ -239,6 +328,12 @@ body {
   background:
     radial-gradient(circle at 50% 34%, rgba(212, 175, 99, 0.42) 0%, rgba(155, 183, 224, 0.18) 42%, transparent 70%),
     linear-gradient(180deg, #111530 0%, #202854 55%, #0e1229 100%);
+}
+
+.table-card--alice .table-card__art {
+  background:
+    radial-gradient(circle at 50% 34%, rgba(244, 224, 172, 0.62) 0%, rgba(196, 59, 66, 0.20) 44%, transparent 72%),
+    linear-gradient(180deg, #d8dfc8 0%, #a5b894 55%, #4b6546 100%);
 }
 
 .table-card__img {
@@ -296,6 +391,13 @@ body {
   width: 64px;
   height: 64px;
   background: radial-gradient(circle at 42% 40%, #f5e6bf, #b88c3e 78%);
+}
+
+.table-card__emblem--alice::before {
+  width: 60px;
+  height: 60px;
+  background: radial-gradient(circle at 42% 38%, #fff6dd, #c43b42 78%);
+  border-color: rgba(36, 41, 35, 0.48);
 }
 
 .table-card__body {

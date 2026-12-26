@@ -20,11 +20,29 @@ items:
     status: done
     evidence: "PR #2 and #3: honest physics tests (inlane-fed timing sweeps, bot drain/ball-life/score balance); reviews round 2 Opus 5/6/6.5, agy 6.5/6/7"
   - id: structure
-    title: Table structure like real machines (Mark 26 Dec): story, 5 ranks of missions, goal lights, mode starts, finale, jackpot per table, on-device top-5 with initials
+    title: "Table structure like real machines (Mark 26 Dec): story, 5 ranks of missions, goal lights, mode starts, finale, jackpot per table, on-device top-5 with initials"
     status: done
     evidence: "PR #3 (rounds 3a-3c): web/js/missions.js, 46 unit tests green on the agent host; end-card e2e (initials, top-5, no soft-lock) verified in the browser; final reviews Opus 6.5/6.5/6.5, agy 7.2/7/7.5"
   - id: round-4
-    title: Open after round 3 (final reviews) - Tide finale reachability, Lantern outlane share 65% (test passes on its seeds, probe says otherwise), finale as a 30-45 s mode, Atlas scoring -33%, distinct lower thirds, Escape closes Pause/Settings/Help again
+    title: Round-4 fixes from the round-3 reviews - Tide finale reachable, Lantern outlane share 40-55% on fresh seeds, finale as a 30-45 s mode, distinct lower thirds, Escape closes Pause/Settings/Help again
+    status: done
+    evidence: "PR #5 and #6: held-out seeds the builder never saw (whole classic games): Lantern outlane 46% (was 64%), Tide finales reached (classic median rank 4); finale mode tests; Escape tests; 73+ unit tests green on the agent host; reviews ref/reviews/r4-*.md"
+  - id: haptics
+    title: Light haptics (Mark 26 Dec), short calm patterns, setting default on only on phones that support it, no-op on iOS Safari
+    status: done
+    evidence: "PR #5: web/js/haptics.js, tests/unit/haptics.test.js (fake navigator: patterns, rate limit, paused silent, default logic)"
+  - id: classic-alice
+    title: Public-domain classics table 1 - Alice in Wonderland (own interpretation of the 1865 book; grow/shrink mushroom, little door, rabbit-hole multiball, card guards, 5 story ranks, The Trial finale)
+    status: done
+    evidence: "PR #6: web/js/tables/alice.js, docs/reference/classics.md (public-domain notes), tests/unit/alice.test.js; reviews Opus 6.5/6.5/6.5, agy 7.3/7.1/7.4 before the fix pass"
+  - id: classic-moby
+    title: Public-domain classics table 2 - Moby-Dick (own interpretation of the 1851 novel, whale-chase mission chain, all-ages)
+    status: todo
+  - id: classic-80days
+    title: Public-domain classics table 3 - Around the World in 80 Days (city-hopping mission map, timer mode in Classic only)
+    status: todo
+  - id: balance-r5
+    title: Balance on held-out seeds - Tide ball life (37-42 s), Atlas too easy after 4c (outlane 39%, save armed 30%, life 136 s), Alice outlane share 31-49% across seed ranges and few finales in classic
     status: todo
   - id: quality-8
     title: Both reviewers at 8 on fun, feel and look (a goal, not a gate)

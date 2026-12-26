@@ -101,15 +101,19 @@ export function launchSpeed(p, g = BASE_GRAVITY) {
   return Math.sqrt(2 * g * rise);
 }
 
-/** Create a new ball object at (x, y). */
+/** Create a new ball object at (x, y) with optional per-ball radius `r` (default R = 14). */
 let nextBallId = 1;
-export function createBall(x = LANE_CX, y = PLUNGER_TOP - R, vx = 0, vy = 0) {
+export function createBall(x = LANE_CX, y = PLUNGER_TOP - R, vx = 0, vy = 0, r = R) {
   return {
     id: nextBallId++,
     x,
     y,
     vx,
     vy,
+    r,
+    targetR: r,
+    rSpeed: 12,
+    kickScale: 1,
     layer: 0, // 0 = playfield, 1 = elevated ramp
     rampId: null,
     rampProg: 0,
@@ -131,8 +135,11 @@ export function createBall(x = LANE_CX, y = PLUNGER_TOP - R, vx = 0, vy = 0) {
 
 /** Position a ball cleanly on the plunger spring. */
 export function placeBallOnPlunger(ball, pull = 0) {
+  ball.r = R;
+  ball.targetR = R;
+  ball.kickScale = 1;
   ball.x = LANE_CX;
-  ball.y = PLUNGER_TOP + pull * PLUNGER_PULL - R;
+  ball.y = PLUNGER_TOP + pull * PLUNGER_PULL - ball.r;
   ball.vx = 0;
   ball.vy = 0;
   ball.layer = 0;
@@ -163,22 +170,178 @@ export function isOutside(ball) {
 
 /**
  * Compute dynamic substep count for the current step so neither ball velocity nor
- * fast flipper sweep can close more than SUB_SHARE * R in one substep.
+ * fast flipper sweep can close more than SUB_SHARE * ball.r in one substep.
  */
-export function computeSubsteps(balls, flippers, dt = STEP) {
-  let maxBallV = 0;
+export function computeSubsteps(balls, flippers, dt = STEP, flipLen = FLIP_LEN) {
+  const flipMove =
+    (Math.abs(flippers.left.w) > 0 || Math.abs(flippers.right.w) > 0)
+      ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (flipLen + 6 + FLIP_R1)
+      : 0;
+  let maxN = Math.max(2, Math.ceil((flipMove * dt) / (R * SUB_SHARE)));
   for (let i = 0; i < balls.length; i++) {
     const b = balls[i];
     if (b.scoopId) continue;
+    const br = b.r || R;
     const v = Math.hypot(b.vx, b.vy);
-    if (v > maxBallV) maxBallV = v;
+    const closing = Math.min(v, VMAX * 1.05) + flipMove;
+    const need = Math.ceil((closing * dt) / (br * SUB_SHARE));
+    if (need > maxN) maxN = need;
   }
-  const flipMove =
-    (Math.abs(flippers.left.w) > 0 || Math.abs(flippers.right.w) > 0)
-      ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (FLIP_LEN + 6 + FLIP_R1)
-      : 0;
-  const maxClosing = Math.min(maxBallV, VMAX * 1.05) + flipMove;
-  return Math.max(2, Math.ceil((maxClosing * dt) / (R * SUB_SHARE)));
+  return maxN;
+}
+
+/**
+ * Test whether a ball at (x, y) on `ball.layer` fits with radius `testR` without penetrating
+ * any active wall, circle, or flipper beyond `tol`.
+ */
+export function hasRoomForRadius(ball, testR, world, x = ball.x, y = ball.y, tol = 0.05) {
+  const geo = world.geo;
+  if (ball.layer === 1) {
+    const ramp = geo.rampsById[ball.rampId];
+    if (!ramp) return true;
+    for (let i = 0; i < ramp.segs.length; i++) {
+      const s = ramp.segs[i];
+      const c = closestOnSeg(x, y, s.a[0], s.a[1], s.b[0], s.b[1]);
+      if (Math.hypot(x - c.x, y - c.y) < testR + s.t - tol) return false;
+    }
+    return true;
+  }
+
+  if (x - testR < XL + WALL_T - tol || x + testR > XR - WALL_T + tol) return false;
+  if (y < ARCH.cy && Math.hypot(x - ARCH.cx, y - ARCH.cy) + testR > ARCH.r - WALL_T + tol) return false;
+
+  const segs = geo.segs;
+  const totalSegs = ball.gate && geo.gate ? segs.length + 1 : segs.length;
+  for (let i = 0; i < totalSegs; i++) {
+    const s = i < segs.length ? segs[i] : geo.gate;
+    if (s.kind === 'dropTarget' && world.dropTargets[s.targetId]) continue;
+    if (s.kind === 'standTarget' && world.hiddenTargets && world.hiddenTargets[s.targetId]) continue;
+    const c = closestOnSeg(x, y, s.a[0], s.a[1], s.b[0], s.b[1]);
+    if (Math.hypot(x - c.x, y - c.y) < testR + s.t - tol) return false;
+  }
+
+  for (let i = 0; i < geo.circles.length; i++) {
+    const o = geo.circles[i];
+    if (Math.hypot(x - o.x, y - o.y) < testR + o.r - tol) return false;
+  }
+
+  const fSpec = geo.flippers || null;
+  for (let si = 0; si < SIDES.length; si++) {
+    const side = SIDES[si];
+    const f = world.flippers[side];
+    const L = flipperLine(side, f.a, fSpec);
+    const c = closestOnSeg(x, y, L.p.x, L.p.y, L.q.x, L.q.y);
+    const rr = L.r0 + (L.r1 - L.r0) * c.t;
+    if (Math.hypot(x - c.x, y - c.y) < testR + rr - tol) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Smoothly step ball.r toward ball.targetR over ~0.4 s.
+ * Growing only proceeds when the ball has room (never pushes a ball into or through a wall).
+ */
+export function stepBallRadius(ball, world, dt = STEP) {
+  const cur = ball.r || R;
+  const target = ball.targetR ?? cur;
+  if (Math.abs(target - cur) < 1e-4) {
+    ball.r = target;
+    return;
+  }
+  const speed = ball.rSpeed || 12;
+  const maxDelta = speed * dt;
+  if (target < cur) {
+    ball.r = Math.max(target, cur - maxDelta);
+    return;
+  }
+
+  const nextR = Math.min(target, cur + maxDelta);
+  if (ball.scoopId) {
+    ball.r = nextR;
+    return;
+  }
+  if (hasRoomForRadius(ball, nextR, world, ball.x, ball.y, 0.05)) {
+    ball.r = nextR;
+    return;
+  }
+
+  const dr = nextR - cur;
+  let ox = 0;
+  let oy = 0;
+  const geo = world.geo;
+  if (ball.layer === 1) {
+    const ramp = geo.rampsById[ball.rampId];
+    if (ramp) {
+      for (let i = 0; i < ramp.segs.length; i++) {
+        const s = ramp.segs[i];
+        const c = closestOnSeg(ball.x, ball.y, s.a[0], s.a[1], s.b[0], s.b[1]);
+        const dx = ball.x - c.x;
+        const dy = ball.y - c.y;
+        const d = Math.hypot(dx, dy);
+        const pen = nextR + s.t - d;
+        if (pen > 0 && d > 1e-6) {
+          ox += (dx / d) * pen;
+          oy += (dy / d) * pen;
+        }
+      }
+    }
+  } else {
+    const segs = geo.segs;
+    const totalSegs = ball.gate && geo.gate ? segs.length + 1 : segs.length;
+    for (let i = 0; i < totalSegs; i++) {
+      const s = i < segs.length ? segs[i] : geo.gate;
+      if (s.kind === 'dropTarget' && world.dropTargets[s.targetId]) continue;
+      if (s.kind === 'standTarget' && world.hiddenTargets && world.hiddenTargets[s.targetId]) continue;
+      const c = closestOnSeg(ball.x, ball.y, s.a[0], s.a[1], s.b[0], s.b[1]);
+      const dx = ball.x - c.x;
+      const dy = ball.y - c.y;
+      const d = Math.hypot(dx, dy);
+      const pen = nextR + s.t - d;
+      if (pen > 0 && d > 1e-6) {
+        ox += (dx / d) * pen;
+        oy += (dy / d) * pen;
+      }
+    }
+    for (let i = 0; i < geo.circles.length; i++) {
+      const o = geo.circles[i];
+      const dx = ball.x - o.x;
+      const dy = ball.y - o.y;
+      const d = Math.hypot(dx, dy);
+      const pen = nextR + o.r - d;
+      if (pen > 0 && d > 1e-6) {
+        ox += (dx / d) * pen;
+        oy += (dy / d) * pen;
+      }
+    }
+    const fSpec = geo.flippers || null;
+    for (let si = 0; si < SIDES.length; si++) {
+      const side = SIDES[si];
+      const f = world.flippers[side];
+      const L = flipperLine(side, f.a, fSpec);
+      const c = closestOnSeg(ball.x, ball.y, L.p.x, L.p.y, L.q.x, L.q.y);
+      const rr = L.r0 + (L.r1 - L.r0) * c.t;
+      const dx = ball.x - c.x;
+      const dy = ball.y - c.y;
+      const d = Math.hypot(dx, dy);
+      const pen = nextR + rr - d;
+      if (pen > 0 && d > 1e-6) {
+        ox += (dx / d) * pen;
+        oy += (dy / d) * pen;
+      }
+    }
+  }
+
+  const shift = Math.hypot(ox, oy);
+  if (shift > 1e-6 && shift <= dr * 2.2) {
+    const nx = ball.x + ox;
+    const ny = ball.y + oy;
+    if (hasRoomForRadius(ball, nextR, world, nx, ny, 0.05)) {
+      ball.x = nx;
+      ball.y = ny;
+      ball.r = nextR;
+    }
+  }
 }
 
 /**
@@ -266,20 +429,23 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
   const t = world.time;
   const geo = world.geo;
   const cool = ball.cool;
+  const br = ball.r || R;
+  const kickScale = ball.kickScale ?? 1;
 
   // Static walls + one-way shooter gate (when closed for this ball)
   const segs = geo.segs;
   const totalSegs = ball.gate && geo.gate ? segs.length + 1 : segs.length;
   for (let i = 0; i < totalSegs; i++) {
     const s = i < segs.length ? segs[i] : geo.gate;
-    // Skip dropped drop-targets
+    // Skip dropped drop-targets and currently hidden dynamic stand-up targets
     if (s.kind === 'dropTarget' && world.dropTargets[s.targetId]) continue;
+    if (s.kind === 'standTarget' && world.hiddenTargets && world.hiddenTargets[s.targetId]) continue;
 
     const c = closestOnSeg(ball.x, ball.y, s.a[0], s.a[1], s.b[0], s.b[1]);
     let dx = ball.x - c.x;
     let dy = ball.y - c.y;
     const d = Math.hypot(dx, dy);
-    const reach = R + s.t;
+    const reach = br + s.t;
     if (d >= reach) continue;
 
     if (d < 1e-6) {
@@ -299,7 +465,7 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
         const sn = Math.sin(turn);
         const kx = s.kick[0] * cs - s.kick[1] * sn;
         const ky = s.kick[0] * sn + s.kick[1] * cs;
-        const mag = world.slingKick * (0.92 + rand() * 0.16);
+        const mag = world.slingKick * kickScale * (0.92 + rand() * 0.16);
         ball.vx = kx * mag;
         ball.vy = ky * mag;
         events.push({ kind: 'sling', side: s.side, x: c.x, y: c.y, ballId: ball.id });
@@ -324,7 +490,7 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
     let dx = ball.x - o.x;
     let dy = ball.y - o.y;
     const d = Math.hypot(dx, dy);
-    const reach = R + o.r;
+    const reach = br + o.r;
     if (d >= reach) continue;
     if (d < 1e-6) {
       dx = 0;
@@ -340,7 +506,7 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
       const sn = Math.sin(turn);
       const kx = dx * cs - dy * sn;
       const ky = dx * sn + dy * cs;
-      const kick = o.kick ?? world.bumperKick;
+      const kick = (o.kick ?? world.bumperKick) * kickScale;
       kickOut(ball, kx, ky, kick);
       events.push({ kind: 'bumper', id: o.id, index: o.index, x: o.x, y: o.y, ballId: ball.id });
     } else if (o.kind === 'post' && vin > 320 && isCoolReady(cool, o.id, t, 0.12)) {
@@ -361,7 +527,7 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
     let dx = ball.x - c.x;
     let dy = ball.y - c.y;
     const d = Math.hypot(dx, dy);
-    const reach = R + rr;
+    const reach = br + rr;
     if (d >= reach + 2.0) continue;
     ball.onFlipper = true;
     ball.onFlipperSide = side;
@@ -431,13 +597,14 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
 /** Collide an elevated ramp ball (layer 1) against ONLY its ramp's own rail segments. */
 function collideRampBall(ball, ramp) {
   const segs = ramp.segs;
+  const br = ball.r || R;
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i];
     const c = closestOnSeg(ball.x, ball.y, s.a[0], s.a[1], s.b[0], s.b[1]);
     let dx = ball.x - c.x;
     let dy = ball.y - c.y;
     const d = Math.hypot(dx, dy);
-    const reach = R + s.t;
+    const reach = br + s.t;
     if (d >= reach) continue;
     if (d < 1e-6) {
       dx = 0;
@@ -456,7 +623,7 @@ function resolveBallPair(a, b, world, events) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const d = Math.hypot(dx, dy);
-  const minD = 2 * R;
+  const minD = (a.r || R) + (b.r || R);
   if (d >= minD) return;
   const nx = d > 1e-6 ? dx / d : 1;
   const ny = d > 1e-6 ? dy / d : 0;
@@ -482,6 +649,7 @@ function resolveBallPair(a, b, world, events) {
 function checkSensors(ball, px, py, world, events, dt, rand) {
   const geo = world.geo;
   const t = world.time;
+  const br = ball.r || R;
 
   // 1. Elevated ramp progression (layer === 1)
   if (ball.layer === 1) {
@@ -554,7 +722,8 @@ function checkSensors(ball, px, py, world, events, dt, rand) {
             ball.rampId = ramp.id;
             ball.rampProg = 0.04;
             ball.rampScored = false;
-            const maxOff = Math.max(0, ramp.halfWidth - R - 2);
+            const railT = ramp.segs && ramp.segs[0] ? ramp.segs[0].t : 5;
+            const maxOff = Math.max(0, ramp.halfWidth - railT - br);
             const off = Math.max(-maxOff, Math.min(maxOff, ball.x - p0[0]));
             ball.x = p0[0] + off;
             ball.y = p0[1] + uy * 4;
@@ -627,9 +796,29 @@ function checkSensors(ball, px, py, world, events, dt, rand) {
     }
   }
 
+  // 5b. Playfield circular rollovers (e.g. Alice's Garden behind the little door & Cheshire Grin)
+  if (geo.rollovers && geo.rollovers.length > 0) {
+    for (let i = 0; i < geo.rollovers.length; i++) {
+      const rv = geo.rollovers[i];
+      if (world.hiddenRollovers && world.hiddenRollovers[rv.id]) continue;
+      const d = Math.hypot(ball.x - rv.x, ball.y - rv.y);
+      if (d < rv.r + br * 0.5) {
+        if (isCoolReady(cool, rv.coolId, t, rv.cooldown ?? 0.55)) {
+          events.push({
+            kind: 'rollover',
+            id: rv.id,
+            x: rv.x,
+            y: rv.y,
+            ballId: ball.id,
+          });
+        }
+      }
+    }
+  }
+
   // 6. Orbits / Loops around the top arch
   const dArch = Math.hypot(ball.x - ARCH.cx, ball.y - ARCH.cy);
-  const inOrbitBand = ball.y < ARCH.cy + 15 && dArch > ARCH.r - WALL_T - R - 86;
+  const inOrbitBand = ball.y < ARCH.cy + 15 && dArch > ARCH.r - WALL_T - br - 86;
 
   if (ball.ridingLaunch && ball.y > ARCH.cy + 80 && ball.x < LANE_X - 20) {
     ball.ridingLaunch = false;
@@ -706,7 +895,7 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   }
 
   // 2. Substep active balls & flipper sweep
-  const n = computeSubsteps(balls, world.flippers, STEP);
+  const n = computeSubsteps(balls, world.flippers, STEP, fSpec ? fSpec.len : FLIP_LEN);
   if (n > world.maxSubsteps) world.maxSubsteps = n;
   const dt = STEP / n;
   const g = world.gravity;
@@ -762,8 +951,9 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       b.y += b.vy * dt;
 
       // Update visual rolling phase
-      b.spinX += (b.vx * dt) / R;
-      b.spinY += (b.vy * dt) / R;
+      const br = b.r || R;
+      b.spinX += (b.vx * dt) / br;
+      b.spinY += (b.vy * dt) / br;
 
       if (b.layer === 1) {
         const ramp = world.geo.rampsById[b.rampId];
@@ -793,24 +983,30 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
     }
   }
 
-  // 3. Post-step ball checks (gate closing, outlane saver, drain, scoop timers, anti-stuck)
+  // 3. Post-step ball checks (smooth radius transitions, gate closing, outlane saver, drain, scoop timers, anti-stuck)
   for (let bi = 0; bi < balls.length; bi++) {
     const b = balls[bi];
     if (b === world.plungerBall) continue;
+
+    if (b.targetR !== undefined && b.targetR !== b.r) {
+      stepBallRadius(b, world, STEP);
+    }
 
     if (b.scoopId) {
       // Scoops handled by game/table rules (some auto-eject, Star Atlas waits for player fire)
       continue;
     }
 
+    const br = b.r || R;
+
     // Close shooter gate once ball cleanly enters main playfield
-    if (!b.gate && b.layer === 0 && b.x < LANE_X - WALL_T - R - 6) {
+    if (!b.gate && b.layer === 0 && b.x < LANE_X - WALL_T - br - 6) {
       b.gate = true;
       events.push({ kind: 'enteredField', ballId: b.id });
     }
 
     // Ball fell back down the shooter lane onto plunger
-    if (b.layer === 0 && b.x > LANE_X && b.y >= PLUNGER_TOP - R - 1 && b.vy >= 0) {
+    if (b.layer === 0 && b.x > LANE_X && b.y >= PLUNGER_TOP - br - 1 && b.vy >= 0) {
       events.push({ kind: 'returnedToPlunger', ballId: b.id });
       continue;
     }
