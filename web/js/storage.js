@@ -106,12 +106,18 @@ function writeJson(key, value) {
   }
 }
 
-export function loadSettings() {
+export function loadSettings(defaults = {}) {
   const saved = readJson(KEY_SETTINGS, {});
   const lang = LANGS.includes(saved.lang) ? saved.lang : detectLanguage();
   const mode = saved.mode === 'classic' ? 'classic' : 'calm';
   const sound = typeof saved.sound === 'boolean' ? saved.sound : true;
-  return { lang, mode, sound };
+  const vibration =
+    typeof saved.vibration === 'boolean'
+      ? saved.vibration
+      : typeof defaults.vibration === 'boolean'
+        ? defaults.vibration
+        : false;
+  return { lang, mode, sound, vibration };
 }
 
 export function saveSettings(settings) {
@@ -119,6 +125,7 @@ export function saveSettings(settings) {
     lang: LANGS.includes(settings.lang) ? settings.lang : 'en',
     mode: settings.mode === 'classic' ? 'classic' : 'calm',
     sound: !!settings.sound,
+    vibration: !!settings.vibration,
   });
 }
 

@@ -17,7 +17,13 @@ import {
   stepPhysics,
 } from './physics.js';
 import { getTable } from './tables/index.js';
-import { createMissionState, handleMissionEvent, stepMissionTimers } from './missions.js';
+import {
+  createMissionState,
+  handleMissionEvent,
+  stepMissionTimers,
+  endFinale,
+  getMissionDef,
+} from './missions.js';
 
 export const MODES = Object.freeze(['calm', 'classic']);
 export const CLASSIC_BALLS = 3;
@@ -39,6 +45,7 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
   const gravityScale = cleanMode === 'calm' ? 0.85 : 1.0;
   const gravity = BASE_GRAVITY * def.gravityMult * gravityScale;
 
+  const flipRest = geo.flippers ? geo.flippers.rest : FLIP_REST;
   const firstBall = createBall(LANE_CX, PLUNGER_TOP - R, 0, 0);
   const world = {
     geo,
@@ -53,8 +60,8 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
     balls: [firstBall],
     plungerBall: firstBall,
     flippers: {
-      left: { a: FLIP_REST, w: 0, up: false },
-      right: { a: FLIP_REST, w: 0, up: false },
+      left: { a: flipRest, w: 0, up: false },
+      right: { a: flipRest, w: 0, up: false },
     },
     dropTargets: Object.create(null),
     scoopBusy: Object.create(null),
@@ -199,6 +206,8 @@ function applyMissionTransition(game, res) {
       important: true,
     });
     game.frameEvents.push({ kind: 'finaleStart', cycle: res.cycle });
+    // Short finale ball saver (~10 s) on all three tables
+    game.ballSaverLeft = Math.max(game.ballSaverLeft, 10.0);
     // Calm, joyful celebration boost tailored to each table's signature!
     const ts = game.tableState;
     if (game.tableId === 'lantern') {
@@ -227,9 +236,32 @@ function applyMissionTransition(game, res) {
       important: true,
     });
     game.frameEvents.push({ kind: 'jackpot' });
-    game.frameEvents.push({ kind: 'finaleJackpot', jackpot: res.jackpot, nextCycle: res.nextCycle });
+    game.frameEvents.push({
+      kind: 'finaleJackpot',
+      jackpot: res.jackpot,
+      jackpotCount: res.jackpotCount,
+      nextCycle: res.nextCycle,
+    });
     game.awardExtraBallEligible();
-  } else if (res.type === 'missionReset' || res.type === 'finaleEnd') {
+    if (res.ended) {
+      applyMissionTransition(game, res.ended);
+    }
+  } else if (res.type === 'finaleEnd') {
+    const titleKey = getMissionDef(game.tableId).finale.titleKey;
+    game.frameEvents.push({
+      kind: 'finaleEnd',
+      jackpots: res.jackpots ?? 0,
+      totalScore: res.totalScore ?? 0,
+      nextCycle: res.nextCycle,
+    });
+    game.frameEvents.push({
+      kind: 'finaleSummary',
+      titleKey,
+      jackpots: res.jackpots ?? 0,
+      totalScore: res.totalScore ?? 0,
+      nextCycle: res.nextCycle,
+    });
+  } else if (res.type === 'missionReset') {
     game.frameEvents.push({ kind: res.type });
   }
 }
@@ -363,6 +395,21 @@ function handleBallDrain(game, ballId) {
 
   // Last ball drained!
   if (game.mode === 'calm') {
+    // During Calm Finale, honour the short finale ball saver; once expired, draining ends the Finale.
+    if (game.missions && game.missions.phase === 'finale') {
+      if (game.ballSaverLeft > 0) {
+        game.ballsSaved++;
+        game.ballSaverLeft = 0;
+        game.phase = 'returning';
+        game.returnWasSave = true;
+        game.returnTimer = SAVER_RETURN_PAUSE;
+        game.returnDuration = SAVER_RETURN_PAUSE;
+        game.frameEvents.push({ kind: 'ballSaved' });
+        game.frameEvents.push({ kind: 'label', key: 'label.ballSaved', points: 0, x: 254, y: 740 });
+        return;
+      }
+      applyMissionTransition(game, endFinale(game.missions));
+    }
     game.drains++;
     game.phase = 'returning';
     game.returnWasSave = true;
@@ -434,7 +481,7 @@ export function stepFixed(game, input = {}) {
   if (game.phase === 'returning') {
     game.returnTimer -= STEP;
     if (game.returnTimer <= 0) {
-      if (game.returnWasSave && game.mode === 'classic') {
+      if (game.returnWasSave && (game.mode === 'classic' || (game.missions && game.missions.phase === 'finale'))) {
         // Saved ball launches straight back onto playfield
         game.phase = 'playing';
         game.world.balls = [];

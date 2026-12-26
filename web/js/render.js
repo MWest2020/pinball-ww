@@ -139,6 +139,9 @@ export function createRenderer(canvas) {
 
   // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
+  // Cached idle bumper sprites per table (avoids redrawing static bumper ribs/petals/stars per frame)
+  let bumperSpriteTable = null;
+  let bumperSprites = [];
 
   // Dynamic visual feedback state (fixed pools / small maps to avoid GC spikes)
   const bumperFlash = [0, 0, 0, 0];
@@ -615,22 +618,37 @@ export function createRenderer(canvas) {
         sctx.fillStyle = calmGlaze;
         sctx.fillRect(0, 0, W, H);
       } else if (imgRec.tier === 'v2' && def.id === 'lantern') {
+        // Cover the 7 glowing painted lanterns in field-lantern-2.webp with soft dark river patches
+        // so painted art never reads as lit playfield inserts (preserves willows, reeds, rocks & lily pads).
+        const paintedLanterns = [
+          [121, 208, 42, 50],
+          [426, 174, 42, 48],
+          [472, 224, 38, 48],
+          [125, 644, 42, 52],
+          [52, 744, 40, 48],
+          [467, 578, 42, 50],
+          [478, 810, 44, 52],
+        ];
+        for (let pi = 0; pi < paintedLanterns.length; pi++) {
+          const [lx, ly, rx, ry] = paintedLanterns[pi];
+          sctx.save();
+          sctx.translate(lx, ly);
+          sctx.scale(1, ry / rx);
+          const patch = sctx.createRadialGradient(0, 0, rx * 0.28, 0, 0, rx);
+          patch.addColorStop(0, 'rgba(14, 30, 52, 0.96)');
+          patch.addColorStop(0.62, 'rgba(13, 27, 48, 0.84)');
+          patch.addColorStop(1, 'rgba(13, 27, 48, 0)');
+          sctx.fillStyle = patch;
+          sctx.beginPath();
+          sctx.arc(0, 0, rx, 0, Math.PI * 2);
+          sctx.fill();
+          sctx.restore();
+        }
         const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
         vig.addColorStop(0, 'rgba(6, 12, 24, 0.14)');
         vig.addColorStop(1, pal.vignette);
         sctx.fillStyle = vig;
         sctx.fillRect(0, 0, W, H);
-        // Subtle midnight-indigo wash along riverbanks so painted lanterns never read as lit inserts
-        const leftBank = sctx.createLinearGradient(XL, 0, 160, 0);
-        leftBank.addColorStop(0, 'rgba(11, 22, 42, 0.56)');
-        leftBank.addColorStop(1, 'rgba(11, 22, 42, 0)');
-        sctx.fillStyle = leftBank;
-        sctx.fillRect(XL, 0, 145, H);
-        const rightBank = sctx.createLinearGradient(LANE_X, 0, 340, 0);
-        rightBank.addColorStop(0, 'rgba(11, 22, 42, 0.56)');
-        rightBank.addColorStop(1, 'rgba(11, 22, 42, 0)');
-        sctx.fillStyle = rightBank;
-        sctx.fillRect(340, 0, LANE_X - 340, H);
       } else {
         const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
         vig.addColorStop(0, 'rgba(6, 12, 24, 0.12)');
@@ -738,26 +756,84 @@ export function createRenderer(canvas) {
       sctx.stroke();
     }
 
-    // --- LOWER APRON WITH BEVEL ---
-    const apronGrad = sctx.createLinearGradient(0, 850, 0, H);
+    // --- LOWER APRON WITH PER-TABLE SHAPE & BEVEL ---
+    const apronL = geo.apronLeft || [[XL, 850], [176, 980]];
+    const apronR = geo.apronRight || [[LANE_X, 850], [mirrorX(176), 980]];
+    const apronGrad = sctx.createLinearGradient(0, 840, 0, H);
     apronGrad.addColorStop(0, pal.apron);
     apronGrad.addColorStop(1, '#0a0f1c');
     sctx.fillStyle = apronGrad;
+
     sctx.beginPath();
-    sctx.moveTo(XL, 850);
-    sctx.lineTo(176, 980);
-    sctx.lineTo(176, H);
+    sctx.moveTo(apronL[0][0], apronL[0][1]);
+    for (let i = 1; i < apronL.length; i++) sctx.lineTo(apronL[i][0], apronL[i][1]);
+    sctx.lineTo(apronL[apronL.length - 1][0], H);
     sctx.lineTo(XL, H);
     sctx.closePath();
     sctx.fill();
 
     sctx.beginPath();
-    sctx.moveTo(LANE_X, 850);
-    sctx.lineTo(mirrorX(176), 980);
-    sctx.lineTo(mirrorX(176), H);
+    sctx.moveTo(apronR[0][0], apronR[0][1]);
+    for (let i = 1; i < apronR.length; i++) sctx.lineTo(apronR[i][0], apronR[i][1]);
+    sctx.lineTo(apronR[apronR.length - 1][0], H);
     sctx.lineTo(LANE_X, H);
     sctx.closePath();
     sctx.fill();
+
+    // Subtle per-table apron trim ornament (timber pin-stripe on Lantern, sea-glass arc on Tide, brass plates & left kickback housing on Atlas)
+    if (def.id === 'lantern') {
+      sctx.strokeStyle = 'rgba(244, 181, 88, 0.28)';
+      sctx.lineWidth = 1.6;
+      sctx.beginPath();
+      sctx.moveTo(XL + 12, 876);
+      sctx.lineTo(156, 986);
+      sctx.moveTo(LANE_X - 12, 876);
+      sctx.lineTo(mirrorX(156), 986);
+      sctx.stroke();
+    } else if (def.id === 'tide') {
+      sctx.strokeStyle = 'rgba(158, 224, 204, 0.30)';
+      sctx.lineWidth = 1.8;
+      for (const pts of [apronL, apronR]) {
+        sctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const px = pts[i][0];
+          const py = pts[i][1] + 12;
+          if (i === 0) sctx.moveTo(px, py);
+          else sctx.lineTo(px, py);
+        }
+        sctx.stroke();
+      }
+    } else if (def.id === 'atlas') {
+      // Brass corner rivets on Atlas faceted apron + recessed left kickback solenoid housing
+      sctx.fillStyle = pal.accent;
+      for (const [rx, ry] of [
+        [44, 922],
+        [92, 956],
+        [mirrorX(44), 922],
+        [mirrorX(92), 956],
+      ]) {
+        sctx.beginPath();
+        sctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
+        sctx.fill();
+      }
+      if (geo.hasLeftKickbackLane) {
+        const kx = (XL + 6 + (geo.outX - 3)) * 0.5;
+        sctx.fillStyle = 'rgba(212, 175, 99, 0.26)';
+        sctx.fillRect(kx - 9, 774, 18, 62);
+        sctx.strokeStyle = pal.accent;
+        sctx.lineWidth = 1.8;
+        sctx.strokeRect(kx - 9, 774, 18, 62);
+        // Brass coil ticks inside left kickback lane
+        sctx.strokeStyle = 'rgba(247, 230, 184, 0.55)';
+        sctx.lineWidth = 1.4;
+        for (let ky = 786; ky <= 828; ky += 8) {
+          sctx.beginPath();
+          sctx.moveTo(kx - 6, ky);
+          sctx.lineTo(kx + 6, ky);
+          sctx.stroke();
+        }
+      }
+    }
 
     // --- BEVELED WOOD / BRASS / STONE WALLS, ARCH & CURVED GUIDES ---
     sctx.lineCap = 'round';
@@ -807,9 +883,9 @@ export function createRenderer(canvas) {
       );
     }
 
-    // Smooth continuous curved rubber walls & curved inlanes (Tide rounded arcs, Atlas r=200 orbit arc!)
+    // Smooth continuous curved rubber walls, curved inlanes & curved aprons
     for (const cv of geo.curves || []) {
-      strokeBeveled((ox, oy) => tracePolyline(sctx, cv.pts, ox, oy), cv.t, false);
+      strokeBeveled((ox, oy) => tracePolyline(sctx, cv.pts, ox, oy), cv.t, cv.kind === 'apron');
     }
 
     // Beveled rubber posts
@@ -1413,8 +1489,151 @@ export function createRenderer(canvas) {
     }
   }
 
-  /** Draw table-themed pop bumpers (lantern domes, coral/anemone rings, brass astrolabe caps) with soft glow when hit. */
+  /** Draw one themed bumper body at (cx, cy) with radius rr and flash intensity fl [0..1]. */
+  function drawBumperBody(g, defId, pal, baseCol, index, cx, cy, rr, fl) {
+    if (defId === 'lantern') {
+      // PAPER LANTERN DOME: warm brass rim, ribbed scalloped lantern dome, glowing amber core, wood finial cap
+      g.beginPath();
+      g.arc(cx, cy, rr, 0, Math.PI * 2);
+      g.fillStyle = pal.wood;
+      g.fill();
+      g.strokeStyle = pal.wallHighlight;
+      g.lineWidth = 2.2;
+      g.stroke();
+
+      g.beginPath();
+      g.arc(cx, cy, rr - 2.8, 0, Math.PI * 2);
+      g.fillStyle = fl > 0.25 ? pal.warmGlow : baseCol;
+      g.fill();
+
+      g.strokeStyle = 'rgba(77, 42, 24, 0.36)';
+      g.lineWidth = 1.2;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * 5, cy + Math.sin(a) * 5);
+        g.lineTo(cx + Math.cos(a) * (rr - 3), cy + Math.sin(a) * (rr - 3));
+        g.stroke();
+      }
+
+      g.beginPath();
+      g.arc(cx, cy, rr * 0.48, 0, Math.PI * 2);
+      g.fillStyle = fl > 0.15 ? '#fff6dc' : 'rgba(255, 226, 162, 0.72)';
+      g.fill();
+
+      g.beginPath();
+      g.arc(cx, cy, rr * 0.22, 0, Math.PI * 2);
+      g.fillStyle = pal.wood;
+      g.fill();
+      g.strokeStyle = pal.warmGlow;
+      g.lineWidth = 1.2;
+      g.stroke();
+    } else if (defId === 'tide') {
+      // SOFT CORAL / ANEMONE RING: scalloped organic petal halo, soft cushion ring, pearlescent center
+      const petals = 10;
+      g.beginPath();
+      for (let k = 0; k <= petals * 2; k++) {
+        const a = (k / (petals * 2)) * Math.PI * 2;
+        const radP = k % 2 === 0 ? rr + 1.2 : rr - 2.6;
+        const px = cx + Math.cos(a) * radP;
+        const py = cy + Math.sin(a) * radP;
+        if (k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.fillStyle = fl > 0.25 ? pal.warmGlow : baseCol;
+      g.fill();
+      g.strokeStyle = pal.wallHighlight;
+      g.lineWidth = 1.8;
+      g.stroke();
+
+      g.beginPath();
+      g.arc(cx, cy, rr * 0.68, 0, Math.PI * 2);
+      g.fillStyle = index % 2 === 0 ? 'rgba(247, 198, 190, 0.55)' : 'rgba(158, 224, 204, 0.52)';
+      g.fill();
+      g.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+      g.lineWidth = 1.6;
+      g.stroke();
+
+      g.beginPath();
+      g.arc(cx, cy, rr * 0.34, 0, Math.PI * 2);
+      g.fillStyle = fl > 0.15 ? '#ffffff' : pal.flipper;
+      g.fill();
+      g.beginPath();
+      g.arc(cx - rr * 0.08, cy - rr * 0.08, rr * 0.14, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      g.fill();
+    } else {
+      // BRASS ASTROLABE CAP: antique brass ring with degree ticks, indigo enamel inlay, 4-point brass star
+      g.beginPath();
+      g.arc(cx, cy, rr, 0, Math.PI * 2);
+      g.fillStyle = fl > 0.25 ? pal.warmGlow : pal.accent;
+      g.fill();
+      g.strokeStyle = pal.wallHighlight;
+      g.lineWidth = 2;
+      g.stroke();
+
+      g.beginPath();
+      g.arc(cx, cy, rr * 0.72, 0, Math.PI * 2);
+      g.fillStyle = fl > 0.25 ? '#485a98' : '#1b244c';
+      g.fill();
+      g.strokeStyle = pal.accent;
+      g.lineWidth = 1.6;
+      g.stroke();
+
+      g.strokeStyle = pal.wallHighlight;
+      g.lineWidth = 1.2;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * (rr * 0.72), cy + Math.sin(a) * (rr * 0.72));
+        g.lineTo(cx + Math.cos(a) * (rr - 1.5), cy + Math.sin(a) * (rr - 1.5));
+        g.stroke();
+      }
+
+      const sr = rr * 0.52;
+      g.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 - Math.PI * 0.5;
+        const rStar = k % 2 === 0 ? sr : sr * 0.34;
+        const px = cx + Math.cos(a) * rStar;
+        const py = cy + Math.sin(a) * rStar;
+        if (k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.fillStyle = fl > 0.2 ? '#ffffff' : pal.warmGlow;
+      g.fill();
+    }
+  }
+
+  /** Pre-render idle bumper sprites once per table (avoids per-frame static bumper vector work). */
+  function ensureBumperSprites(game) {
+    const def = game.tableDef;
+    if (bumperSpriteTable === def.id) return;
+    bumperSpriteTable = def.id;
+    bumperSprites = [];
+    const pal = def.palette;
+    const bumperCols = [pal.bumperA, pal.bumperB, pal.bumperC];
+    const scale = 2;
+    for (const o of game.world.geo.circles) {
+      if (o.kind !== 'bumper') continue;
+      const pad = 6;
+      const half = o.r + pad;
+      const size = Math.ceil(half * 2 * scale);
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const bg = c.getContext('2d');
+      bg.scale(scale, scale);
+      drawBumperBody(bg, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, half, half, o.r, 0);
+      bumperSprites[o.index] = { canvas: c, half };
+    }
+  }
+
+  /** Draw table-themed pop bumpers using cached idle sprites (vector redraw only during active hit flash). */
   function drawThemedBumpers(g, game) {
+    ensureBumperSprites(game);
     const def = game.tableDef;
     const pal = def.palette;
     const geo = game.world.geo;
@@ -1425,141 +1644,36 @@ export function createRenderer(canvas) {
     for (const o of geo.circles) {
       if (o.kind !== 'bumper') continue;
       const fl = bumperFlash[o.index] || 0;
+      const spr = bumperSprites[o.index];
+      if (fl <= 0.02 && spr) {
+        g.drawImage(spr.canvas, o.x - spr.half, o.y - spr.half, spr.half * 2, spr.half * 2);
+        continue;
+      }
       const rr = o.r + fl * 3.2;
-      const baseCol = bumperCols[o.index % bumperCols.length];
-
-      // Soft ambient glow sprite when hit (zero per-frame radial gradients!)
-      if (fl > 0.02) {
-        const haloR = rr + 18 * fl + 8;
-        g.globalAlpha = fl * (reducedMotion ? 0.38 : 0.72);
-        g.drawImage(glowSpr, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
-        g.globalAlpha = 1;
-      }
-
-      if (def.id === 'lantern') {
-        // PAPER LANTERN DOME: warm brass rim, ribbed scalloped lantern dome, glowing amber core, wood finial cap
-        g.beginPath();
-        g.arc(o.x, o.y, rr, 0, Math.PI * 2);
-        g.fillStyle = pal.wood;
-        g.fill();
-        g.strokeStyle = pal.wallHighlight;
-        g.lineWidth = 2.2;
-        g.stroke();
-
-        // Warm painted lantern dome
-        g.beginPath();
-        g.arc(o.x, o.y, rr - 2.8, 0, Math.PI * 2);
-        g.fillStyle = fl > 0.25 ? pal.warmGlow : baseCol;
-        g.fill();
-
-        // 8 radial bamboo lantern ribs
-        g.strokeStyle = 'rgba(77, 42, 24, 0.36)';
-        g.lineWidth = 1.2;
-        for (let k = 0; k < 8; k++) {
-          const a = (k / 8) * Math.PI * 2;
-          g.beginPath();
-          g.moveTo(o.x + Math.cos(a) * 5, o.y + Math.sin(a) * 5);
-          g.lineTo(o.x + Math.cos(a) * (rr - 3), o.y + Math.sin(a) * (rr - 3));
-          g.stroke();
-        }
-
-        // Warm glowing inner core ring
-        g.beginPath();
-        g.arc(o.x, o.y, rr * 0.48, 0, Math.PI * 2);
-        g.fillStyle = fl > 0.15 ? '#fff6dc' : 'rgba(255, 226, 162, 0.72)';
-        g.fill();
-
-        // Carved wood finial cap
-        g.beginPath();
-        g.arc(o.x, o.y, rr * 0.22, 0, Math.PI * 2);
-        g.fillStyle = pal.wood;
-        g.fill();
-        g.strokeStyle = pal.warmGlow;
-        g.lineWidth = 1.2;
-        g.stroke();
-      } else if (def.id === 'tide') {
-        // SOFT CORAL / ANEMONE RING: scalloped organic petal halo, soft cushion ring, pearlescent center
-        const petals = 10;
-        g.beginPath();
-        for (let k = 0; k <= petals * 2; k++) {
-          const a = (k / (petals * 2)) * Math.PI * 2;
-          const radP = k % 2 === 0 ? rr + 1.2 : rr - 2.6;
-          const px = o.x + Math.cos(a) * radP;
-          const py = o.y + Math.sin(a) * radP;
-          if (k === 0) g.moveTo(px, py);
-          else g.lineTo(px, py);
-        }
-        g.closePath();
-        g.fillStyle = fl > 0.25 ? pal.warmGlow : baseCol;
-        g.fill();
-        g.strokeStyle = pal.wallHighlight;
-        g.lineWidth = 1.8;
-        g.stroke();
-
-        // Soft inner sea-glass anemone ring
-        g.beginPath();
-        g.arc(o.x, o.y, rr * 0.68, 0, Math.PI * 2);
-        g.fillStyle = o.index % 2 === 0 ? 'rgba(247, 198, 190, 0.55)' : 'rgba(158, 224, 204, 0.52)';
-        g.fill();
-        g.strokeStyle = 'rgba(255, 255, 255, 0.58)';
-        g.lineWidth = 1.6;
-        g.stroke();
-
-        // Pearlescent rounded core
-        g.beginPath();
-        g.arc(o.x, o.y, rr * 0.34, 0, Math.PI * 2);
-        g.fillStyle = fl > 0.15 ? '#ffffff' : pal.flipper;
-        g.fill();
-        g.beginPath();
-        g.arc(o.x - rr * 0.08, o.y - rr * 0.08, rr * 0.14, 0, Math.PI * 2);
-        g.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        g.fill();
-      } else {
-        // BRASS ASTROLABE CAP: antique brass ring with degree ticks, indigo enamel inlay, 4-point brass star
-        g.beginPath();
-        g.arc(o.x, o.y, rr, 0, Math.PI * 2);
-        g.fillStyle = fl > 0.25 ? pal.warmGlow : pal.accent;
-        g.fill();
-        g.strokeStyle = pal.wallHighlight;
-        g.lineWidth = 2;
-        g.stroke();
-
-        // Deep indigo observatory enamel ring
-        g.beginPath();
-        g.arc(o.x, o.y, rr * 0.72, 0, Math.PI * 2);
-        g.fillStyle = fl > 0.25 ? '#485a98' : '#1b244c';
-        g.fill();
-        g.strokeStyle = pal.accent;
-        g.lineWidth = 1.6;
-        g.stroke();
-
-        // 8 engraved brass degree ticks
-        g.strokeStyle = pal.wallHighlight;
-        g.lineWidth = 1.2;
-        for (let k = 0; k < 8; k++) {
-          const a = (k / 8) * Math.PI * 2;
-          g.beginPath();
-          g.moveTo(o.x + Math.cos(a) * (rr * 0.72), o.y + Math.sin(a) * (rr * 0.72));
-          g.lineTo(o.x + Math.cos(a) * (rr - 1.5), o.y + Math.sin(a) * (rr - 1.5));
-          g.stroke();
-        }
-
-        // 4-point brass astrolabe star at center
-        const sr = rr * 0.52;
-        g.beginPath();
-        for (let k = 0; k < 8; k++) {
-          const a = (k / 8) * Math.PI * 2 - Math.PI * 0.5;
-          const rStar = k % 2 === 0 ? sr : sr * 0.34;
-          const px = o.x + Math.cos(a) * rStar;
-          const py = o.y + Math.sin(a) * rStar;
-          if (k === 0) g.moveTo(px, py);
-          else g.lineTo(px, py);
-        }
-        g.closePath();
-        g.fillStyle = fl > 0.2 ? '#ffffff' : pal.warmGlow;
-        g.fill();
-      }
+      const haloR = rr + 18 * fl + 8;
+      g.globalAlpha = fl * (reducedMotion ? 0.38 : 0.72);
+      g.drawImage(glowSpr, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
+      g.globalAlpha = 1;
+      drawBumperBody(g, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, o.x, o.y, rr, fl);
     }
+  }
+
+  /** Calm warm ambient light show while Finale celebration mode runs (no flashing; softer under reduced motion). */
+  function drawFinaleLightShow(g, game, time) {
+    if (!game.missions || game.missions.phase !== 'finale') return;
+    const def = game.tableDef;
+    const glowSpr =
+      def.id === 'tide' ? tideGlowSprite : def.id === 'lantern' ? lanternGlowSprite : warmGlowSprite;
+    const breathe = reducedMotion ? 0.22 : 0.18 + 0.12 * Math.sin(time * 2.0);
+    const breatheAlt = reducedMotion ? 0.18 : 0.16 + 0.11 * Math.sin(time * 2.0 + 1.8);
+
+    // Warm glowing pools around upper arch & flanks (calm, slow breathing — never strobing)
+    g.globalAlpha = breathe;
+    g.drawImage(glowSpr, XC - 165, 56, 330, 220);
+    g.globalAlpha = breatheAlt;
+    g.drawImage(warmGlowSprite, 28, 320, 150, 240);
+    g.drawImage(warmGlowSprite, LANE_X - 178, 320, 150, 240);
+    g.globalAlpha = 1;
   }
 
   function drawRaisedRampsLitOverlay(g, game, time) {
@@ -1615,8 +1729,8 @@ export function createRenderer(canvas) {
     g.fill();
   }
 
-  function drawFlipper(g, side, angle, pal) {
-    const L = flipperLine(side, angle);
+  function drawFlipper(g, side, angle, pal, flipperSpec = null) {
+    const L = flipperLine(side, angle, flipperSpec);
     const dx = L.q.x - L.p.x;
     const dy = L.q.y - L.p.y;
     const len = Math.hypot(dx, dy);
@@ -1936,7 +2050,10 @@ export function createRenderer(canvas) {
     roundRectPath(ctx, CAB_X0 + 4, CAB_Y0 + 4, CAB_X1 - CAB_X0 - 8, CAB_Y1 - CAB_Y0 - 8, 22);
     ctx.clip();
 
-    // 3. Top rollover lane lights + moving Skill Shot highlight
+    // 3. Calm warm Finale ambient light show (when Finale celebration mode is running)
+    drawFinaleLightShow(ctx, game, time);
+
+    // 4. Top rollover lane lights + moving Skill Shot highlight
     for (let i = 0; i < geo.lanes.length; i++) {
       const lane = geo.lanes[i];
       const lx = (lane.x0 + lane.x1) * 0.5;
@@ -2034,20 +2151,30 @@ export function createRenderer(canvas) {
     const leftOutLit = game.world.outlaneSaver || game.world.outlaneSaveLeft;
     const rightOutLit = game.world.outlaneSaver || game.world.outlaneSaveRight;
     const outY = game.world.outlaneSaver ? OUTLANE_SAVER_Y : (game.world.outlaneSaveY ?? OUTLANE_SAVER_Y);
+    const outCenterLeft = (XL + 6 + ((geo.outX ?? 63) - 3)) * 0.5;
     if (leftOutLit || rightOutLit) {
-      for (const [isLit, sxPos] of [
-        [leftOutLit, 43],
-        [rightOutLit, mirrorX(43)],
+      for (const [isLit, isLeft, sxPos] of [
+        [leftOutLit, true, outCenterLeft],
+        [rightOutLit, false, mirrorX(outCenterLeft)],
       ]) {
         if (!isLit) continue;
         if (!game.world.outlaneSaver && def.id === 'atlas') {
-          // Brass Comet Gate bar across outlane mouth
-          ctx.strokeStyle = pal.warmGlow;
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(sxPos - 13, outY);
-          ctx.lineTo(sxPos + 13, outY);
-          ctx.stroke();
+          if (isLeft && geo.hasLeftKickbackLane) {
+            // Glowing brass kickback chevron in Atlas's left kickback lane
+            ctx.globalAlpha = 0.72;
+            ctx.drawImage(warmGlowSprite, sxPos - 22, outY - 22, 44, 44);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = pal.warmGlow;
+            drawChevron(ctx, sxPos, outY, 9, -Math.PI * 0.5);
+          } else {
+            // Brass Comet Gate bar across right outlane mouth
+            ctx.strokeStyle = pal.warmGlow;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(sxPos - 13, outY);
+            ctx.lineTo(sxPos + 13, outY);
+            ctx.stroke();
+          }
         } else if (!game.world.outlaneSaver && def.id === 'tide') {
           // Upward current chevron pushing back at Tide outlane mouth
           ctx.fillStyle = pal.wallHighlight;
@@ -2175,9 +2302,9 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 1;
     }
 
-    // 12. Flippers
-    drawFlipper(ctx, 'left', game.world.flippers.left.a, pal);
-    drawFlipper(ctx, 'right', game.world.flippers.right.a, pal);
+    // 12. Flippers (using per-table flipper geometry)
+    drawFlipper(ctx, 'left', game.world.flippers.left.a, pal, geo.flippers);
+    drawFlipper(ctx, 'right', game.world.flippers.right.a, pal, geo.flippers);
 
     // 13. Playfield balls (layer === 0) drawn UNDER the raised wireform ramp rails
     for (let i = 0; i < game.world.balls.length; i++) {

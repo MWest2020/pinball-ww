@@ -10,12 +10,12 @@ import { STEP } from '../physics.js';
 
 function makeBridgeRampPts() {
   // Long left-to-right arched bridge crossing cleanly BELOW the upper-right bumpers and CLEAR of the side saucer:
-  // Enters at [206, 398] aligned up-left for clean right-flipper shots (leaving left orbit wide open),
+  // Enters at [214, 398] aligned up-left for clean right-flipper shots (leaving left orbit wide open for >= 3 windows),
   // crests at [254, 344] -> [356, 342] -> [438, 368] (below bumper cluster y<=317),
   // sweeps past the right of the side saucer (x=446, left rail 424 > saucer right edge 417),
   // and glides cleanly down into the right inlane [422, 728].
-  const up = sampleCubic([206, 398], [198, 368], [214, 346], [262, 344], 10);
-  const cross = sampleCubic([262, 344], [336, 342], [412, 346], [442, 386], 12);
+  const up = sampleCubic([214, 398], [206, 368], [220, 346], [264, 344], 10);
+  const cross = sampleCubic([264, 344], [336, 342], [412, 346], [442, 386], 12);
   const down = sampleCubic([442, 386], [448, 494], [434, 610], [422, 728], 12);
   return [...up, ...cross.slice(1), ...down.slice(1)];
 }
@@ -30,7 +30,7 @@ export const LANTERN_TABLE = {
   fieldImgFallback: 'img/field-lantern.webp',
   gravityMult: 1.0,
   bumperKick: 760,
-  slingKick: 880,
+  slingKick: 700,
   skillBands: Object.freeze([
     Object.freeze([0.15, 0.31]), // lane 2 (right)
     Object.freeze([0.32, 0.56]), // lane 1 (middle)
@@ -69,23 +69,27 @@ export const LANTERN_TABLE = {
       y1: 222,
       sensorY: 202,
     },
-    // Standard-length inlanes (honest 29.2 u outlane channel, proven 20/20 kickback & balanced outlanes)
-    inlane: { topY: 652, midY: 813, endX: 137, endY: 850, curved: false, outX: 60.0, guideT: 2.8, postR: 3.8, postE: 0.24 },
-    sling: { a: [117, 658], b: [117, 748], c: [160, 780], upTilt: 0.72, rounded: false },
-    // Compact upper-left orbit shoulder, upper-right deflector, and subtle outer-wall inlane feed wedges
+    // Slightly wider flipper gap on Lantern Festival (pivot at 146 with 88.0 bat)
+    flippers: { pivotX: 146, pivotY: 868, len: 88.0, rest: 0.54, up: -0.40 },
+    // Short straight inlanes, >= 31 u outlane channel (62.6 - 2.8 - 28 = 31.8 u; post clearance 31.1 u)
+    inlane: { topY: 662, midY: 814, endX: 137, endY: 850, curved: false, outX: 62.6, guideT: 2.8, postR: 3.5, postE: 0.14 },
+    sling: { a: [125, 686], b: [125, 754], c: [162, 782], upTilt: 0.90, rounded: false },
+    apron: { leftPts: [[22, 854], [172, 980]] },
+    // Compact upper-left orbit shoulder & upper-right deflector
     walls: [
       { a: [164, 186], b: [162, 224], kind: 'guide', t: 5, e: 0.45 },
       { a: [374, 206], b: [376, 246], kind: 'guide', t: 5, e: 0.42 },
-      { a: [22, 558], b: [35.0, 596], kind: 'guide', t: 4, e: 0.28 },
-      { a: [35.0, 596], b: [22, 620], kind: 'guide', t: 4, e: 0.28 },
-      { a: [486, 558], b: [473.0, 596], kind: 'guide', t: 4, e: 0.28 },
-      { a: [473.0, 596], b: [486, 620], kind: 'guide', t: 4, e: 0.28 },
     ],
+    // Upper guide posts + outer-wall outlane rubber guard posts (deflect wall-huggers toward inlane & kickbacks cleanly inward)
     posts: [
       [164, 186, 6.5],
       [162, 224, 6.5],
       [374, 206, 6.5],
       [376, 246, 6.5],
+      [44.5, 592, 7.5, 0.30],
+      [463.5, 592, 7.5, 0.30],
+      [35.5, 624, 7.5, 0.40],
+      [472.5, 624, 7.5, 0.40],
     ],
     // 3 paper-lantern bumpers clustered in the upper right (x > 300), cleanly above the Bridge Ramp arc
     bumpers: [
@@ -98,11 +102,11 @@ export const LANTERN_TABLE = {
       { id: 'L1', bank: 'river', a: [40, 392], b: [34, 434] },
       { id: 'L2', bank: 'river', a: [38, 444], b: [32, 486] },
     ],
-    // Drop-target bank of 3 flush along the right wall (clears rising kickback cleanly, no ping-pong)
+    // Drop-target bank of 3 flush along the right wall (placed above right deflector so kickback rises cleanly)
     dropTargets: [
-      { id: 'D1', bank: 'lockBank', a: [468, 478], b: [474, 512] },
-      { id: 'D2', bank: 'lockBank', a: [470, 518], b: [476, 552] },
-      { id: 'D3', bank: 'lockBank', a: [472, 558], b: [478, 592] },
+      { id: 'D1', bank: 'lockBank', a: [468, 418], b: [474, 450] },
+      { id: 'D2', bank: 'lockBank', a: [470, 456], b: [476, 488] },
+      { id: 'D3', bank: 'lockBank', a: [472, 494], b: [478, 526] },
     ],
     // Side Lantern Saucer (no centre scoop!) cleanly clear of the Bridge Ramp and reachable from left flipper;
     // kicks out angled down-left toward the left flipper with re-capture cooldown (no loops, no drain feed)
@@ -122,9 +126,9 @@ export const LANTERN_TABLE = {
       {
         id: 'bridgeRamp',
         pts: makeBridgeRampPts(),
-        halfWidth: 22,
+        halfWidth: 25.0,
         apex: 0.34,
-        minSpeed: 280,
+        minSpeed: 210,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 340,
@@ -210,8 +214,8 @@ export function stepLanternTable(game, events) {
         delete game.world.scoopBusy[sc.id];
         b.x = sc.x + ux * (sc.r + 6);
         b.y = sc.y + uy * (sc.r + 6);
-        b.vx = sc.ejectVx;
-        b.vy = sc.ejectVy;
+        b.vx = sc.ejectVx + (game.rand() - 0.5) * 44;
+        b.vy = sc.ejectVy + (game.rand() - 0.5) * 32;
         events.push({ kind: 'scoopEject', id: sc.id, x: sc.x, y: sc.y });
       }
     }

@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v4';
+const CACHE_NAME = 'pinball-ww-v5';
 
 const CORE_ASSETS = [
   './',
@@ -14,6 +14,7 @@ const CORE_ASSETS = [
   './js/render.js',
   './js/input.js',
   './js/audio.js',
+  './js/haptics.js',
   './js/i18n.js',
   './js/storage.js',
   './js/tables/common.js',

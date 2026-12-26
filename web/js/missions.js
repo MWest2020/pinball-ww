@@ -2,9 +2,15 @@
 // finale mode, and real-play hint timer (no DOM).
 
 export const HINT_WAIT = 16.0; // seconds of real play time without progress before goal hint pulses brighter
+export const FINALE_CLASSIC_DURATION = 40; // seconds of real play in Classic Finale mode
+export const FINALE_CALM_JACKPOTS = 6; // Calm Finale ends after 6 jackpots or on ball drain
 
 export function cycleMultiplier(cycle = 1) {
   return 1 + Math.max(0, (cycle || 1) - 1) * 0.5;
+}
+
+export function finaleJackpotMultiplier(runJackpots = 0) {
+  return 1 + Math.max(0, runJackpots || 0) * 0.5;
 }
 
 export const TABLE_MISSIONS = Object.freeze({
@@ -76,9 +82,12 @@ export const TABLE_MISSIONS = Object.freeze({
       titleKey: 'mission.lantern.finale.title',
       goalKey: 'mission.lantern.finale.goal',
       jackpotBase: 3500,
-      classicDuration: 35,
-      goalShots: Object.freeze(['bridgeRamp']),
-      match: (ev) => ev.kind === 'ramp' && ev.id === 'bridgeRamp',
+      classicDuration: FINALE_CLASSIC_DURATION,
+      calmMaxJackpots: FINALE_CALM_JACKPOTS,
+      goalShots: Object.freeze(['bridgeRamp', 'scoop']),
+      match: (ev) =>
+        (ev.kind === 'ramp' && ev.id === 'bridgeRamp') ||
+        (ev.kind === 'scoop' && ev.id === 'lanternLock'),
     }),
   }),
 
@@ -96,7 +105,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'count',
         target: 3,
         reward: 800,
-        classicDuration: 45,
+        classicDuration: 52,
         goalShots: Object.freeze(['lanes']),
         match: (ev) => ev.kind === 'laneLit',
       }),
@@ -105,9 +114,9 @@ export const TABLE_MISSIONS = Object.freeze({
         titleKey: 'mission.tide.r2.title',
         goalKey: 'mission.tide.r2.goal',
         type: 'count',
-        target: 2,
+        target: 1,
         reward: 1000,
-        classicDuration: 45,
+        classicDuration: 50,
         goalShots: Object.freeze(['lanes', 'orbits']),
         match: (ev) => ev.kind === 'currentFlip',
       }),
@@ -118,7 +127,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'count',
         target: 1,
         reward: 1200,
-        classicDuration: 52,
+        classicDuration: 55,
         goalShots: Object.freeze(['kelpRamp']),
         match: (ev) => ev.kind === 'ramp' && ev.id === 'kelpRamp',
       }),
@@ -130,7 +139,7 @@ export const TABLE_MISSIONS = Object.freeze({
         distinctKey: (ev) => ev.side, // non-counting: left AND right orbits!
         target: 2,
         reward: 1400,
-        classicDuration: 45,
+        classicDuration: 52,
         goalShots: Object.freeze(['orbits']),
         match: (ev) => ev.kind === 'orbit' && (ev.side === 'left' || ev.side === 'right'),
       }),
@@ -141,7 +150,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'count',
         target: 2,
         reward: 1600,
-        classicDuration: 45,
+        classicDuration: 50,
         goalShots: Object.freeze(['standTargets', 'kelpRamp', 'scoop']),
         match: (ev) =>
           (ev.kind === 'target' && ev.bank === 'coral') ||
@@ -153,7 +162,8 @@ export const TABLE_MISSIONS = Object.freeze({
       titleKey: 'mission.tide.finale.title',
       goalKey: 'mission.tide.finale.goal',
       jackpotBase: 3500,
-      classicDuration: 35,
+      classicDuration: FINALE_CLASSIC_DURATION,
+      calmMaxJackpots: FINALE_CALM_JACKPOTS,
       goalShots: Object.freeze(['kelpRamp']),
       match: (ev) => ev.kind === 'ramp' && ev.id === 'kelpRamp',
     }),
@@ -228,9 +238,10 @@ export const TABLE_MISSIONS = Object.freeze({
       titleKey: 'mission.atlas.finale.title',
       goalKey: 'mission.atlas.finale.goal',
       jackpotBase: 3500,
-      classicDuration: 35,
+      classicDuration: FINALE_CLASSIC_DURATION,
+      calmMaxJackpots: FINALE_CALM_JACKPOTS,
       goalShots: Object.freeze(['orreryRamp', 'cometRamp']),
-      match: (ev) => ev.kind === 'ramp',
+      match: (ev) => ev.kind === 'ramp' && (ev.id === 'orreryRamp' || ev.id === 'cometRamp'),
     }),
   }),
 });
@@ -258,6 +269,10 @@ export function createMissionState(tableId = 'lantern', mode = 'calm') {
     skipStartFire: false, // prevents Atlas rank 4 from counting the telescope fire that started it
     finaleCompleted: 0,
     finaleJackpots: 0,
+    finaleRunJackpots: 0,
+    finaleRunScore: 0,
+    finaleDuration: 0,
+    lastFinaleSummary: null,
     playTime: 0,
     hintTimer: 0,
     hintActive: false,
@@ -306,8 +321,8 @@ export function getMissionHudInfo(ms) {
       cycle: ms.cycle,
       titleKey: def.finale.titleKey,
       goalKey: def.finale.goalKey,
-      progress: null,
-      target: null,
+      progress: ms.finaleRunJackpots || 0,
+      target: ms.mode === 'calm' ? (def.finale.calmMaxJackpots || FINALE_CALM_JACKPOTS) : null,
       timer: ms.timer,
       comboTimer: null,
     };
@@ -326,6 +341,43 @@ export function getMissionHudInfo(ms) {
 }
 
 /**
+ * Conclude an active Finale mode, advancing the cycle multiplier ONLY if at least one
+ * jackpot was collected during this Finale run, and restarting the 5-rank ladder.
+ */
+export function endFinale(ms) {
+  if (!ms || ms.phase !== 'finale') return null;
+  const def = getMissionDef(ms.tableId);
+  const jackpots = ms.finaleRunJackpots || 0;
+  const totalScore = ms.finaleRunScore || 0;
+  const duration = ms.finaleDuration || 0;
+  if (jackpots > 0) {
+    ms.cycle++;
+    ms.finaleCompleted++;
+  }
+  const summary = {
+    type: 'finaleEnd',
+    jackpots,
+    totalScore,
+    nextCycle: ms.cycle,
+    duration,
+  };
+  ms.lastFinaleSummary = summary;
+  ms.rankIndex = 0;
+  ms.completedRanks = 0;
+  ms.phase = 'active';
+  ms.progress = 0;
+  ms.comboTimer = null;
+  ms.hitKeys = [];
+  ms.skipStartFire = false;
+  ms.finaleRunJackpots = 0;
+  ms.finaleRunScore = 0;
+  ms.finaleDuration = 0;
+  ms.target = def.ranks[0].target;
+  ms.timer = ms.mode === 'classic' ? def.ranks[0].classicDuration : null;
+  return summary;
+}
+
+/**
  * Advance real-play hint timer, combo streak window, and Classic mission countdown.
  * Must be called ONLY when real play is active (not paused, not ready on plunger, not returning).
  */
@@ -335,6 +387,9 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
   ms.hintTimer += dt;
   if (ms.hintTimer >= HINT_WAIT) {
     ms.hintActive = true;
+  }
+  if (ms.phase === 'finale') {
+    ms.finaleDuration = (ms.finaleDuration || 0) + dt;
   }
 
   // Timed combo window (resets only the combo streak if the follow-up shot takes too long)
@@ -362,17 +417,8 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
     return { type: 'missionReset', rank: rank.rank };
   }
   if (ms.phase === 'finale') {
-    // Timing out of the Finale does NOT raise the cycle multiplier!
-    ms.rankIndex = 0;
-    ms.completedRanks = 0;
-    ms.phase = 'active';
-    ms.progress = 0;
-    ms.comboTimer = null;
-    ms.hitKeys = [];
-    ms.skipStartFire = false;
-    ms.target = def.ranks[0].target;
-    ms.timer = def.ranks[0].classicDuration;
-    return { type: 'finaleEnd', nextCycle: ms.cycle };
+    // End Classic Finale: cycle multiplier rises ONLY if >= 1 jackpot was collected!
+    return endFinale(ms);
   }
   return null;
 }
@@ -467,14 +513,17 @@ export function handleMissionEvent(ms, ev) {
         titleKey: next.titleKey,
       };
     }
-    // After Rank 5 -> start the calm, joyful Finale mode!
+    // After Rank 5 -> start the calm, joyful Finale celebration mode!
     ms.phase = 'finale';
     ms.progress = 0;
     ms.comboTimer = null;
     ms.hitKeys = [];
     ms.skipStartFire = false;
-    ms.target = 1;
-    ms.timer = ms.mode === 'classic' ? def.finale.classicDuration : null;
+    ms.finaleRunJackpots = 0;
+    ms.finaleRunScore = 0;
+    ms.finaleDuration = 0;
+    ms.target = def.finale.calmMaxJackpots || FINALE_CALM_JACKPOTS;
+    ms.timer = ms.mode === 'classic' ? (def.finale.classicDuration || FINALE_CLASSIC_DURATION) : null;
     return {
       type: 'finaleStart',
       cycle: ms.cycle,
@@ -486,25 +535,26 @@ export function handleMissionEvent(ms, ev) {
     if (!def.finale.match(ev)) return null;
     ms.hintTimer = 0;
     ms.hintActive = false;
-    ms.finaleCompleted++;
+    const stepMult = finaleJackpotMultiplier(ms.finaleRunJackpots);
+    const jackpot = Math.round(def.finale.jackpotBase * mult * stepMult);
+    ms.finaleRunJackpots = (ms.finaleRunJackpots || 0) + 1;
     ms.finaleJackpots++;
-    const jackpot = Math.round(def.finale.jackpotBase * mult);
+    ms.finaleRunScore = (ms.finaleRunScore || 0) + jackpot;
+    ms.progress = ms.finaleRunJackpots;
 
-    // Restart ladder at higher cycle value ONLY when the Finale Jackpot is actually won!
-    ms.cycle++;
-    ms.rankIndex = 0;
-    ms.completedRanks = 0;
-    ms.phase = 'active';
-    ms.progress = 0;
-    ms.comboTimer = null;
-    ms.hitKeys = [];
-    ms.skipStartFire = false;
-    ms.target = def.ranks[0].target;
-    ms.timer = ms.mode === 'classic' ? def.ranks[0].classicDuration : null;
+    // Calm mode has no timers: finale ends after 6 jackpots (or when the ball drains)
+    const maxCalm = def.finale.calmMaxJackpots || FINALE_CALM_JACKPOTS;
+    let ended = null;
+    if (ms.mode === 'calm' && ms.finaleRunJackpots >= maxCalm) {
+      ended = endFinale(ms);
+    }
     return {
       type: 'finaleJackpot',
       jackpot,
-      nextCycle: ms.cycle,
+      jackpotCount: ms.finaleRunJackpots,
+      nextMult: finaleJackpotMultiplier(ms.finaleRunJackpots),
+      ended,
+      nextCycle: ended ? ended.nextCycle : ms.cycle,
     };
   }
 

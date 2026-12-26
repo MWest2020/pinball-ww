@@ -12,6 +12,9 @@ import {
   ARCH,
   WALL_T,
   PIVOTS,
+  FLIP_LEN,
+  FLIP_REST,
+  FLIP_UP,
   FLIP_R0,
   OUT_GUIDE_X,
   mirrorX,
@@ -172,10 +175,21 @@ export function buildTableGeo(spec) {
     });
   };
 
-  // 1. Outer left wall -> open apron drain slope -> drain chute
-  addSeg([XL, 850], [XL, ARCH.cy], 'wall');
-  addSeg([XL, 850], [176, 980], 'apron', { e: 0.3 });
-  addSeg([176, 980], [176, H + 40], 'apron', { e: 0.25 });
+  // 1. Outer left wall -> per-table open apron drain slope -> drain chute
+  const apronLeft = spec.apron && spec.apron.leftPts ? spec.apron.leftPts : [[XL, 850], [176, 980]];
+  const apronRight = spec.apron && spec.apron.rightPts ? spec.apron.rightPts : apronLeft.map(mirrorPt);
+  const leftStartY = apronLeft[0][1];
+  const leftDrainX = apronLeft[apronLeft.length - 1][0];
+  const leftDrainY = apronLeft[apronLeft.length - 1][1];
+  const rightStartY = apronRight[0][1];
+  const rightDrainX = apronRight[apronRight.length - 1][0];
+  const rightDrainY = apronRight[apronRight.length - 1][1];
+
+  addSeg([XL, leftStartY], [XL, ARCH.cy], 'wall');
+  for (let i = 0; i < apronLeft.length - 1; i++) {
+    addSeg(apronLeft[i], apronLeft[i + 1], 'apron', { e: 0.3, fromCurve: apronLeft.length > 3 });
+  }
+  addSeg([leftDrainX, leftDrainY], [leftDrainX, H + 40], 'apron', { e: 0.25 });
 
   // 2. Top arch (left wall over top to right shooter wall) — smooth hugging curve for clean orbits & skill shots
   const arch = archPoints(64);
@@ -187,11 +201,13 @@ export function buildTableGeo(spec) {
   addSeg([XR, ARCH.cy], [XR, H + 40], 'wall');
 
   // 4. Shooter lane inner divider (right wall of playfield) + open right apron drain slope
-  addSeg([LANE_X, 236], [LANE_X, 850], 'wall');
-  addSeg([LANE_X, 850], [mirrorX(176), 980], 'apron', { e: 0.3 });
-  addSeg([mirrorX(176), 980], [mirrorX(176), H + 40], 'apron', { e: 0.25 });
+  addSeg([LANE_X, 236], [LANE_X, rightStartY], 'wall');
+  for (let i = 0; i < apronRight.length - 1; i++) {
+    addSeg(apronRight[i], apronRight[i + 1], 'apron', { e: 0.3, fromCurve: apronRight.length > 3 });
+  }
+  addSeg([rightDrainX, rightDrainY], [rightDrainX, H + 40], 'apron', { e: 0.25 });
   // Keep shooter lane separated all the way down behind right apron
-  addSeg([LANE_X, 850], [LANE_X, H + 40], 'wall');
+  addSeg([LANE_X, rightStartY], [LANE_X, H + 40], 'wall');
   // Rounded post at top of shooter divider
   circles.push({ x: LANE_X, y: 236, r: WALL_T + 1, e: 0.45, kind: 'post', id: 'lane-top-post' });
 
@@ -339,6 +355,8 @@ export function buildTableGeo(spec) {
     }
     curves.push({ pts, t, kind });
   }
+  if (apronLeft.length > 3) curves.push({ pts: apronLeft, t: WALL_T, kind: 'apron' });
+  if (apronRight.length > 3) curves.push({ pts: apronRight, t: WALL_T, kind: 'apron' });
   for (const p of spec.posts || []) {
     circles.push({
       x: p[0],
@@ -401,6 +419,19 @@ export function buildTableGeo(spec) {
     coolId: `spinner-${sp.id}`,
   }));
 
+  const fSpecRaw = spec.flippers || {};
+  const flipPivotX = fSpecRaw.pivotX ?? PIVOTS.left.x;
+  const flipPivotY = fSpecRaw.pivotY ?? PIVOTS.left.y;
+  const flippers = Object.freeze({
+    pivots: Object.freeze({
+      left: Object.freeze({ x: flipPivotX, y: flipPivotY }),
+      right: Object.freeze({ x: mirrorX(flipPivotX), y: flipPivotY }),
+    }),
+    len: fSpecRaw.len ?? FLIP_LEN,
+    rest: fSpecRaw.rest ?? FLIP_REST,
+    up: fSpecRaw.up ?? FLIP_UP,
+  });
+
   return {
     segs,
     curves,
@@ -415,6 +446,11 @@ export function buildTableGeo(spec) {
     scoops: spec.scoops || [],
     spinners,
     arch,
+    flippers,
+    apronLeft,
+    apronRight,
+    hasLeftKickbackLane: !!(spec.apron && spec.apron.leftKickbackLane),
+    outX: inl.outX ?? OUT_GUIDE_X,
     outpostY: inl.topY,
   };
 }

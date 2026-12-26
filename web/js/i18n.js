@@ -49,12 +49,12 @@ export const STRINGS = Object.freeze({
     'mission.lantern.startMode': 'Shoot Lantern Saucer to start',
     'mission.lantern.startFinale': 'Shoot Saucer for Finale!',
     'mission.lantern.finale.title': 'Grand River Parade',
-    'mission.lantern.finale.goal': 'Shoot Bridge for Grand Jackpot!',
+    'mission.lantern.finale.goal': 'Bridge & Saucer for Jackpots!',
 
     'mission.tide.r1.title': 'Shallow Reef',
     'mission.tide.r1.goal': 'Roll through 3 top lanes',
     'mission.tide.r2.title': 'Shifting Current',
-    'mission.tide.r2.goal': 'Flip the Current twice',
+    'mission.tide.r2.goal': 'Flip the Current once',
     'mission.tide.r3.title': 'Kelp Spiral',
     'mission.tide.r3.goal': 'Ride the Kelp Spiral',
     'mission.tide.r4.title': 'Rising Swell',
@@ -64,7 +64,7 @@ export const STRINGS = Object.freeze({
     'mission.tide.startMode': 'Shoot Tide Pool to start',
     'mission.tide.startFinale': 'Shoot Tide Pool for Finale!',
     'mission.tide.finale.title': 'Spring Tide Bloom',
-    'mission.tide.finale.goal': 'Shoot Spiral for Grand Jackpot!',
+    'mission.tide.finale.goal': 'Shoot Kelp Spiral for Jackpots!',
 
     'mission.atlas.r1.title': 'Brass Calibration',
     'mission.atlas.r1.goal': 'Hit 3 spinner or orbit shots',
@@ -79,7 +79,7 @@ export const STRINGS = Object.freeze({
     'mission.atlas.startMode': 'Shoot Telescope to start',
     'mission.atlas.startFinale': 'Shoot Telescope for Finale!',
     'mission.atlas.finale.title': 'Grand Solstice',
-    'mission.atlas.finale.goal': 'Shoot a ramp for Grand Jackpot!',
+    'mission.atlas.finale.goal': 'Shoot both ramps for Jackpots!',
 
     'hud.score': 'Score',
     'hud.ball': 'Ball',
@@ -118,6 +118,7 @@ export const STRINGS = Object.freeze({
     'settings.sound': 'Sound',
     'settings.soundOn': 'On',
     'settings.soundOff': 'Off',
+    'settings.vibration': 'Vibration',
     'settings.language': 'Language',
     'settings.langEn': 'English',
     'settings.langNl': 'Nederlands',
@@ -152,6 +153,8 @@ export const STRINGS = Object.freeze({
     'label.starJackpot': 'Star Jackpot',
     'label.telescopeJackpot': 'Telescope Jackpot',
     'label.grandJackpot': 'Grand Jackpot',
+    'label.finaleSummary': 'Finale: {n} jackpots, {score}',
+    'label.finaleSummaryOne': 'Finale: 1 jackpot, {score}',
     'label.missionComplete': 'Mission complete — start next',
     'label.finaleReady': 'All ranks lit — start Finale',
     'label.bridgeRamp': 'Bridge Ramp',
@@ -224,12 +227,12 @@ export const STRINGS = Object.freeze({
     'mission.lantern.startMode': 'Schiet Zijschotel om te starten',
     'mission.lantern.startFinale': 'Schiet Schotel voor Finale!',
     'mission.lantern.finale.title': 'Grote Rivierparade',
-    'mission.lantern.finale.goal': 'Schiet Brug voor Grote Jackpot!',
+    'mission.lantern.finale.goal': 'Brug & Schotel voor Jackpots!',
 
     'mission.tide.r1.title': 'Ondiep rif',
     'mission.tide.r1.goal': 'Rol door 3 bovenbanen',
     'mission.tide.r2.title': 'Wisselende stroming',
-    'mission.tide.r2.goal': 'Keer 2x de stroming',
+    'mission.tide.r2.goal': 'Keer de stroming een keer',
     'mission.tide.r3.title': 'Kelpspiraal',
     'mission.tide.r3.goal': 'Schiet de Kelpspiraal',
     'mission.tide.r4.title': 'Stijgende deining',
@@ -239,7 +242,7 @@ export const STRINGS = Object.freeze({
     'mission.tide.startMode': 'Schiet Getijdenpoel om te starten',
     'mission.tide.startFinale': 'Schiet Poel voor Finale!',
     'mission.tide.finale.title': 'Springtijbloei',
-    'mission.tide.finale.goal': 'Schiet Spiraal voor Jackpot!',
+    'mission.tide.finale.goal': 'Schiet Kelpspiraal voor Jackpots!',
 
     'mission.atlas.r1.title': 'Messing ijking',
     'mission.atlas.r1.goal': 'Schiet 3 spinner- of lusschoten',
@@ -254,7 +257,7 @@ export const STRINGS = Object.freeze({
     'mission.atlas.startMode': 'Schiet Telescoop om te starten',
     'mission.atlas.startFinale': 'Schiet Telescoop voor Finale!',
     'mission.atlas.finale.title': 'Grote Zonnewende',
-    'mission.atlas.finale.goal': 'Schiet een ramp voor Jackpot!',
+    'mission.atlas.finale.goal': 'Schiet beide ramps voor Jackpots!',
 
     'hud.score': 'Score',
     'hud.ball': 'Bal',
@@ -293,6 +296,7 @@ export const STRINGS = Object.freeze({
     'settings.sound': 'Geluid',
     'settings.soundOn': 'Aan',
     'settings.soundOff': 'Uit',
+    'settings.vibration': 'Trillen',
     'settings.language': 'Taal',
     'settings.langEn': 'English',
     'settings.langNl': 'Nederlands',
@@ -327,6 +331,8 @@ export const STRINGS = Object.freeze({
     'label.starJackpot': 'Sterrenjackpot',
     'label.telescopeJackpot': 'Telescoopjackpot',
     'label.grandJackpot': 'Grote Jackpot',
+    'label.finaleSummary': 'Finale: {n} jackpots, {score}',
+    'label.finaleSummaryOne': 'Finale: 1 jackpot, {score}',
     'label.missionComplete': 'Missie klaar — start volgende',
     'label.finaleReady': 'Alle rangen vol — start Finale',
     'label.bridgeRamp': 'Brugramp',
@@ -372,4 +378,11 @@ export function formatScore(score, lang = 'en') {
   const n = Math.max(0, Math.floor(score || 0));
   const sep = lang === 'nl' ? '.' : ',';
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+}
+
+/** Format calm Finale end summary string, e.g. "Finale: 4 jackpots, 120,000". */
+export function formatFinaleSummary(lang, jackpots, score) {
+  const n = Math.max(0, Math.floor(jackpots || 0));
+  const tmpl = t(lang, n === 1 ? 'label.finaleSummaryOne' : 'label.finaleSummary');
+  return tmpl.replace('{n}', String(n)).replace('{score}', formatScore(score, lang));
 }
