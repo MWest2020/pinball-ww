@@ -1,9 +1,9 @@
 // 60 fps layered canvas renderer:
-// - Pre-renders static table layer into an offscreen canvas once per table/size.
-// - Per frame draws only moving & lit elements (no shadowBlur, no per-frame filters).
-// - Caps devicePixelRatio at 2.
-// - Gracefully renders a soft painterly vector fallback if field-*.webp is missing.
-// - Respects prefers-reduced-motion.
+// - Pre-renders static table layer (beveled wood/brass/stone rails, drop shadows,
+//   painterly background texture, centre table-art medallion) once per table/size.
+// - Pre-renders narrow wireform raised ramps into a second static overlay layer.
+// - Per frame draws only moving & lit elements (no shadowBlur, no per-frame gradients).
+// - Caps devicePixelRatio at 2; respects prefers-reduced-motion.
 
 import {
   W,
@@ -15,15 +15,13 @@ import {
   LANE_CX,
   ARCH,
   R,
-  PIVOTS,
   PLUNGER_TOP,
   PLUNGER_PULL,
-  OUT_GUIDE_X,
   OUTLANE_SAVER_Y,
   flipperLine,
   mirrorX,
 } from './physics.js';
-import { isBallSaverActive } from './game.js';
+import { isBallSaverActive, RETURN_PAUSE } from './game.js';
 import { CONSTELLATIONS } from './tables/index.js';
 import { t, formatScore } from './i18n.js';
 
@@ -53,10 +51,10 @@ export function fitTable(cw, ch) {
   };
 }
 
-/** Pre-render a crisp steel ball sphere sprite once (no per-frame radial gradients). */
+/** Pre-render a crisp, high-contrast steel ball sphere sprite once (zero per-frame gradients). */
 function createBallSprite() {
   const scale = 3;
-  const pad = 4;
+  const pad = 6;
   const r = R * scale;
   const size = Math.ceil((r + pad) * 2);
   const c = document.createElement('canvas');
@@ -66,41 +64,49 @@ function createBallSprite() {
   const cx = size * 0.5;
   const cy = size * 0.5;
 
+  // Metallic sphere shading (bright cool silver-ivory so ball is always the most readable element)
   const grad = g.createRadialGradient(
     cx - r * 0.34,
     cy - r * 0.36,
-    r * 0.12,
+    r * 0.1,
     cx,
     cy,
     r,
   );
-  grad.addColorStop(0, '#fffdf8');
-  grad.addColorStop(0.32, '#dde3ec');
-  grad.addColorStop(0.75, '#8c99ad');
-  grad.addColorStop(1, '#4b5568');
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(0.28, '#eef3fa');
+  grad.addColorStop(0.66, '#b0bece');
+  grad.addColorStop(0.92, '#627086');
+  grad.addColorStop(1, '#3d4758');
 
   g.beginPath();
   g.arc(cx, cy, r, 0, Math.PI * 2);
   g.fillStyle = grad;
   g.fill();
 
-  // Crisp fixed overhead specular highlight
+  // Warm subtle lower bounce reflection
   g.beginPath();
-  g.arc(cx - r * 0.32, cy - r * 0.34, r * 0.24, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(255, 255, 255, 0.88)';
+  g.arc(cx + r * 0.22, cy + r * 0.28, r * 0.34, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(255, 245, 224, 0.22)';
   g.fill();
 
-  // Subtle rim outline for contrast on every table background
+  // Crisp fixed overhead specular glint
+  g.beginPath();
+  g.arc(cx - r * 0.32, cy - r * 0.35, r * 0.25, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  g.fill();
+
+  // High-contrast crisp dark rim so ball stands out cleanly over every texture and insert
   g.beginPath();
   g.arc(cx, cy, r, 0, Math.PI * 2);
-  g.strokeStyle = 'rgba(20, 26, 38, 0.42)';
-  g.lineWidth = scale;
+  g.strokeStyle = 'rgba(10, 14, 24, 0.72)';
+  g.lineWidth = scale * 1.35;
   g.stroke();
 
   return { canvas: c, halfDraw: (size * 0.5) / scale };
 }
 
-/** Pre-render a soft radial glow sprite once (no per-frame radial gradients). */
+/** Pre-render a soft radial glow sprite once (zero per-frame radial gradients). */
 function createGlowSprite(innerColor, outerColor) {
   const size = 96;
   const c = document.createElement('canvas');
@@ -125,10 +131,12 @@ export function createRenderer(canvas) {
 
   // Pre-rendered sprites (built once, zero per-frame gradient allocations)
   const ballSprite = createBallSprite();
-  const lanternGlowSprite = createGlowSprite('rgba(255, 224, 158, 0.62)', 'rgba(244, 181, 88, 0)');
-  const warmGlowSprite = createGlowSprite('rgba(255, 236, 188, 0.55)', 'rgba(255, 224, 158, 0)');
+  const lanternGlowSprite = createGlowSprite('rgba(255, 212, 132, 0.68)', 'rgba(244, 165, 68, 0)');
+  const tideGlowSprite = createGlowSprite('rgba(247, 184, 176, 0.64)', 'rgba(110, 196, 180, 0)');
+  const seaGlowSprite = createGlowSprite('rgba(158, 224, 204, 0.56)', 'rgba(110, 196, 180, 0)');
+  const warmGlowSprite = createGlowSprite('rgba(255, 236, 188, 0.60)', 'rgba(255, 214, 138, 0)');
 
-  // Image cache for playfield background textures (may be absent while art generates)
+  // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
 
   // Dynamic visual feedback state (fixed pools / small maps to avoid GC spikes)
@@ -136,14 +144,21 @@ export function createRenderer(canvas) {
   const slingFlash = { left: 0, right: 0 };
   const targetFlash = Object.create(null);
   const floatLabels = [];
+
+  // Current particles in Tide Garden (denser & faster near the top lanes!)
   const currentParticles = [];
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < 34; i++) {
+    // Concentrate more particles in upper basin (y 190..350) where current is strongest
+    const frac = i < 20 ? (i / 20) * 0.48 : 0.48 + ((i - 20) / 14) * 0.52;
+    const y = 192 + frac * 316;
+    const upperBoost = 1 - frac;
     currentParticles.push({
-      x: 42 + ((i * 73) % 416),
-      y: 195 + ((i * 131) % 335),
-      r: 1.8 + (i % 3) * 0.9,
-      alpha: 0.25 + (i % 4) * 0.14,
-      speed: 42 + (i % 5) * 14,
+      x: 42 + ((i * 79) % 416),
+      y,
+      r: 1.7 + (i % 3) * 0.85,
+      alpha: 0.24 + upperBoost * 0.26 + (i % 3) * 0.06,
+      speed: 38 + upperBoost * 58 + (i % 4) * 10,
+      streak: 10 + upperBoost * 14,
     });
   }
 
@@ -162,23 +177,34 @@ export function createRenderer(canvas) {
     reducedMotion = !!val;
   }
 
+  /** Load playfield background with graceful fallback: -2.webp -> old .webp -> vector gradient. */
   function loadFieldImage(tableDef) {
     const id = tableDef.id;
     if (fieldImages[id]) return fieldImages[id];
-    const rec = { img: null, ready: false };
+    const rec = { img: null, ready: false, tier: 'none' };
     fieldImages[id] = rec;
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      rec.img = img;
-      rec.ready = true;
-      // Invalidate static layer so it redraws once with the loaded artwork
-      cachedTableId = null;
+
+    const tryLoad = (src, tier, fallbackSrc) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        rec.img = img;
+        rec.ready = true;
+        rec.tier = tier;
+        cachedTableId = null;
+      };
+      img.onerror = () => {
+        if (fallbackSrc) {
+          tryLoad(fallbackSrc, 'v1', null);
+        } else {
+          rec.ready = false;
+          rec.tier = 'none';
+        }
+      };
+      img.src = src;
     };
-    img.onerror = () => {
-      rec.ready = false;
-    };
-    img.src = tableDef.fieldImg;
+
+    tryLoad(tableDef.fieldImg, 'v2', tableDef.fieldImgFallback || null);
     return rec;
   }
 
@@ -202,7 +228,309 @@ export function createRenderer(canvas) {
     shakeTimer = 0;
   }
 
-  /** Draw soft painterly fallback backdrop + table-specific decorative floor motifs onto static layer. */
+  function tracePolyline(g, pts, ox = 0, oy = 0) {
+    g.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (i === 0) g.moveTo(p[0] + ox, p[1] + oy);
+      else g.lineTo(p[0] + ox, p[1] + oy);
+    }
+  }
+
+  function traceSlingshotPath(g, sl, ox = 0, oy = 0) {
+    g.beginPath();
+    if (sl.rounded) {
+      const dir = sl.side === 'left' ? 1 : -1;
+      const abx = sl.b[0] + ox;
+      const aby = sl.b[1] - 14 + oy;
+      const bcx = sl.b[0] + dir * 16 + ox;
+      const bcy = sl.b[1] + 9 + oy;
+      g.moveTo(sl.a[0] + ox, sl.a[1] + oy);
+      g.lineTo(abx, aby);
+      g.quadraticCurveTo(sl.b[0] + ox, sl.b[1] + oy, bcx, bcy);
+      g.lineTo(sl.c[0] + ox, sl.c[1] + oy);
+      g.closePath();
+    } else {
+      g.moveTo(sl.a[0] + ox, sl.a[1] + oy);
+      g.lineTo(sl.b[0] + ox, sl.b[1] + oy);
+      g.lineTo(sl.c[0] + ox, sl.c[1] + oy);
+      g.closePath();
+    }
+  }
+
+  /** Draw soft beveled cabinet frame matching each table's material (cedar, tide-stone, walnut/brass). */
+  function drawCabinetFrame(g, def) {
+    const pal = def.palette;
+    const frameGrad = g.createLinearGradient(CAB_X0, CAB_Y0, CAB_X1, CAB_Y1);
+    if (def.id === 'lantern') {
+      frameGrad.addColorStop(0, '#6a422b');
+      frameGrad.addColorStop(0.5, '#4c2e1f');
+      frameGrad.addColorStop(1, '#341e14');
+    } else if (def.id === 'tide') {
+      frameGrad.addColorStop(0, '#315d60');
+      frameGrad.addColorStop(0.5, '#214548');
+      frameGrad.addColorStop(1, '#163134');
+    } else {
+      frameGrad.addColorStop(0, '#413248');
+      frameGrad.addColorStop(0.5, '#2a2136');
+      frameGrad.addColorStop(1, '#1c1626');
+    }
+
+    g.fillStyle = frameGrad;
+    roundRectPath(g, CAB_X0, CAB_Y0, CAB_X1 - CAB_X0, CAB_Y1 - CAB_Y0, 24);
+    g.fill();
+
+    // Outer bevel highlight & lower shadow lip
+    g.strokeStyle = pal.woodEdge;
+    g.lineWidth = 3.2;
+    g.stroke();
+
+    g.strokeStyle = 'rgba(255, 245, 224, 0.22)';
+    g.lineWidth = 1.2;
+    roundRectPath(g, CAB_X0 + 2.5, CAB_Y0 + 2.5, CAB_X1 - CAB_X0 - 5, CAB_Y1 - CAB_Y0 - 5, 22);
+    g.stroke();
+
+    // Subtle decorative corner rivets for Star Atlas observatory brass cabinet
+    if (def.id === 'atlas') {
+      g.fillStyle = pal.accent;
+      for (const [rx, ry] of [
+        [CAB_X0 + 14, CAB_Y0 + 16],
+        [CAB_X1 - 14, CAB_Y0 + 16],
+        [CAB_X0 + 14, CAB_Y1 - 16],
+        [CAB_X1 - 14, CAB_Y1 - 16],
+      ]) {
+        g.beginPath();
+        g.arc(rx, ry, 3.2, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+
+  /** Draw bespoke inlaid centre playfield medallion art (lantern, shell/kelp, astrolabe/constellation). */
+  function drawCentreArt(g, def) {
+    const pal = def.palette;
+
+    if (def.id === 'lantern') {
+      const cx = XC;
+      const cy = 586;
+      const rad = 74;
+
+      // Calm inlaid river-slate medallion with warm amber inner glow
+      const medGrad = g.createRadialGradient(cx, cy - 8, 8, cx, cy, rad);
+      medGrad.addColorStop(0, 'rgba(244, 181, 88, 0.22)');
+      medGrad.addColorStop(0.55, 'rgba(18, 34, 58, 0.56)');
+      medGrad.addColorStop(1, 'rgba(10, 20, 38, 0.64)');
+      g.beginPath();
+      g.arc(cx, cy, rad, 0, Math.PI * 2);
+      g.fillStyle = medGrad;
+      g.fill();
+
+      // Double gold filigree border
+      g.strokeStyle = 'rgba(240, 207, 150, 0.42)';
+      g.lineWidth = 2.2;
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, cy, rad - 7, 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(244, 181, 88, 0.24)';
+      g.lineWidth = 1.2;
+      g.stroke();
+
+      // Delicate river ripples below the floating lantern
+      g.strokeStyle = 'rgba(244, 181, 88, 0.30)';
+      g.lineWidth = 1.5;
+      for (const [ry, rw] of [
+        [cy + 30, 34],
+        [cy + 39, 44],
+        [cy + 47, 26],
+      ]) {
+        g.beginPath();
+        g.ellipse(cx, ry, rw, 5.5, 0, 0.1 * Math.PI, 0.9 * Math.PI);
+        g.stroke();
+      }
+
+      // Flanking lotus/willow leaves
+      g.fillStyle = 'rgba(98, 146, 134, 0.30)';
+      for (const sgn of [-1, 1]) {
+        g.save();
+        g.translate(cx + sgn * 36, cy + 16);
+        g.rotate(sgn * 0.45);
+        g.beginPath();
+        g.ellipse(0, 0, 14, 6.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
+
+      // Central paper lantern silhouette (warm amber glow)
+      const lGrad = g.createRadialGradient(cx, cy - 6, 4, cx, cy - 4, 28);
+      lGrad.addColorStop(0, 'rgba(255, 232, 168, 0.78)');
+      lGrad.addColorStop(0.55, 'rgba(232, 144, 62, 0.52)');
+      lGrad.addColorStop(1, 'rgba(186, 86, 48, 0.30)');
+      g.beginPath();
+      g.ellipse(cx, cy - 4, 21, 25, 0, 0, Math.PI * 2);
+      g.fillStyle = lGrad;
+      g.fill();
+      g.strokeStyle = 'rgba(244, 198, 122, 0.56)';
+      g.lineWidth = 1.6;
+      g.stroke();
+
+      // Ribbed paper-lantern lines
+      g.strokeStyle = 'rgba(140, 74, 38, 0.38)';
+      g.lineWidth = 1.1;
+      for (const rx of [-11, 0, 11]) {
+        g.beginPath();
+        g.ellipse(cx, cy - 4, Math.abs(rx) || 1, 24.5, 0, 0, Math.PI * 2);
+        g.stroke();
+      }
+      // Top & bottom wooden lantern caps + tassel
+      g.fillStyle = 'rgba(116, 74, 46, 0.78)';
+      g.fillRect(cx - 10, cy - 31, 20, 4);
+      g.fillRect(cx - 9, cy + 19, 18, 4);
+      g.strokeStyle = 'rgba(244, 181, 88, 0.45)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(cx, cy - 39);
+      g.lineTo(cx, cy - 31);
+      g.stroke();
+    } else if (def.id === 'tide') {
+      const cx = XC;
+      const cy = 588;
+      const rad = 76;
+
+      // Calm sea-glass medallion backing
+      const medGrad = g.createRadialGradient(cx, cy - 6, 8, cx, cy, rad);
+      medGrad.addColorStop(0, 'rgba(128, 208, 192, 0.18)');
+      medGrad.addColorStop(0.65, 'rgba(12, 46, 52, 0.52)');
+      medGrad.addColorStop(1, 'rgba(9, 34, 38, 0.62)');
+      g.beginPath();
+      g.arc(cx, cy, rad, 0, Math.PI * 2);
+      g.fillStyle = medGrad;
+      g.fill();
+
+      // Organic sea-glass double border
+      g.strokeStyle = 'rgba(158, 224, 204, 0.38)';
+      g.lineWidth = 2.2;
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, cy, rad - 7, 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(242, 166, 156, 0.22)';
+      g.lineWidth = 1.2;
+      g.stroke();
+
+      // Flanking curving kelp fronds inside the medallion
+      g.strokeStyle = 'rgba(122, 198, 174, 0.38)';
+      g.lineWidth = 3.2;
+      g.lineCap = 'round';
+      for (const sgn of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(cx + sgn * 36, cy + 44);
+        g.bezierCurveTo(cx + sgn * 54, cy + 16, cx + sgn * 48, cy - 18, cx + sgn * 28, cy - 42);
+        g.stroke();
+        // Little kelp blades
+        g.fillStyle = 'rgba(122, 198, 174, 0.24)';
+        for (const [bx, by, rot] of [
+          [44, 16, 0.5],
+          [47, -6, 0.25],
+          [38, -26, -0.15],
+        ]) {
+          g.save();
+          g.translate(cx + sgn * bx, cy + by);
+          g.rotate(sgn * rot);
+          g.beginPath();
+          g.ellipse(0, 0, 10, 4.2, 0, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+      }
+
+      // Central coral scallop shell motif (above the 3 pearl tide droplets)
+      const sy = cy - 6;
+      g.beginPath();
+      g.moveTo(cx, sy + 18);
+      g.arc(cx, sy + 10, 30, Math.PI * 1.12, Math.PI * 1.88, false);
+      g.closePath();
+      g.fillStyle = 'rgba(242, 166, 156, 0.30)';
+      g.fill();
+      g.strokeStyle = 'rgba(247, 196, 188, 0.54)';
+      g.lineWidth = 1.5;
+      g.stroke();
+
+      // Delicate radiating shell ribs
+      g.strokeStyle = 'rgba(247, 196, 188, 0.38)';
+      g.lineWidth = 1.1;
+      for (let i = -2; i <= 2; i++) {
+        const a = -Math.PI * 0.5 + i * 0.26;
+        g.beginPath();
+        g.moveTo(cx, sy + 16);
+        g.lineTo(cx + Math.cos(a) * 28, sy + 10 + Math.sin(a) * 28);
+        g.stroke();
+      }
+      // Small pearl hinge at base of shell
+      g.beginPath();
+      g.arc(cx, sy + 16, 4, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(243, 237, 224, 0.55)';
+      g.fill();
+    } else {
+      // Star Atlas: engraved antique brass astrolabe & compass rose framing the live constellation
+      const cx = XC;
+      const cy = 572;
+      const rad = 78;
+
+      const medGrad = g.createRadialGradient(cx, cy, 8, cx, cy, rad);
+      medGrad.addColorStop(0, 'rgba(32, 42, 86, 0.54)');
+      medGrad.addColorStop(0.7, 'rgba(16, 20, 48, 0.62)');
+      medGrad.addColorStop(1, 'rgba(10, 13, 32, 0.72)');
+      g.beginPath();
+      g.arc(cx, cy, rad, 0, Math.PI * 2);
+      g.fillStyle = medGrad;
+      g.fill();
+
+      // Engraved brass bezel rings
+      g.strokeStyle = 'rgba(212, 175, 99, 0.48)';
+      g.lineWidth = 2.2;
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, cy, rad - 8, 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(212, 175, 99, 0.28)';
+      g.lineWidth = 1.1;
+      g.stroke();
+      g.beginPath();
+      g.arc(cx, cy, rad * 0.54, 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(155, 183, 224, 0.18)';
+      g.lineWidth = 1;
+      g.stroke();
+
+      // 24 fine astrolabe degree ticks around outer bezel
+      g.strokeStyle = 'rgba(212, 175, 99, 0.36)';
+      g.lineWidth = 1.1;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const inner = i % 6 === 0 ? rad - 13 : rad - 8;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        g.lineTo(cx + Math.cos(a) * (rad - 1.5), cy + Math.sin(a) * (rad - 1.5));
+        g.stroke();
+      }
+
+      // Delicate cardinal compass rose points (no text!)
+      g.fillStyle = 'rgba(212, 175, 99, 0.36)';
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) * 0.5;
+        g.save();
+        g.translate(cx + Math.cos(a) * (rad - 14), cy + Math.sin(a) * (rad - 14));
+        g.rotate(a);
+        g.beginPath();
+        g.moveTo(11, 0);
+        g.lineTo(0, -3.5);
+        g.lineTo(-3, 0);
+        g.lineTo(0, 3.5);
+        g.closePath();
+        g.fill();
+        g.restore();
+      }
+    }
+  }
+
+  /** Draw soft painterly backdrop + beveled rails + static drop shadows onto staticCanvas & rampCanvas. */
   function drawStaticPlayfield(game) {
     const def = game.tableDef;
     const pal = def.palette;
@@ -226,20 +554,15 @@ export function createRenderer(canvas) {
     sctx.translate(fit.x, fit.y);
     sctx.scale(fit.s, fit.s);
 
-    // Cabinet wooden/brass frame hugging outer table walls
-    sctx.fillStyle = pal.wood;
-    roundRectPath(sctx, CAB_X0, CAB_Y0, CAB_X1 - CAB_X0, CAB_Y1 - CAB_Y0, 24);
-    sctx.fill();
-    sctx.strokeStyle = pal.woodEdge;
-    sctx.lineWidth = 3;
-    sctx.stroke();
+    // Beveled cabinet outer frame (wood/stone/brass)
+    drawCabinetFrame(sctx, def);
 
     // Clip to inner playfield contour (rounded top arch + straight sides)
     sctx.save();
     playfieldClipPath(sctx);
     sctx.clip();
 
-    // Base painterly gradient fallback
+    // Base painterly gradient undercoat
     const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
     fieldGrad.addColorStop(0, pal.bgTop);
     fieldGrad.addColorStop(0.45, pal.bgMid);
@@ -247,11 +570,10 @@ export function createRenderer(canvas) {
     sctx.fillStyle = fieldGrad;
     sctx.fillRect(0, 0, W, H);
 
-    // Subtle loaded texture (if present in web/img/field-*.webp)
+    // Playfield texture (~30% stronger visibility than Round 1; works cleanly with both -2.webp and old .webp)
     if (imgRec.ready && imgRec.img) {
       sctx.save();
-      sctx.globalAlpha = 0.68;
-      // Cover-fit portrait texture cleanly inside playfield bounds
+      sctx.globalAlpha = imgRec.tier === 'v2' ? 0.90 : 0.92;
       const iw = imgRec.img.naturalWidth || W;
       const ih = imgRec.img.naturalHeight || H;
       const scale = Math.max(W / iw, H / ih);
@@ -259,42 +581,127 @@ export function createRenderer(canvas) {
       const dh = ih * scale;
       sctx.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
       sctx.restore();
+
+      // Keep centre calm for effortless steel ball contrast (especially on brighter Tide watercolor)
+      if (imgRec.tier === 'v2' && def.id === 'tide') {
+        const calmGlaze = sctx.createRadialGradient(XC, 460, 70, XC, 480, 420);
+        calmGlaze.addColorStop(0, 'rgba(10, 38, 44, 0.30)');
+        calmGlaze.addColorStop(0.65, 'rgba(10, 36, 42, 0.22)');
+        calmGlaze.addColorStop(1, 'rgba(6, 20, 24, 0.34)');
+        sctx.fillStyle = calmGlaze;
+        sctx.fillRect(0, 0, W, H);
+      } else {
+        const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
+        vig.addColorStop(0, 'rgba(6, 12, 24, 0.12)');
+        vig.addColorStop(1, pal.vignette);
+        sctx.fillStyle = vig;
+        sctx.fillRect(0, 0, W, H);
+      }
     } else {
       // Painterly vector fallback motifs so each table looks lush even without images
       drawVectorBackdrop(sctx, def);
+      const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0.04)');
+      vig.addColorStop(1, pal.vignette);
+      sctx.fillStyle = vig;
+      sctx.fillRect(0, 0, W, H);
     }
 
-    // Gentle calm vignette for crystal-clear steel ball readability
-    const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
-    vig.addColorStop(0, 'rgba(0,0,0,0.04)');
-    vig.addColorStop(1, pal.vignette);
-    sctx.fillStyle = vig;
-    sctx.fillRect(0, 0, W, H);
-
-    // Subtle playfield inlaid rings & guides
+    // Subtle inlaid table floor guides + bespoke centre art medallion (NOT an empty circle!)
+    drawCentreArt(sctx, def);
     drawTableInlays(sctx, def, geo);
 
-    // Shooter lane subtle trough
-    sctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-    sctx.fillRect(LANE_X + 4, 240, XR - LANE_X - 8, H - 240);
+    // Shooter lane recessed wooden/stone trough with inner bevel shadow
+    sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    sctx.fillRect(LANE_X + 4, 236, XR - LANE_X - 8, H - 236);
+    sctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    sctx.fillRect(LANE_X + 4, 236, 7, H - 236);
 
-    // Slingshot filled triangles (static body)
-    for (const sl of geo.slings) {
+    // --- STATIC DROP SHADOWS UNDER ALL RAISED PARTS (zero per-frame blur!) ---
+    sctx.save();
+    sctx.lineCap = 'round';
+    sctx.lineJoin = 'round';
+
+    // Shadow under straight walls, guides, inlanes, aprons
+    sctx.strokeStyle = 'rgba(0, 0, 0, 0.30)';
+    for (const s of geo.segs) {
+      if (s.fromCurve || s.kind === 'standTarget' || s.kind === 'dropTarget' || s.kind === 'kicker' || s.kind === 'arch') continue;
       sctx.beginPath();
-      sctx.moveTo(sl.a[0], sl.a[1]);
-      sctx.lineTo(sl.b[0], sl.b[1]);
-      sctx.lineTo(sl.c[0], sl.c[1]);
-      sctx.closePath();
+      sctx.moveTo(s.a[0] + 3.5, s.a[1] + 6);
+      sctx.lineTo(s.b[0] + 3.5, s.b[1] + 6);
+      sctx.lineWidth = s.t * 2 + 2;
+      sctx.stroke();
+    }
+    // Shadow under smooth curved walls & curved inlanes
+    for (const cv of geo.curves || []) {
+      tracePolyline(sctx, cv.pts, 3.5, 6);
+      sctx.lineWidth = cv.t * 2 + 2;
+      sctx.stroke();
+    }
+    // Shadow under slingshot housings
+    sctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+    for (const sl of geo.slings) {
+      traceSlingshotPath(sctx, sl, 4, 7);
+      sctx.fill();
+    }
+    // Shadow under pop bumpers & posts
+    for (const o of geo.circles) {
+      if (o.kind === 'bumper') {
+        sctx.beginPath();
+        sctx.arc(o.x + 4.5, o.y + 8, o.r + 1.5, 0, Math.PI * 2);
+        sctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+        sctx.fill();
+      } else if (o.kind === 'post') {
+        sctx.beginPath();
+        sctx.arc(o.x + 2.5, o.y + 4.5, o.r + 0.5, 0, Math.PI * 2);
+        sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        sctx.fill();
+      }
+    }
+    // Shadow under narrow twin-rail wireform ramps (NO wide opaque blob!)
+    sctx.strokeStyle = 'rgba(0, 0, 0, 0.26)';
+    for (const ramp of geo.ramps) {
+      for (const rail of [ramp.leftRail, ramp.rightRail]) {
+        tracePolyline(sctx, rail, 6, 10);
+        sctx.lineWidth = 4.5;
+        sctx.stroke();
+      }
+    }
+    sctx.restore();
+
+    // --- BEVELED SLINGSHOT HOUSINGS ---
+    for (const sl of geo.slings) {
+      traceSlingshotPath(sctx, sl);
       sctx.fillStyle = pal.slingFill;
       sctx.fill();
-      sctx.strokeStyle = pal.wall;
-      sctx.lineWidth = 4;
+      sctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+      sctx.lineWidth = 6;
       sctx.lineJoin = 'round';
+      sctx.stroke();
+      sctx.strokeStyle = pal.wall;
+      sctx.lineWidth = 3.6;
+      sctx.stroke();
+      sctx.strokeStyle = pal.wallHighlight;
+      sctx.lineWidth = 1.2;
+      sctx.stroke();
+
+      // Subtle themed decorative ornament on slingshot cap
+      const cx = (sl.a[0] + sl.b[0] + sl.c[0]) / 3;
+      const cy = (sl.a[1] + sl.b[1] + sl.c[1]) / 3;
+      sctx.beginPath();
+      sctx.arc(cx, cy, 5, 0, Math.PI * 2);
+      sctx.fillStyle = pal.accentSoft;
+      sctx.fill();
+      sctx.strokeStyle = pal.accent;
+      sctx.lineWidth = 1.2;
       sctx.stroke();
     }
 
-    // Lower apron cover (matches open outlane drain slopes)
-    sctx.fillStyle = pal.apron;
+    // --- LOWER APRON WITH BEVEL ---
+    const apronGrad = sctx.createLinearGradient(0, 850, 0, H);
+    apronGrad.addColorStop(0, pal.apron);
+    apronGrad.addColorStop(1, '#0a0f1c');
+    sctx.fillStyle = apronGrad;
     sctx.beginPath();
     sctx.moveTo(XL, 850);
     sctx.lineTo(176, 980);
@@ -311,24 +718,60 @@ export function createRenderer(canvas) {
     sctx.closePath();
     sctx.fill();
 
-    // Static wall, arch, inlane, guide, and apron strokes
+    // --- BEVELED WOOD / BRASS / STONE WALLS, ARCH & CURVED GUIDES ---
     sctx.lineCap = 'round';
     sctx.lineJoin = 'round';
-    for (const s of geo.segs) {
-      if (s.kind === 'standTarget' || s.kind === 'dropTarget' || s.kind === 'kicker') continue;
-      sctx.beginPath();
-      sctx.moveTo(s.a[0], s.a[1]);
-      sctx.lineTo(s.b[0], s.b[1]);
-      sctx.strokeStyle = s.kind === 'apron' ? pal.woodEdge : pal.wall;
-      sctx.lineWidth = s.t * 2;
+    const strokeBeveled = (traceFn, thickness, isApron = false) => {
+      // 1. Dark beveled outer shadow edge
+      traceFn(0, 0);
+      sctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
+      sctx.lineWidth = thickness * 2 + 2.2;
       sctx.stroke();
 
-      sctx.strokeStyle = pal.wallHighlight;
-      sctx.lineWidth = Math.max(1.5, s.t * 0.45);
+      // 2. Main wood / stone / brass material body
+      traceFn(0, 0);
+      sctx.strokeStyle = isApron ? pal.woodEdge : pal.wall;
+      sctx.lineWidth = thickness * 2;
       sctx.stroke();
+
+      // 3. Soft top-left bevel specular highlight
+      traceFn(-0.8, -0.9);
+      sctx.strokeStyle = pal.wallHighlight;
+      sctx.lineWidth = Math.max(1.5, thickness * 0.42);
+      sctx.stroke();
+    };
+
+    // Smooth arch rail
+    strokeBeveled((ox, oy) => tracePolyline(sctx, geo.arch, ox, oy), 6, false);
+
+    // Straight walls, guides, lane dividers, inlanes, aprons (skip curved segments handled continuously below)
+    for (const s of geo.segs) {
+      if (
+        s.fromCurve ||
+        s.kind === 'arch' ||
+        s.kind === 'standTarget' ||
+        s.kind === 'dropTarget' ||
+        s.kind === 'kicker'
+      ) {
+        continue;
+      }
+      strokeBeveled(
+        (ox, oy) => {
+          sctx.beginPath();
+          sctx.moveTo(s.a[0] + ox, s.a[1] + oy);
+          sctx.lineTo(s.b[0] + ox, s.b[1] + oy);
+        },
+        s.t,
+        s.kind === 'apron',
+      );
     }
 
-    // Static rubber posts
+    // Smooth continuous curved rubber walls & curved inlanes (Tide rounded arcs, Atlas r=200 orbit arc!)
+    for (const cv of geo.curves || []) {
+      strokeBeveled((ox, oy) => tracePolyline(sctx, cv.pts, ox, oy), cv.t, false);
+    }
+
+    // Beveled rubber posts
     for (const o of geo.circles) {
       if (o.kind !== 'post') continue;
       sctx.beginPath();
@@ -336,35 +779,18 @@ export function createRenderer(canvas) {
       sctx.fillStyle = pal.wallHighlight;
       sctx.fill();
       sctx.strokeStyle = pal.wood;
-      sctx.lineWidth = 2;
+      sctx.lineWidth = 2.2;
       sctx.stroke();
       sctx.beginPath();
-      sctx.arc(o.x, o.y, o.r * 0.42, 0, Math.PI * 2);
+      sctx.arc(o.x - o.r * 0.15, o.y - o.r * 0.15, o.r * 0.52, 0, Math.PI * 2);
       sctx.fillStyle = pal.accent;
       sctx.fill();
-    }
-
-    // Ramp soft floor shadow (drawn underneath playfield balls for depth!)
-    for (const ramp of geo.ramps) {
-      sctx.save();
-      sctx.beginPath();
-      for (let i = 0; i < ramp.pts.length; i++) {
-        const p = ramp.pts[i];
-        if (i === 0) sctx.moveTo(p[0] + 6, p[1] + 10);
-        else sctx.lineTo(p[0] + 6, p[1] + 10);
-      }
-      sctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
-      sctx.lineWidth = ramp.halfWidth * 2;
-      sctx.lineCap = 'round';
-      sctx.lineJoin = 'round';
-      sctx.stroke();
-      sctx.restore();
     }
 
     sctx.restore(); // end playfield clip
     sctx.restore(); // end table transform
 
-    // Pre-render static raised ramps into a dedicated offscreen overlay layer (blitted above layer-0 balls)
+    // --- PRE-RENDER NARROW WIREFORM RAISED RAMPS INTO DEDICATED OVERLAY LAYER ---
     rampCanvas.width = Math.round(cw * dpr);
     rampCanvas.height = Math.round(ch * dpr);
     rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -374,33 +800,100 @@ export function createRenderer(canvas) {
     rctx.scale(fit.s, fit.s);
     rctx.lineCap = 'round';
     rctx.lineJoin = 'round';
+
     for (const ramp of geo.ramps) {
-      // Subtle translucent deck
+      const pts = ramp.pts;
+      const left = ramp.leftRail;
+      const right = ramp.rightRail;
+
+      // 1. Subtle clear-plastic entry chute ONLY over the first 25% rising mouth (NO wide band over playfield!)
+      const mouthEnd = Math.min(pts.length - 1, Math.max(4, Math.floor(pts.length * 0.24)));
       rctx.beginPath();
-      for (let i = 0; i < ramp.pts.length; i++) {
-        const p = ramp.pts[i];
-        if (i === 0) rctx.moveTo(p[0], p[1]);
-        else rctx.lineTo(p[0], p[1]);
+      for (let i = 0; i <= mouthEnd; i++) {
+        if (i === 0) rctx.moveTo(left[i][0], left[i][1]);
+        else rctx.lineTo(left[i][0], left[i][1]);
       }
-      rctx.lineWidth = ramp.halfWidth * 1.92;
-      rctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
-      rctx.stroke();
+      for (let i = mouthEnd; i >= 0; i--) {
+        rctx.lineTo(right[i][0], right[i][1]);
+      }
+      rctx.closePath();
+      rctx.fillStyle = 'rgba(255, 252, 244, 0.08)';
+      rctx.fill();
 
-      // Static raised wireform rails
-      for (const rail of [ramp.leftRail, ramp.rightRail]) {
+      // 2. Wireform cross-ties/rungs along the elevated return path so it reads unmistakably as 3D metal wireform
+      for (let i = 3; i < pts.length - 1; i += 3) {
         rctx.beginPath();
-        for (let i = 0; i < rail.length; i++) {
-          const p = rail[i];
-          if (i === 0) rctx.moveTo(p[0], p[1]);
-          else rctx.lineTo(p[0], p[1]);
-        }
-        rctx.lineWidth = 4.2;
+        rctx.moveTo(left[i][0], left[i][1]);
+        rctx.lineTo(right[i][0], right[i][1]);
+        rctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+        rctx.lineWidth = 3.2;
+        rctx.stroke();
         rctx.strokeStyle = pal.rail;
+        rctx.lineWidth = 1.6;
+        rctx.stroke();
+      }
+
+      // 3. Narrow twin beveled wireform rails
+      for (const rail of [left, right]) {
+        tracePolyline(rctx, rail);
+        rctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+        rctx.lineWidth = 5.4;
         rctx.stroke();
 
-        rctx.lineWidth = 1.4;
-        rctx.strokeStyle = pal.wallHighlight;
+        rctx.strokeStyle = pal.rail;
+        rctx.lineWidth = 3.6;
         rctx.stroke();
+
+        tracePolyline(rctx, rail, -0.6, -0.7);
+        rctx.strokeStyle = pal.wallHighlight;
+        rctx.lineWidth = 1.25;
+        rctx.stroke();
+      }
+
+      // 4. Visible entry gate / arch bracket at pts[0]
+      const l0 = left[0];
+      const r0 = right[0];
+      rctx.beginPath();
+      rctx.moveTo(l0[0], l0[1]);
+      rctx.lineTo(r0[0], r0[1]);
+      rctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
+      rctx.lineWidth = 6.5;
+      rctx.stroke();
+      rctx.strokeStyle = pal.woodEdge;
+      rctx.lineWidth = 4.2;
+      rctx.stroke();
+      rctx.strokeStyle = pal.wallHighlight;
+      rctx.lineWidth = 1.4;
+      rctx.stroke();
+      for (const ep of [l0, r0]) {
+        rctx.beginPath();
+        rctx.arc(ep[0], ep[1], 5.2, 0, Math.PI * 2);
+        rctx.fillStyle = pal.accent;
+        rctx.fill();
+        rctx.strokeStyle = pal.wood;
+        rctx.lineWidth = 1.8;
+        rctx.stroke();
+      }
+
+      // 5. Visible exit drop-out bracket at pts[last] feeding cleanly into inlane
+      const last = pts.length - 1;
+      const lEnd = left[last];
+      const rEnd = right[last];
+      const pEnd = pts[last];
+      rctx.beginPath();
+      rctx.moveTo(lEnd[0], lEnd[1]);
+      rctx.quadraticCurveTo(pEnd[0], pEnd[1] + 9, rEnd[0], rEnd[1]);
+      rctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+      rctx.lineWidth = 5;
+      rctx.stroke();
+      rctx.strokeStyle = pal.rail;
+      rctx.lineWidth = 2.8;
+      rctx.stroke();
+      for (const ep of [lEnd, rEnd]) {
+        rctx.beginPath();
+        rctx.arc(ep[0], ep[1], 4, 0, Math.PI * 2);
+        rctx.fillStyle = pal.wallHighlight;
+        rctx.fill();
       }
     }
     rctx.restore();
@@ -413,9 +906,8 @@ export function createRenderer(canvas) {
   function drawVectorBackdrop(g, def) {
     const pal = def.palette;
     if (def.id === 'lantern') {
-      // Soft river reflection bands & warm lantern moonlight halo
       const moon = g.createRadialGradient(254, 180, 12, 254, 180, 260);
-      moon.addColorStop(0, 'rgba(244, 181, 88, 0.24)');
+      moon.addColorStop(0, 'rgba(244, 181, 88, 0.26)');
       moon.addColorStop(0.6, 'rgba(232, 139, 58, 0.08)');
       moon.addColorStop(1, 'rgba(15, 28, 51, 0)');
       g.fillStyle = moon;
@@ -423,21 +915,20 @@ export function createRenderer(canvas) {
 
       g.strokeStyle = pal.waterLine;
       g.lineWidth = 3;
-      for (let y = 440; y < 840; y += 36) {
+      for (let y = 420; y < 840; y += 36) {
         g.beginPath();
         g.moveTo(45, y);
         g.bezierCurveTo(160, y - 10, 340, y + 10, 465, y);
         g.stroke();
       }
     } else if (def.id === 'tide') {
-      // Soft underwater sunbeams & swaying kelp silhouettes
       const beam = g.createRadialGradient(254, 120, 15, 254, 240, 360);
-      beam.addColorStop(0, 'rgba(158, 224, 204, 0.22)');
+      beam.addColorStop(0, 'rgba(158, 224, 204, 0.24)');
       beam.addColorStop(1, 'rgba(13, 43, 48, 0)');
       g.fillStyle = beam;
       g.fillRect(0, 0, W, H);
 
-      g.strokeStyle = 'rgba(110, 196, 180, 0.13)';
+      g.strokeStyle = 'rgba(110, 196, 180, 0.14)';
       g.lineWidth = 14;
       g.lineCap = 'round';
       for (const kx of [95, 195, 315, 420]) {
@@ -447,9 +938,8 @@ export function createRenderer(canvas) {
         g.stroke();
       }
     } else {
-      // Star Atlas observatory rings & subtle starfield
       const nebula = g.createRadialGradient(254, 340, 20, 254, 420, 340);
-      nebula.addColorStop(0, 'rgba(155, 183, 224, 0.18)');
+      nebula.addColorStop(0, 'rgba(155, 183, 224, 0.20)');
       nebula.addColorStop(1, 'rgba(16, 20, 43, 0)');
       g.fillStyle = nebula;
       g.fillRect(0, 0, W, H);
@@ -458,11 +948,11 @@ export function createRenderer(canvas) {
       g.lineWidth = 1.5;
       for (const rad of [85, 145, 205]) {
         g.beginPath();
-        g.arc(254, 555, rad, 0, Math.PI * 2);
+        g.arc(254, 572, rad, 0, Math.PI * 2);
         g.stroke();
       }
-      g.fillStyle = 'rgba(239, 229, 204, 0.35)';
-      for (let i = 0; i < 32; i++) {
+      g.fillStyle = 'rgba(239, 229, 204, 0.38)';
+      for (let i = 0; i < 36; i++) {
         const sx = 45 + ((i * 97) % 415);
         const sy = 55 + ((i * 173) % 740);
         g.beginPath();
@@ -473,24 +963,39 @@ export function createRenderer(canvas) {
   }
 
   function drawTableInlays(g, def, geo) {
-    const pal = def.palette;
-    // Soft directional chevrons pointing into ramps & orbits
-    g.fillStyle = pal.accentSoft;
+    // Subtle recessed floor frames for ramp & orbit entry arrows (lit dynamically when goal is active!)
     for (const ramp of geo.ramps) {
       const p0 = ramp.pts[0];
-      drawChevron(g, p0[0], p0[1] + 28, 16, -Math.PI * 0.5);
-      drawChevron(g, p0[0], p0[1] + 46, 12, -Math.PI * 0.5);
+      drawArrowInsert(g, p0[0], p0[1] + 28, 13, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.42)', def.palette.accentSoft);
+      drawArrowInsert(g, p0[0], p0[1] + 48, 10, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.36)', def.palette.accentSoft);
     }
-    // Orbit entry arrows
-    drawChevron(g, 66, 290, 13, -Math.PI * 0.5);
-    drawChevron(g, 444, 290, 13, -Math.PI * 0.5);
+    // Orbit entry arrow bezels
+    const leftOrbX = def.id === 'atlas' ? 52 : 66;
+    const leftOrbY = def.id === 'atlas' ? 378 : 300;
+    const rightOrbX = def.id === 'atlas' ? 458 : 444;
+    const rightOrbY = def.id === 'atlas' ? 316 : 300;
+    drawArrowInsert(g, leftOrbX, leftOrbY, 11, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.38)', def.palette.accentSoft);
+    drawArrowInsert(g, rightOrbX, rightOrbY, 11, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.38)', def.palette.accentSoft);
+  }
 
-    // Subtle brass/wood compass ring in lower center playfield
-    g.strokeStyle = pal.accentSoft;
-    g.lineWidth = 2;
+  function drawArrowInsert(g, x, y, size, ang, fill, stroke) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(ang);
     g.beginPath();
-    g.arc(XC, 560, 74, 0, Math.PI * 2);
-    g.stroke();
+    g.moveTo(size, 0);
+    g.lineTo(-size * 0.58, -size * 0.72);
+    g.lineTo(-size * 0.26, 0);
+    g.lineTo(-size * 0.58, size * 0.72);
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
+    if (stroke) {
+      g.strokeStyle = stroke;
+      g.lineWidth = 1.6;
+      g.stroke();
+    }
+    g.restore();
   }
 
   function drawChevron(g, x, y, size, ang) {
@@ -566,6 +1071,309 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** Draw pulsing goal inserts & directional arrows showing the next shot on each table. */
+  function drawGoalInserts(g, game, time) {
+    const def = game.tableDef;
+    const pal = def.palette;
+    const geo = game.world.geo;
+    const ts = game.tableState;
+    const pulse = reducedMotion ? 0.72 : 0.48 + 0.42 * Math.sin(time * 4.4);
+    const pulseAlt = reducedMotion ? 0.65 : 0.48 + 0.42 * Math.sin(time * 4.4 - 0.9);
+
+    const drawLitArrow = (x, y, size, ang, glowSprite, alpha, fillCol) => {
+      g.globalAlpha = alpha * 0.55;
+      g.drawImage(glowSprite, x - size * 2.1, y - size * 2.1, size * 4.2, size * 4.2);
+      g.globalAlpha = 0.42 + alpha * 0.58;
+      drawArrowInsert(g, x, y, size, ang, fillCol, pal.wallHighlight);
+      g.globalAlpha = 1;
+    };
+
+    if (def.id === 'lantern') {
+      const ramp = geo.ramps[0];
+      const sc = geo.scoops[0];
+      if (ts.multiball) {
+        // Multiball active -> pulse Left Bridge Ramp arrows for growing Jackpot!
+        const p0 = ramp.pts[0];
+        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, lanternGlowSprite, pulseAlt, pal.bumperB);
+        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, lanternGlowSprite, pulse, pal.warmGlow);
+      } else {
+        // Building lock -> pulse Centre Lantern Scoop entry arrows!
+        const scoopUrgent = ts.lanternsLit >= 2 || ts.lockBoosted;
+        drawLitArrow(sc.x, sc.y + 44, 11, -Math.PI * 0.5, lanternGlowSprite, pulseAlt * (scoopUrgent ? 1 : 0.8), pal.bumperB);
+        drawLitArrow(sc.x, sc.y + 28, 13, -Math.PI * 0.5, lanternGlowSprite, pulse * (scoopUrgent ? 1 : 0.85), pal.warmGlow);
+        // Subtle indicator toward drop targets when they can light a lantern faster
+        if (ts.lanternsLit < 2) {
+          drawLitArrow(406, 548, 9, -0.22, lanternGlowSprite, pulseAlt * 0.55, pal.targetLit);
+        }
+      }
+    } else if (def.id === 'tide') {
+      const ramp = geo.ramps[0];
+      if (ts.highTide) {
+        // High Tide -> pulse Right Kelp Ramp arrows for High Tide Bonus!
+        const p0 = ramp.pts[0];
+        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, tideGlowSprite, pulseAlt, pal.bumperA);
+        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, tideGlowSprite, pulse, pal.warmGlow);
+      } else {
+        // Build tide -> pulse left & right orbit entry arrows!
+        drawLitArrow(66, 300, 11, -Math.PI * 0.5, seaGlowSprite, pulse * 0.78, pal.accent);
+        drawLitArrow(444, 300, 11, -Math.PI * 0.5, seaGlowSprite, pulseAlt * 0.78, pal.accent);
+      }
+    } else if (def.id === 'atlas') {
+      // Orbits draw Constellation lines -> pulse long left orbit (spinner lane!) & right orbit arrows
+      drawLitArrow(52, 378, 11, -Math.PI * 0.5, warmGlowSprite, pulse * 0.85, pal.warmGlow);
+      drawLitArrow(458, 316, 11, -Math.PI * 0.5, warmGlowSprite, pulseAlt * 0.75, pal.accent);
+      // Telescope scoop invitation arrow when idle
+      const sc = geo.scoops[0];
+      if (!ts.telescopeActive) {
+        drawLitArrow(sc.x, sc.y + 34, 11, -Math.PI * 0.5, warmGlowSprite, pulseAlt * 0.72, pal.warmGlow);
+      }
+    }
+  }
+
+  /** Draw chunky beveled stand-up & drop targets with lit playfield inserts in front of each target. */
+  function drawTargets(g, game) {
+    const def = game.tableDef;
+    const pal = def.palette;
+    const geo = game.world.geo;
+    const glowSpr = def.id === 'tide' ? tideGlowSprite : def.id === 'lantern' ? lanternGlowSprite : warmGlowSprite;
+
+    const bankState =
+      game.tableState.riverLit || game.tableState.coralLit || game.tableState.lensLit || {};
+
+    const drawTargetBlock = (a, b, lit, dropped, flash, isDrop) => {
+      const mx = (a[0] + b[0]) * 0.5;
+      const my = (a[1] + b[1]) * 0.5;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      // Inward normal pointing toward playfield center XC
+      let nx = -dy / (len || 1);
+      let ny = dx / (len || 1);
+      if (nx * (XC - mx) + ny * (500 - my) < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      // 1. Recessed lit playfield insert in front of the target
+      const ix = mx + nx * 18;
+      const iy = my + ny * 18;
+      const insertLit = isDrop ? dropped : lit;
+      if (insertLit || flash > 0.05) {
+        g.globalAlpha = Math.max(insertLit ? 0.58 : 0, flash * 0.8);
+        g.drawImage(glowSpr, ix - 18, iy - 18, 36, 36);
+        g.globalAlpha = 1;
+      }
+      g.save();
+      g.translate(ix, iy);
+      g.rotate(ang);
+      roundRectPath(g, -len * 0.28, -4.5, len * 0.56, 9, 4.5);
+      g.fillStyle = insertLit || flash > 0.1 ? pal.warmGlow : 'rgba(8, 14, 24, 0.55)';
+      g.fill();
+      g.strokeStyle = insertLit ? pal.accent : 'rgba(255, 255, 255, 0.25)';
+      g.lineWidth = 1.4;
+      g.stroke();
+      g.restore();
+
+      // 2. Chunky 3D-beveled target pad (or recessed slot when drop target is down)
+      g.save();
+      g.translate(mx, my);
+      g.rotate(ang);
+      if (dropped) {
+        roundRectPath(g, -len * 0.5, -4, len, 8, 3);
+        g.fillStyle = 'rgba(5, 8, 16, 0.72)';
+        g.fill();
+        g.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        g.lineWidth = 1.2;
+        g.stroke();
+      } else {
+        // Subtle drop shadow
+        roundRectPath(g, -len * 0.5 + 2, -6 + 3, len, 12, 4);
+        g.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        g.fill();
+
+        // Outer metallic bezel
+        roundRectPath(g, -len * 0.5, -6.5, len, 13, 4.5);
+        g.fillStyle = pal.wood;
+        g.fill();
+
+        // Chunky colored target face
+        roundRectPath(g, -len * 0.5 + 2, -4.5, len - 4, 9, 3.2);
+        g.fillStyle = flash > 0.15 ? pal.warmGlow : lit || isDrop ? pal.targetLit : pal.targetOff;
+        g.fill();
+
+        // Specular bevel stripe
+        g.strokeStyle = pal.wallHighlight;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.moveTo(-len * 0.38, -2);
+        g.lineTo(len * 0.38, -2);
+        g.stroke();
+      }
+      g.restore();
+    };
+
+    for (const tg of geo.standTargets) {
+      const lit = !!bankState[tg.id];
+      const fl = targetFlash[tg.id] || 0;
+      drawTargetBlock(tg.a, tg.b, lit, false, fl, false);
+    }
+    for (const dtg of geo.dropTargets) {
+      const dropped = !!game.world.dropTargets[dtg.id];
+      const fl = targetFlash[dtg.id] || 0;
+      drawTargetBlock(dtg.a, dtg.b, !dropped, dropped, fl, true);
+    }
+  }
+
+  /** Draw table-themed pop bumpers (lantern domes, coral/anemone rings, brass astrolabe caps) with soft glow when hit. */
+  function drawThemedBumpers(g, game) {
+    const def = game.tableDef;
+    const pal = def.palette;
+    const geo = game.world.geo;
+    const bumperCols = [pal.bumperA, pal.bumperB, pal.bumperC];
+    const glowSpr =
+      def.id === 'lantern' ? lanternGlowSprite : def.id === 'tide' ? tideGlowSprite : warmGlowSprite;
+
+    for (const o of geo.circles) {
+      if (o.kind !== 'bumper') continue;
+      const fl = bumperFlash[o.index] || 0;
+      const rr = o.r + fl * 3.2;
+      const baseCol = bumperCols[o.index % bumperCols.length];
+
+      // Soft ambient glow sprite when hit (zero per-frame radial gradients!)
+      if (fl > 0.02) {
+        const haloR = rr + 18 * fl + 8;
+        g.globalAlpha = fl * (reducedMotion ? 0.38 : 0.72);
+        g.drawImage(glowSpr, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
+        g.globalAlpha = 1;
+      }
+
+      if (def.id === 'lantern') {
+        // PAPER LANTERN DOME: warm brass rim, ribbed scalloped lantern dome, glowing amber core, wood finial cap
+        g.beginPath();
+        g.arc(o.x, o.y, rr, 0, Math.PI * 2);
+        g.fillStyle = pal.wood;
+        g.fill();
+        g.strokeStyle = pal.wallHighlight;
+        g.lineWidth = 2.2;
+        g.stroke();
+
+        // Warm painted lantern dome
+        g.beginPath();
+        g.arc(o.x, o.y, rr - 2.8, 0, Math.PI * 2);
+        g.fillStyle = fl > 0.25 ? pal.warmGlow : baseCol;
+        g.fill();
+
+        // 8 radial bamboo lantern ribs
+        g.strokeStyle = 'rgba(77, 42, 24, 0.36)';
+        g.lineWidth = 1.2;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          g.beginPath();
+          g.moveTo(o.x + Math.cos(a) * 5, o.y + Math.sin(a) * 5);
+          g.lineTo(o.x + Math.cos(a) * (rr - 3), o.y + Math.sin(a) * (rr - 3));
+          g.stroke();
+        }
+
+        // Warm glowing inner core ring
+        g.beginPath();
+        g.arc(o.x, o.y, rr * 0.48, 0, Math.PI * 2);
+        g.fillStyle = fl > 0.15 ? '#fff6dc' : 'rgba(255, 226, 162, 0.72)';
+        g.fill();
+
+        // Carved wood finial cap
+        g.beginPath();
+        g.arc(o.x, o.y, rr * 0.22, 0, Math.PI * 2);
+        g.fillStyle = pal.wood;
+        g.fill();
+        g.strokeStyle = pal.warmGlow;
+        g.lineWidth = 1.2;
+        g.stroke();
+      } else if (def.id === 'tide') {
+        // SOFT CORAL / ANEMONE RING: scalloped organic petal halo, soft cushion ring, pearlescent center
+        const petals = 10;
+        g.beginPath();
+        for (let k = 0; k <= petals * 2; k++) {
+          const a = (k / (petals * 2)) * Math.PI * 2;
+          const radP = k % 2 === 0 ? rr + 1.2 : rr - 2.6;
+          const px = o.x + Math.cos(a) * radP;
+          const py = o.y + Math.sin(a) * radP;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath();
+        g.fillStyle = fl > 0.25 ? pal.warmGlow : baseCol;
+        g.fill();
+        g.strokeStyle = pal.wallHighlight;
+        g.lineWidth = 1.8;
+        g.stroke();
+
+        // Soft inner sea-glass anemone ring
+        g.beginPath();
+        g.arc(o.x, o.y, rr * 0.68, 0, Math.PI * 2);
+        g.fillStyle = o.index % 2 === 0 ? 'rgba(247, 198, 190, 0.55)' : 'rgba(158, 224, 204, 0.52)';
+        g.fill();
+        g.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+        g.lineWidth = 1.6;
+        g.stroke();
+
+        // Pearlescent rounded core
+        g.beginPath();
+        g.arc(o.x, o.y, rr * 0.34, 0, Math.PI * 2);
+        g.fillStyle = fl > 0.15 ? '#ffffff' : pal.flipper;
+        g.fill();
+        g.beginPath();
+        g.arc(o.x - rr * 0.08, o.y - rr * 0.08, rr * 0.14, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        g.fill();
+      } else {
+        // BRASS ASTROLABE CAP: antique brass ring with degree ticks, indigo enamel inlay, 4-point brass star
+        g.beginPath();
+        g.arc(o.x, o.y, rr, 0, Math.PI * 2);
+        g.fillStyle = fl > 0.25 ? pal.warmGlow : pal.accent;
+        g.fill();
+        g.strokeStyle = pal.wallHighlight;
+        g.lineWidth = 2;
+        g.stroke();
+
+        // Deep indigo observatory enamel ring
+        g.beginPath();
+        g.arc(o.x, o.y, rr * 0.72, 0, Math.PI * 2);
+        g.fillStyle = fl > 0.25 ? '#485a98' : '#1b244c';
+        g.fill();
+        g.strokeStyle = pal.accent;
+        g.lineWidth = 1.6;
+        g.stroke();
+
+        // 8 engraved brass degree ticks
+        g.strokeStyle = pal.wallHighlight;
+        g.lineWidth = 1.2;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          g.beginPath();
+          g.moveTo(o.x + Math.cos(a) * (rr * 0.72), o.y + Math.sin(a) * (rr * 0.72));
+          g.lineTo(o.x + Math.cos(a) * (rr - 1.5), o.y + Math.sin(a) * (rr - 1.5));
+          g.stroke();
+        }
+
+        // 4-point brass astrolabe star at center
+        const sr = rr * 0.52;
+        g.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 - Math.PI * 0.5;
+          const rStar = k % 2 === 0 ? sr : sr * 0.34;
+          const px = o.x + Math.cos(a) * rStar;
+          const py = o.y + Math.sin(a) * rStar;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath();
+        g.fillStyle = fl > 0.2 ? '#ffffff' : pal.warmGlow;
+        g.fill();
+      }
+    }
+  }
+
   function drawRaisedRampsLitOverlay(g, game, time) {
     const def = game.tableDef;
     const pal = def.palette;
@@ -575,16 +1383,17 @@ export function createRenderer(canvas) {
       (def.id === 'tide' && ts.highTide);
     if (!rampLit) return;
 
-    const pulse = reducedMotion ? 0.65 : 0.55 + 0.35 * Math.sin(time * 6);
+    const glowSpr = def.id === 'tide' ? tideGlowSprite : lanternGlowSprite;
+    const pulse = reducedMotion ? 0.68 : 0.52 + 0.36 * Math.sin(time * 5.2);
     for (const ramp of game.world.geo.ramps) {
       const p0 = ramp.pts[0];
-      g.globalAlpha = pulse * 0.7;
-      g.drawImage(warmGlowSprite, p0[0] - 34, p0[1] - 34, 68, 68);
+      g.globalAlpha = pulse * 0.72;
+      g.drawImage(glowSpr, p0[0] - 36, p0[1] - 36, 72, 72);
       g.beginPath();
       g.arc(p0[0], p0[1], ramp.halfWidth + 4, Math.PI, Math.PI * 2);
       g.strokeStyle = pal.warmGlow;
       g.globalAlpha = pulse;
-      g.lineWidth = 4;
+      g.lineWidth = 3.5;
       g.stroke();
       g.globalAlpha = 1;
     }
@@ -593,12 +1402,12 @@ export function createRenderer(canvas) {
   function drawSteelBall(g, b, elevated) {
     const scale = elevated ? 1.07 : 1;
     const rad = R * scale;
-    const shadowOff = elevated ? 9 : 3.5;
+    const shadowOff = elevated ? 10 : 3.5;
 
     // Grounded contact shadow (further offset when elevated on a ramp!)
     g.beginPath();
     g.arc(b.x + shadowOff * 0.7, b.y + shadowOff, rad * 0.96, 0, Math.PI * 2);
-    g.fillStyle = elevated ? 'rgba(0, 0, 0, 0.30)' : 'rgba(0, 0, 0, 0.34)';
+    g.fillStyle = elevated ? 'rgba(0, 0, 0, 0.32)' : 'rgba(0, 0, 0, 0.38)';
     g.fill();
 
     // Blit pre-rendered metallic sphere sprite (zero per-frame gradient allocations)
@@ -606,11 +1415,11 @@ export function createRenderer(canvas) {
     g.drawImage(ballSprite.canvas, b.x - half, b.y - half, half * 2, half * 2);
 
     // Subtle rolling reflection band driven by integrated ball spin (overhead highlight stays fixed!)
-    const sx = Math.sin(b.spinX * 0.55) * rad * 0.36;
-    const sy = Math.sin(b.spinY * 0.55) * rad * 0.36;
+    const sx = Math.sin(b.spinX * 0.55) * rad * 0.34;
+    const sy = Math.sin(b.spinY * 0.55) * rad * 0.34;
     g.beginPath();
-    g.arc(b.x + sx, b.y + sy, rad * 0.42, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    g.arc(b.x + sx, b.y + sy, rad * 0.38, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.22)';
     g.fill();
   }
 
@@ -626,10 +1435,10 @@ export function createRenderer(canvas) {
     g.rotate(ang);
 
     // Subtle drop shadow
-    g.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    g.fillStyle = 'rgba(0, 0, 0, 0.30)';
     g.beginPath();
-    g.arc(2, 4, L.r0, Math.PI * 0.5, Math.PI * 1.5);
-    g.arc(len + 2, 4, L.r1, -Math.PI * 0.5, Math.PI * 0.5);
+    g.arc(2.5, 5, L.r0, Math.PI * 0.5, Math.PI * 1.5);
+    g.arc(len + 2.5, 5, L.r1, -Math.PI * 0.5, Math.PI * 0.5);
     g.closePath();
     g.fill();
 
@@ -648,6 +1457,14 @@ export function createRenderer(canvas) {
     g.arc(len, 0, Math.max(2.5, L.r1 - 2.2), -Math.PI * 0.5, Math.PI * 0.5);
     g.closePath();
     g.fill();
+
+    // Crisp centerline bevel ridge
+    g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(8, -1);
+    g.lineTo(len - 4, -0.5);
+    g.stroke();
 
     // Pivot cap
     g.beginPath();
@@ -670,69 +1487,107 @@ export function createRenderer(canvas) {
         const pos = def.lanterns[i];
         const lit = ts.multiball || i < ts.lanternsLit;
         if (lit) {
-          g.drawImage(lanternGlowSprite, pos.x - 32, pos.y - 32, 64, 64);
+          g.drawImage(lanternGlowSprite, pos.x - 34, pos.y - 34, 68, 68);
         }
-        // Lantern oval body
         g.beginPath();
         g.ellipse(pos.x, pos.y, 12, 15, 0, 0, Math.PI * 2);
-        g.fillStyle = lit ? pal.bumperB : '#2a3954';
+        g.fillStyle = lit ? pal.bumperB : '#24354e';
         g.fill();
         g.strokeStyle = lit ? pal.warmGlow : pal.wall;
         g.lineWidth = 2;
         g.stroke();
-        // Top & bottom lantern caps
         g.fillStyle = pal.wood;
         g.fillRect(pos.x - 6, pos.y - 17, 12, 3);
         g.fillRect(pos.x - 5, pos.y + 14, 10, 3);
       }
+
+      // 3 subtle lock-progress pips crowning the centre lantern medallion
+      for (let i = 0; i < 3; i++) {
+        const px = XC - 24 + i * 24;
+        const py = 524;
+        const lit = ts.multiball || i < ts.lanternsLit;
+        g.beginPath();
+        g.arc(px, py, 5.2, 0, Math.PI * 2);
+        g.fillStyle = lit ? pal.warmGlow : 'rgba(255, 255, 255, 0.14)';
+        g.fill();
+        g.strokeStyle = lit ? pal.accent : 'rgba(240, 207, 150, 0.35)';
+        g.lineWidth = 1.4;
+        g.stroke();
+      }
     } else if (def.id === 'tide') {
-      // Visible gentle Current flow field particles in the upper playfield!
+      // Visible gentle Current flow field in the open upper basin (stronger & faster near top lanes!)
       const dir = ts.currentDir;
       const cz = def.currentZone;
+
+      // Delicate flowing water current ribbons in the open upper basin (y 215..310)
+      g.strokeStyle = pal.accent;
+      g.lineWidth = 1.6;
+      const phase = reducedMotion ? 0 : time * 46 * dir;
+      for (let row = 0; row < 3; row++) {
+        const ry = 228 + row * 34;
+        g.globalAlpha = 0.22 - row * 0.04;
+        g.beginPath();
+        for (let seg = 0; seg <= 16; seg++) {
+          const sx = 148 + (seg / 16) * 214;
+          const sy = ry + Math.sin((sx - phase) * 0.05 + row * 1.4) * 5;
+          if (seg === 0) g.moveTo(sx, sy);
+          else g.lineTo(sx, sy);
+        }
+        g.stroke();
+      }
+
+      // Drifting flow particles (brighter & faster near the lanes!)
       g.fillStyle = pal.accent;
+      g.strokeStyle = pal.accent;
       for (let i = 0; i < currentParticles.length; i++) {
         const p = currentParticles[i];
         if (!reducedMotion) {
           p.x += dir * p.speed * dt;
-          if (p.x > 466) p.x = 36;
-          if (p.x < 36) p.x = 466;
+          if (p.x > 460) p.x = 40;
+          if (p.x < 40) p.x = 460;
         }
         g.globalAlpha = p.alpha;
         g.beginPath();
         g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         g.fill();
-        // Tiny gentle trail streak showing flow direction
         g.beginPath();
         g.moveTo(p.x, p.y);
-        g.lineTo(p.x - dir * 11, p.y);
-        g.strokeStyle = pal.accent;
-        g.lineWidth = 1.2;
+        g.lineTo(p.x - dir * p.streak, p.y);
+        g.lineWidth = 1.3;
         g.stroke();
       }
       g.globalAlpha = 1;
 
-      // Subtle current direction chevron at upper center
-      g.fillStyle = pal.accentSoft;
-      drawChevron(g, XC, cz.yMin + 24, 11, dir > 0 ? 0 : Math.PI);
+      // Subtle current direction chevrons right below the top lanes
+      const cPulse = reducedMotion ? 0.5 : 0.35 + 0.25 * Math.sin(time * 3.5);
+      g.globalAlpha = cPulse;
+      g.fillStyle = pal.accent;
+      drawChevron(g, XC - 24, cz.yMin + 44, 9, dir > 0 ? 0 : Math.PI);
+      drawChevron(g, XC + 24, cz.yMin + 44, 9, dir > 0 ? 0 : Math.PI);
+      g.globalAlpha = 1;
 
-      // Tide meter (3 pearl droplets in center ring)
+      // Tide meter (3 pearl droplets harmoniously nestled at base of centre shell medallion)
       for (let i = 0; i < 3; i++) {
-        const mx = XC - 28 + i * 28;
-        const my = 560;
+        const mx = XC - 26 + i * 26;
+        const my = 626;
         const lit = ts.highTide || i < ts.tideLevel;
+        if (lit) {
+          g.globalAlpha = 0.45;
+          g.drawImage(ts.highTide ? tideGlowSprite : seaGlowSprite, mx - 18, my - 18, 36, 36);
+          g.globalAlpha = 1;
+        }
         g.beginPath();
-        g.arc(mx, my, 8.5, 0, Math.PI * 2);
-        g.fillStyle = lit ? (ts.highTide ? pal.warmGlow : pal.accent) : 'rgba(255,255,255,0.12)';
+        g.arc(mx, my, 7.5, 0, Math.PI * 2);
+        g.fillStyle = lit ? (ts.highTide ? pal.warmGlow : pal.accent) : 'rgba(255, 255, 255, 0.14)';
         g.fill();
         g.strokeStyle = pal.wallHighlight;
         g.lineWidth = 1.5;
         g.stroke();
       }
     } else if (def.id === 'atlas') {
-      // Constellation chart in center playfield (5 lines drawn one by one per orbit!)
+      // Live 5-line Constellation chart glowing right inside the centre astrolabe medallion!
       const chart = CONSTELLATIONS[ts.constellationIndex % CONSTELLATIONS.length];
-      // Dim blueprint edges
-      g.strokeStyle = 'rgba(155, 183, 224, 0.22)';
+      g.strokeStyle = 'rgba(155, 183, 224, 0.24)';
       g.lineWidth = 1.5;
       for (const [a, b] of chart.edges) {
         const pa = chart.stars[a];
@@ -742,9 +1597,8 @@ export function createRenderer(canvas) {
         g.lineTo(pb[0], pb[1]);
         g.stroke();
       }
-      // Lit glowing brass constellation edges
       g.strokeStyle = pal.warmGlow;
-      g.lineWidth = 3;
+      g.lineWidth = 2.8;
       for (let i = 0; i < ts.constellationLines && i < chart.edges.length; i++) {
         const [a, b] = chart.edges[i];
         const pa = chart.stars[a];
@@ -754,28 +1608,32 @@ export function createRenderer(canvas) {
         g.lineTo(pb[0], pb[1]);
         g.stroke();
       }
-      // Star nodes
       for (let i = 0; i < chart.stars.length; i++) {
         const p = chart.stars[i];
         const lit = i <= ts.constellationLines && ts.constellationLines > 0;
+        if (lit) {
+          g.globalAlpha = 0.55;
+          g.drawImage(warmGlowSprite, p[0] - 14, p[1] - 14, 28, 28);
+          g.globalAlpha = 1;
+        }
         g.beginPath();
-        g.arc(p[0], p[1], lit ? 5 : 3.2, 0, Math.PI * 2);
-        g.fillStyle = lit ? pal.warmGlow : 'rgba(239, 229, 204, 0.45)';
+        g.arc(p[0], p[1], lit ? 4.8 : 3.0, 0, Math.PI * 2);
+        g.fillStyle = lit ? pal.warmGlow : 'rgba(239, 229, 204, 0.48)';
         g.fill();
       }
 
-      // Mechanical brass spinner on left orbit entrance
+      // Mechanical brass spinner mounted INSIDE the long left orbit lane
       const sp = game.world.geo.spinners[0];
       if (sp) {
         const midX = (sp.x0 + sp.x1) * 0.5;
         const halfW = (sp.x1 - sp.x0) * 0.44;
         const tilt = Math.cos(ts.spinnerAngle);
-        const h = Math.max(2, Math.abs(tilt) * 11);
+        const h = Math.max(2.2, Math.abs(tilt) * 11);
         g.strokeStyle = pal.wall;
-        g.lineWidth = 2;
+        g.lineWidth = 2.2;
         g.beginPath();
-        g.moveTo(sp.x0, sp.y);
-        g.lineTo(sp.x1, sp.y);
+        g.moveTo(sp.x0 - 3, sp.y);
+        g.lineTo(sp.x1 + 3, sp.y);
         g.stroke();
         g.fillStyle = tilt >= 0 ? pal.accent : pal.bumperB;
         g.fillRect(midX - halfW, sp.y - h * 0.5, halfW * 2, h);
@@ -788,14 +1646,14 @@ export function createRenderer(canvas) {
       if (ts.telescopeActive) {
         const sc = game.world.geo.scoops[0];
         const ang = ts.telescopeAngle;
-        const len = 132;
+        const len = 136;
         const ex = sc.x + Math.cos(ang) * len;
         const ey = sc.y + Math.sin(ang) * len;
 
         // Subtle brass aim arc
         g.beginPath();
-        g.arc(sc.x, sc.y, 70, sc.aimMin, sc.aimMax);
-        g.strokeStyle = 'rgba(212, 175, 99, 0.35)';
+        g.arc(sc.x, sc.y, 74, sc.aimMin, sc.aimMax);
+        g.strokeStyle = 'rgba(212, 175, 99, 0.42)';
         g.lineWidth = 2;
         g.stroke();
 
@@ -813,7 +1671,6 @@ export function createRenderer(canvas) {
         g.fillStyle = pal.warmGlow;
         drawChevron(g, ex, ey, 11, ang);
 
-        // Pulsing ring around scoop
         const pr = sc.r + 6 + (reducedMotion ? 0 : Math.sin(time * 8) * 3);
         g.beginPath();
         g.arc(sc.x, sc.y, pr, 0, Math.PI * 2);
@@ -875,86 +1732,73 @@ export function createRenderer(canvas) {
 
       if (isSkill) {
         const pulse = reducedMotion ? 0.65 : 0.45 + 0.4 * Math.sin(time * 7);
-        ctx.beginPath();
-        ctx.arc(lx, ly, 16, 0, Math.PI * 2);
-        ctx.fillStyle = pal.warmGlow;
-        ctx.globalAlpha = pulse * 0.45;
-        ctx.fill();
+        ctx.globalAlpha = pulse * 0.62;
+        ctx.drawImage(warmGlowSprite, lx - 24, ly - 24, 48, 48);
         ctx.globalAlpha = 1;
       }
 
       ctx.beginPath();
       ctx.arc(lx, ly, 9.5, 0, Math.PI * 2);
-      ctx.fillStyle = lit || isSkill ? pal.warmGlow : 'rgba(255, 255, 255, 0.12)';
+      ctx.fillStyle = lit || isSkill ? pal.warmGlow : 'rgba(8, 14, 24, 0.48)';
       ctx.fill();
       ctx.strokeStyle = lit || isSkill ? pal.accent : 'rgba(255, 255, 255, 0.28)';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
 
-    // 4. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)
+    // 4. Pulsing lit shot-goal arrows & inserts
+    drawGoalInserts(ctx, game, time);
+
+    // 5. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)
     drawTableMechanics(ctx, game, dt);
 
-    // 5. Scoops / saucers
+    // 6. Styled Scoops / Saucers
     for (const sc of geo.scoops) {
-      if (def.id === 'lantern' && !game.tableState.multiball && (game.tableState.lockBoosted || game.tableState.lanternsLit === 2)) {
-        const pulse = reducedMotion ? 0.65 : 0.45 + 0.35 * Math.sin(time * 6);
-        ctx.globalAlpha = pulse;
-        ctx.drawImage(lanternGlowSprite, sc.x - 34, sc.y - 34, 68, 68);
+      if (def.id === 'lantern' && !game.tableState.multiball) {
+        const urgent = game.tableState.lockBoosted || game.tableState.lanternsLit >= 2;
+        const pulse = reducedMotion ? 0.65 : 0.42 + 0.36 * Math.sin(time * (urgent ? 6 : 3.5));
+        ctx.globalAlpha = pulse * (urgent ? 0.95 : 0.55);
+        ctx.drawImage(lanternGlowSprite, sc.x - 36, sc.y - 36, 72, 72);
         ctx.globalAlpha = 1;
       }
+      // Outer recessed socket
+      ctx.beginPath();
+      ctx.arc(sc.x, sc.y, sc.r + 3, 0, Math.PI * 2);
+      ctx.fillStyle = pal.wood;
+      ctx.fill();
       ctx.beginPath();
       ctx.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(5, 8, 18, 0.72)';
+      ctx.fillStyle = 'rgba(4, 7, 16, 0.84)';
       ctx.fill();
       ctx.strokeStyle = pal.accent;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 3.2;
       ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(sc.x, sc.y, sc.r * 0.55, 0, Math.PI * 2);
-      ctx.strokeStyle = pal.accentSoft;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    // 6. Stand-up targets & Drop targets
-    ctx.lineCap = 'round';
-    for (const tg of geo.standTargets) {
-      const bankState =
-        game.tableState.riverLit || game.tableState.coralLit || game.tableState.lensLit || {};
-      const lit = !!bankState[tg.id] || (targetFlash[tg.id] || 0) > 0;
-      ctx.beginPath();
-      ctx.moveTo(tg.a[0], tg.a[1]);
-      ctx.lineTo(tg.b[0], tg.b[1]);
-      ctx.strokeStyle = lit ? pal.targetLit : pal.targetOff;
-      ctx.lineWidth = 11;
-      ctx.stroke();
-      ctx.strokeStyle = pal.wallHighlight;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-    }
-    for (const dtg of geo.dropTargets) {
-      const dropped = !!game.world.dropTargets[dtg.id];
-      ctx.beginPath();
-      ctx.moveTo(dtg.a[0], dtg.a[1]);
-      ctx.lineTo(dtg.b[0], dtg.b[1]);
-      if (dropped) {
-        // Recessed slot on playfield floor
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
-        ctx.lineWidth = 7;
+      // Inner thematic scoop motif (warm amber eye for Lantern, brass crosshair eyepiece for Atlas)
+      if (def.id === 'atlas') {
+        ctx.strokeStyle = 'rgba(212, 175, 99, 0.45)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r * 0.56, 0, Math.PI * 2);
+        ctx.moveTo(sc.x - sc.r * 0.72, sc.y);
+        ctx.lineTo(sc.x + sc.r * 0.72, sc.y);
+        ctx.moveTo(sc.x, sc.y - sc.r * 0.72);
+        ctx.lineTo(sc.x, sc.y + sc.r * 0.72);
         ctx.stroke();
       } else {
-        ctx.strokeStyle = pal.targetLit;
-        ctx.lineWidth = 11;
-        ctx.stroke();
-        ctx.strokeStyle = pal.wallHighlight;
-        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r * 0.52, 0, Math.PI * 2);
+        ctx.strokeStyle = pal.warmGlow;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       }
     }
 
-    // 7. Active slingshot rubber faces (flash softly when kicked)
+    // 7. Chunky beveled Stand-up & Drop targets with lit inserts
+    drawTargets(ctx, game);
+
+    // 8. Active slingshot rubber faces (flash softly when kicked)
+    ctx.lineCap = 'round';
     for (const sl of geo.slings) {
       const f = slingFlash[sl.side] || 0;
       ctx.beginPath();
@@ -963,44 +1807,15 @@ export function createRenderer(canvas) {
       ctx.strokeStyle = f > 0.05 ? pal.warmGlow : pal.flipperRubber;
       ctx.lineWidth = 8 + f * 3;
       ctx.stroke();
-    }
-
-    // 8. Pop bumpers (soft layered glow ring + crisp painted cap)
-    const bumperCols = [pal.bumperA, pal.bumperB, pal.bumperC];
-    for (const o of geo.circles) {
-      if (o.kind !== 'bumper') continue;
-      const fl = bumperFlash[o.index] || 0;
-      const rr = o.r + fl * 3.5;
-
-      // Subtle ambient halo when struck (uses pre-rendered glow sprite)
-      if (fl > 0.02) {
-        const haloR = rr + 14 * fl;
-        ctx.globalAlpha = fl * (reducedMotion ? 0.35 : 0.6);
-        ctx.drawImage(warmGlowSprite, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
-        ctx.globalAlpha = 1;
-      }
-
-      // Outer ring
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, rr, 0, Math.PI * 2);
-      ctx.fillStyle = pal.wallHighlight;
-      ctx.fill();
-
-      // Painted dome
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, rr - 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = fl > 0.25 ? pal.warmGlow : bumperCols[o.index % bumperCols.length];
-      ctx.fill();
-
-      // Inner medallion ring
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, rr * 0.48, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
 
-    // 9. Outlane saver lights (always on in Calm mode) & Center Ball Save indicator (Classic 8s / multiball)
+    // 9. Table-themed Pop Bumpers (lantern domes, coral/anemone rings, brass astrolabe caps)
+    drawThemedBumpers(ctx, game);
+
+    // 10. Outlane saver lights (Calm mode) & Center Ball Save indicator (Classic 8s / multiball)
     if (game.world.outlaneSaver) {
       for (const sxPos of [45, mirrorX(45)]) {
         ctx.beginPath();
@@ -1015,20 +1830,20 @@ export function createRenderer(canvas) {
     }
 
     if (isBallSaverActive(game)) {
-      const blink = reducedMotion ? 0.8 : 0.5 + 0.5 * Math.sin(time * 9);
+      const blink = reducedMotion ? 0.8 : 0.5 + 0.5 * Math.sin(time * 8);
       ctx.globalAlpha = blink;
+      ctx.drawImage(warmGlowSprite, XC - 24, 804 - 24, 48, 48);
       ctx.beginPath();
-      ctx.arc(XC, 804, 15, 0, Math.PI * 2);
-      ctx.fillStyle = pal.accentSoft;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(XC, 804, 7.5, 0, Math.PI * 2);
+      ctx.arc(XC, 804, 8.5, 0, Math.PI * 2);
       ctx.fillStyle = pal.warmGlow;
       ctx.fill();
+      ctx.strokeStyle = pal.accent;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
-    // 10. Plunger spring rod in shooter lane
+    // 11. Plunger spring rod in shooter lane
     const plY = PLUNGER_TOP + game.pull * PLUNGER_PULL;
     ctx.strokeStyle = pal.wallHighlight;
     ctx.lineWidth = 4;
@@ -1037,7 +1852,6 @@ export function createRenderer(canvas) {
     ctx.lineTo(LANE_CX, H - 4);
     ctx.stroke();
 
-    // Spring coils
     ctx.strokeStyle = pal.accent;
     ctx.lineWidth = 2.4;
     const coils = 6;
@@ -1051,56 +1865,74 @@ export function createRenderer(canvas) {
     }
     ctx.stroke();
 
-    // Plunger head pad
     ctx.fillStyle = pal.flipper;
     ctx.fillRect(LANE_CX - 12, plY - 3, 24, 6);
 
-    // 11. Flippers
+    // Gentle rising ball-return animation in shooter lane during Calm/Classic return pause
+    if (game.phase === 'returning' && game.returnTimer > 0) {
+      const p = 1 - Math.max(0, Math.min(1, game.returnTimer / RETURN_PAUSE));
+      const ry = H + 12 - p * (H + 12 - (PLUNGER_TOP - R));
+      ctx.globalAlpha = 0.25 + p * 0.75;
+      const half = ballSprite.halfDraw;
+      ctx.drawImage(ballSprite.canvas, LANE_CX - half, ry - half, half * 2, half * 2);
+      ctx.globalAlpha = 1;
+    }
+
+    // 12. Flippers
     drawFlipper(ctx, 'left', game.world.flippers.left.a, pal);
     drawFlipper(ctx, 'right', game.world.flippers.right.a, pal);
 
-    // 12. Playfield balls (layer === 0) drawn UNDER the raised ramp rails
+    // 13. Playfield balls (layer === 0) drawn UNDER the raised wireform ramp rails
     for (let i = 0; i < game.world.balls.length; i++) {
       const b = game.world.balls[i];
       if (b.layer === 0) drawSteelBall(ctx, b, false);
     }
 
-    // 13. Pre-rendered static raised ramp layer (1 drawImage call!) + lightweight lit highlight
+    // 14. Pre-rendered narrow wireform raised ramp layer (1 drawImage call!) + lightweight lit highlight
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(rampCanvas, Math.round(sx * dpr), Math.round(sy * dpr));
     ctx.restore();
     drawRaisedRampsLitOverlay(ctx, game, time);
 
-    // 14. Elevated ramp balls (layer === 1) drawn ON TOP of the raised ramp rails!
+    // 15. Elevated ramp balls (layer === 1) drawn ON TOP of the raised wireform rails!
     for (let i = 0; i < game.world.balls.length; i++) {
       const b = game.world.balls[i];
       if (b.layer === 1) drawSteelBall(ctx, b, true);
     }
 
-    // 15. Subtle pull-to-launch hint while ball rests on plunger (positioned clear of slingshots)
+    // 16. Subtle pull-to-launch hint while ball rests on plunger (clear of slingshots & centre medallion)
     if (game.phase === 'ready' && !game.pulling) {
-      const alpha = reducedMotion ? 0.78 : 0.58 + 0.28 * Math.sin(time * 3.2);
+      const alpha = reducedMotion ? 0.8 : 0.58 + 0.28 * Math.sin(time * 3.2);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.65)';
-      roundRectPath(ctx, XC - 138, 622, 276, 26, 13);
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
+      roundRectPath(ctx, XC - 112, 672, 224, 24, 12);
       ctx.fill();
+      ctx.strokeStyle = pal.accentSoft;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
       ctx.fillStyle = pal.warmGlow;
-      ctx.font = '500 14px system-ui, -apple-system, sans-serif';
+      ctx.font = '500 12px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.pullHint'), XC, 640);
+      ctx.fillText(t(lang, 'hud.pullHint'), XC, 688);
       ctx.globalAlpha = 1;
     }
 
-    // Star Atlas telescope prompt right above flippers
+    // Star Atlas telescope prompt cleanly clear of slingshots & centre medallion
     if (def.id === 'atlas' && game.tableState.telescopeActive) {
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
+      roundRectPath(ctx, XC - 104, 672, 208, 26, 13);
+      ctx.fill();
+      ctx.strokeStyle = pal.accentSoft;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
       ctx.fillStyle = pal.warmGlow;
-      ctx.font = '600 16px system-ui, -apple-system, sans-serif';
+      ctx.font = '600 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.aim'), XC, 640);
+      ctx.fillText(t(lang, 'hud.aim'), XC, 690);
     }
 
-    // 16. Floating event labels (readable, gentle rise & fade, cached pill widths)
+    // 17. Floating event labels (readable, gentle rise & fade, cached pill widths)
     ctx.textAlign = 'center';
     for (let i = floatLabels.length - 1; i >= 0; i--) {
       const lb = floatLabels[i];
@@ -1119,10 +1951,9 @@ export function createRenderer(canvas) {
         ? '600 20px system-ui, -apple-system, sans-serif'
         : '600 16px system-ui, -apple-system, sans-serif';
 
-      // Soft pill backing using pre-measured width (no per-frame measureText)
       const w = lb.pillW;
       const h = lb.important ? 32 : 26;
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.72)';
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
       roundRectPath(ctx, lb.x - w * 0.5, ly - h * 0.68, w, h, h * 0.5);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;

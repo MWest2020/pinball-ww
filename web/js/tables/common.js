@@ -138,13 +138,25 @@ export function sampleCubic(p0, p1, p2, p3, steps = 14) {
   return out;
 }
 
+/** Sample a circular arc from angle a0 to a1 (radians) into a smooth polyline. */
+export function sampleArc(cx, cy, r, a0, a1, steps = 12) {
+  const out = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  return out;
+}
+
 /**
  * Build the base playfield geometry shared by all tables, then merge table-specific
- * walls, bumpers, targets, drop targets, scoops, spinners, and ramps.
+ * lower-half dimensions (inlane length, slingshot profile), curved walls, bumpers,
+ * targets, drop targets, scoops, spinners, and ramps.
  */
 export function buildTableGeo(spec) {
   const segs = [];
   const circles = [];
+  const curves = [];
 
   const addSeg = (a, b, kind = 'wall', extra = {}) => {
     segs.push({
@@ -194,39 +206,87 @@ export function buildTableGeo(spec) {
     id: 'shooter-gate',
   };
 
-  // 6. Lower playfield (symmetric left & right): inlanes, outlanes, slingshots, posts
+  // 6. Lower playfield (per-table distinct inlane length, slingshot angle & shape)
+  const inl = {
+    topY: 690,
+    midY: 813,
+    endX: 137,
+    endY: 850,
+    curved: false,
+    ...(spec.inlane || {}),
+  };
+  const slSpec = {
+    a: SLING_LEFT.a,
+    b: SLING_LEFT.b,
+    c: SLING_LEFT.c,
+    upTilt: SLING_UP_TILT,
+    rounded: false,
+    ...(spec.sling || {}),
+  };
+
   const slings = [];
   for (const side of ['left', 'right']) {
     const m = side === 'left' ? (p) => p : mirrorPt;
 
-    // Outlane divider post & inlane feed rail: feeds ball smoothly onto flipper at t~0.1 with >= 4 u gap to pivot (no wedge)
-    const dTop = m([OUT_GUIDE_X, 690]);
-    const dMid = m([OUT_GUIDE_X, 813]);
-    const dEnd = m([137, 850]);
-    addSeg(dTop, dMid, 'guide', { t: 5, e: 0.45 });
-    addSeg(dMid, dEnd, 'inlane', { t: 5, e: 0.14, mu: 0.03 });
-    circles.push({ x: dTop[0], y: dTop[1], r: 8, e: 0.62, kind: 'post', id: `outpost-${side}` });
+    // Outlane divider post & inlane feed rail: feeds ball smoothly onto flipper at t~0.1 with >= 4 u gap to pivot
+    const dTop = m([OUT_GUIDE_X, inl.topY]);
+    const dMid = m([OUT_GUIDE_X, inl.midY]);
+    const dEnd = m([inl.endX, inl.endY]);
+    if (inl.curved) {
+      const bendStart = m([OUT_GUIDE_X, inl.midY - 22]);
+      const bendEnd = m([OUT_GUIDE_X + 28, inl.midY + 14]);
+      addSeg(dTop, bendStart, 'guide', { t: 5, e: 0.45 });
+      const elbow = sampleCubic(
+        bendStart,
+        m([OUT_GUIDE_X, inl.midY + 2]),
+        m([OUT_GUIDE_X + 10, inl.midY + 8]),
+        bendEnd,
+        6,
+      );
+      for (let i = 0; i < elbow.length - 1; i++) {
+        addSeg(elbow[i], elbow[i + 1], 'guide', { t: 5, e: 0.16, mu: 0.025, fromCurve: true });
+      }
+      addSeg(bendEnd, dEnd, 'inlane', { t: 5, e: 0.14, mu: 0.03 });
+      curves.push({ pts: [dTop, ...elbow, dEnd], t: 5, kind: 'inlaneCurve' });
+    } else {
+      addSeg(dTop, dMid, 'guide', { t: 5, e: 0.45 });
+      addSeg(dMid, dEnd, 'inlane', { t: 5, e: 0.14, mu: 0.03 });
+    }
+    circles.push({ x: dTop[0], y: dTop[1], r: inl.curved ? 9 : 8, e: 0.62, kind: 'post', id: `outpost-${side}` });
 
-    // Slingshot triangle: passive sides a-b and b-c, active kicking face a-c
-    const sa = m(SLING_LEFT.a);
-    const sb = m(SLING_LEFT.b);
-    const sc = m(SLING_LEFT.c);
-    addSeg(sa, sb, 'slingWall', { t: 5, e: 0.52 });
-    addSeg(sb, sc, 'slingWall', { t: 5, e: 0.45 });
+    // Slingshot: passive sides a-b and b-c, active kicking face a-c
+    const sa = m(slSpec.a);
+    const sb = m(slSpec.b);
+    const sc = m(slSpec.c);
+    if (slSpec.rounded) {
+      // Soft rounded elbow on outer slingshot corner (Tide Garden)
+      const abMid = m([slSpec.b[0], slSpec.b[1] - 14]);
+      const bcMid = m([slSpec.b[0] + 16, slSpec.b[1] + 9]);
+      addSeg(sa, abMid, 'slingWall', { t: 5.5, e: 0.48 });
+      const sCurve = sampleCubic(abMid, sb, sb, bcMid, 5);
+      for (let i = 0; i < sCurve.length - 1; i++) {
+        addSeg(sCurve[i], sCurve[i + 1], 'slingWall', { t: 5.5, e: 0.46, fromCurve: true });
+      }
+      addSeg(bcMid, sc, 'slingWall', { t: 5.5, e: 0.44 });
+    } else {
+      addSeg(sa, sb, 'slingWall', { t: 5, e: 0.52 });
+      addSeg(sb, sc, 'slingWall', { t: 5, e: 0.45 });
+    }
 
     // Kicker face normal pointing inward and tilted slightly upward
     const len = Math.hypot(sc[0] - sa[0], sc[1] - sa[1]);
     const dir = side === 'left' ? 1 : -1;
     const baseNx = Math.abs(sc[1] - sa[1]) / len;
     const baseNy = -Math.abs(sc[0] - sa[0]) / len;
-    const ang = Math.atan2(-baseNy, baseNx) + SLING_UP_TILT;
+    const ang = Math.atan2(-baseNy, baseNx) + slSpec.upTilt;
     const kick = [dir * Math.cos(ang), -Math.sin(ang)];
     addSeg(sa, sc, 'kicker', { t: 5.5, e: 0.55, side, kick, id: `sling-${side}` });
 
     // Rounded rubber posts at slingshot corners for lively rebounds
-    circles.push({ x: sa[0], y: sa[1], r: 6.5, e: 0.62, kind: 'post', id: `sling-top-${side}` });
-    circles.push({ x: sc[0], y: sc[1], r: 6.5, e: 0.62, kind: 'post', id: `sling-bot-${side}` });
-    slings.push({ side, a: sa, b: sb, c: sc });
+    const postR = slSpec.rounded ? 8 : 6.5;
+    circles.push({ x: sa[0], y: sa[1], r: postR, e: 0.62, kind: 'post', id: `sling-top-${side}` });
+    circles.push({ x: sc[0], y: sc[1], r: postR, e: 0.62, kind: 'post', id: `sling-bot-${side}` });
+    slings.push({ side, a: sa, b: sb, c: sc, rounded: !!slSpec.rounded });
   }
 
   // 7. Top 3 rollover lane guides (shared skill shot & lane-change area)
@@ -247,9 +307,20 @@ export function buildTableGeo(spec) {
     });
   }
 
-  // 8. Table-specific guide walls & posts
+  // 8. Table-specific guide walls, curved rubber arcs & posts
   for (const w of spec.walls || []) {
-    addSeg(w.a, w.b, w.kind || 'guide', { t: w.t ?? 5.5, e: w.e ?? 0.5 });
+    addSeg(w.a, w.b, w.kind || 'guide', { t: w.t ?? 5.5, e: w.e ?? 0.5, mu: w.mu ?? 0.02 });
+  }
+  for (const cv of spec.curves || []) {
+    const pts = cv.pts;
+    const t = cv.t ?? 6;
+    const e = cv.e ?? 0.45;
+    const mu = cv.mu ?? 0.015;
+    const kind = cv.kind || 'curvedWall';
+    for (let i = 0; i < pts.length - 1; i++) {
+      addSeg(pts[i], pts[i + 1], kind, { t, e, mu, fromCurve: true });
+    }
+    curves.push({ pts, t, kind });
   }
   for (const p of spec.posts || []) {
     circles.push({
@@ -315,6 +386,7 @@ export function buildTableGeo(spec) {
 
   return {
     segs,
+    curves,
     circles,
     gate,
     slings,

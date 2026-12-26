@@ -705,9 +705,14 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       const gEff = b.layer === 1 ? g * 0.62 : g;
       b.vy += gEff * dt;
 
-      // Optional flow-field current (Tide Garden upper playfield)
+      // Optional flow-field current (Tide Garden upper playfield; supports stronger flow near lanes)
       if (flow && b.layer === 0 && b.y >= flow.yMin && b.y <= flow.yMax && b.x < LANE_X - 10) {
-        b.vx += flow.ax * dt;
+        let ax = flow.ax;
+        if (flow.axTop !== undefined && flow.axBot !== undefined) {
+          const u = (b.y - flow.yMin) / Math.max(1, flow.yMax - flow.yMin);
+          ax = flow.axTop + (flow.axBot - flow.axTop) * u;
+        }
+        b.vx += ax * dt;
         b.vy += flow.ay * dt;
       }
 

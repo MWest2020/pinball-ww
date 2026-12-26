@@ -3,15 +3,17 @@
 // Signature mechanic: Lantern Lock & 3-ball Festival Multiball with growing ramp jackpot,
 // ~10 s multiball ball saver, and a 3-bank drop target that lights the lock faster.
 
-import { buildTableGeo, sampleCubic } from './common.js';
+import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
 import { STEP } from '../physics.js';
 
 function makeBridgeRampPts() {
-  // Entrance at [212, 396] (clean shot from right flipper, leaves left orbit wide open),
-  // arches smoothly up-left and glides down a raised bridge rail into the left inlane [90, 728].
-  const up = sampleCubic([212, 396], [194, 265], [160, 138], [104, 152], 14);
-  const down = sampleCubic([104, 152], [66, 168], [76, 445], [90, 728], 16);
-  return [...up, ...down.slice(1)];
+  // LEFT bridge ramp: entrance at [216, 398] (clean shot from right flipper, leaves wide left orbit open),
+  // rises gently up-left past top lanes (x <= 166), turns smoothly on a constant-radius R=46 arc over the river,
+  // and glides down the left bridge wireform cleanly into left inlane [90, 728].
+  const up = sampleCubic([216, 398], [198, 312], [166, 242], [166, 178], 10);
+  const arc = sampleArc(120, 178, 46, 0, -Math.PI, 16);
+  const down = sampleCubic([74, 178], [74, 380], [82, 560], [90, 728], 12);
+  return [...up, ...arc.slice(1), ...down.slice(1)];
 }
 
 export const LANTERN_TABLE = {
@@ -20,7 +22,8 @@ export const LANTERN_TABLE = {
   taglineKey: 'table.lantern.tagline',
   mechanicKey: 'table.lantern.mechanic',
   coverImg: 'img/cover-lantern.webp',
-  fieldImg: 'img/field-lantern.webp',
+  fieldImg: 'img/field-lantern-2.webp',
+  fieldImgFallback: 'img/field-lantern.webp',
   gravityMult: 1.0,
   bumperKick: 760,
   slingKick: 880,
@@ -28,7 +31,7 @@ export const LANTERN_TABLE = {
     bgTop: '#0f1c33',
     bgMid: '#172b48',
     bgBot: '#101f36',
-    vignette: 'rgba(8, 14, 26, 0.56)',
+    vignette: 'rgba(8, 14, 26, 0.44)',
     wood: '#4d3224',
     woodEdge: '#9e6b43',
     wall: '#c7975c',
@@ -39,7 +42,7 @@ export const LANTERN_TABLE = {
     bumperB: '#f4b558',
     bumperC: '#d95b43',
     accent: '#f4b558',
-    accentSoft: 'rgba(244, 181, 88, 0.25)',
+    accentSoft: 'rgba(244, 181, 88, 0.28)',
     warmGlow: '#ffe09e',
     targetLit: '#f7c56a',
     targetOff: '#6e5642',
@@ -47,44 +50,49 @@ export const LANTERN_TABLE = {
     apron: '#142238',
     flipper: '#f3dfb9',
     flipperRubber: '#d95b43',
-    waterLine: 'rgba(130, 175, 220, 0.12)',
+    waterLine: 'rgba(130, 175, 220, 0.14)',
   },
   spec: {
-    // Gentle upper guide separating left ramp shoulder from outer orbit
+    // Standard-length inlanes & standard slingshots
+    inlane: { topY: 690, midY: 813, endX: 137, endY: 850, curved: false },
+    sling: { a: [112, 658], b: [112, 748], c: [164, 782], upTilt: 0.36, rounded: false },
+    // Compact upper-left orbit shoulder (leaves wide left orbit x=22..155 clean) & right orbit guide
     walls: [
-      { a: [104, 218], b: [100, 274], kind: 'guide', t: 5.5, e: 0.45 },
-      { a: [406, 224], b: [412, 286], kind: 'guide', t: 5.5, e: 0.45 },
+      { a: [164, 186], b: [162, 224], kind: 'guide', t: 5, e: 0.45 },
+      { a: [430, 224], b: [434, 272], kind: 'guide', t: 5.5, e: 0.45 },
     ],
     posts: [
-      [104, 218, 7.5],
-      [100, 274, 7.5],
-      [406, 224, 7.5],
-      [412, 286, 7.5],
-      [244, 396, 7.5], // right edge of ramp entrance
+      [164, 186, 6.5],
+      [162, 224, 6.5],
+      [430, 224, 7.5],
+      [434, 272, 7.5],
     ],
+    // 3 paper-lantern bumpers clustered in the upper right (leaving right orbit & centre scoop open)
     bumpers: [
-      { x: 256, y: 286, r: 24, kick: 760 },
-      { x: 326, y: 318, r: 24, kick: 760 },
-      { x: 290, y: 404, r: 22, kick: 740 },
+      { x: 318, y: 248, r: 21, kick: 760 },
+      { x: 394, y: 274, r: 21, kick: 760 },
+      { x: 350, y: 326, r: 21, kick: 740 },
     ],
     standTargets: [
-      { id: 'L1', bank: 'river', a: [48, 492], b: [58, 536] },
-      { id: 'L2', bank: 'river', a: [60, 544], b: [70, 588] },
+      { id: 'L1', bank: 'river', a: [46, 492], b: [56, 536] },
+      { id: 'L2', bank: 'river', a: [58, 544], b: [68, 588] },
     ],
+    // Drop-target bank of 3 on the right
     dropTargets: [
-      { id: 'D1', bank: 'lockBank', a: [454, 492], b: [445, 527] },
-      { id: 'D2', bank: 'lockBank', a: [443, 534], b: [434, 569] },
-      { id: 'D3', bank: 'lockBank', a: [432, 576], b: [423, 611] },
+      { id: 'D1', bank: 'lockBank', a: [456, 488], b: [447, 524] },
+      { id: 'D2', bank: 'lockBank', a: [445, 532], b: [436, 568] },
+      { id: 'D3', bank: 'lockBank', a: [434, 576], b: [425, 612] },
     ],
+    // Centre lantern scoop
     scoops: [
       {
         id: 'lanternLock',
-        x: 404,
-        y: 444,
-        r: 22,
+        x: 274,
+        y: 404,
+        r: 23,
         holdTime: 0.85,
-        ejectVx: -340,
-        ejectVy: 340,
+        ejectVx: -135,
+        ejectVy: 450,
       },
     ],
     spinners: [],
@@ -93,8 +101,8 @@ export const LANTERN_TABLE = {
         id: 'bridgeRamp',
         pts: makeBridgeRampPts(),
         halfWidth: 22,
-        apex: 0.42,
-        minSpeed: 320,
+        apex: 0.34,
+        minSpeed: 310,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 340,

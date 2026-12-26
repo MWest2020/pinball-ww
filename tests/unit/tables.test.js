@@ -15,41 +15,44 @@ function runSteps(game, steps, input = {}) {
 }
 
 function testRampForTable(tableId) {
-  const game = createGame(tableId, 'classic', { seed: 21 });
-  const ramp = game.world.geo.ramps[0];
-  assert.ok(ramp, `${tableId} should have at least one ramp`);
+  const sample = createGame(tableId, 'classic', { seed: 21 });
+  assert.ok(sample.world.geo.ramps.length >= 1, `${tableId} should have at least one ramp`);
 
-  const b = game.world.balls[0];
-  game.world.plungerBall = null;
-  game.phase = 'playing';
-  b.gate = true;
+  for (let ri = 0; ri < sample.world.geo.ramps.length; ri++) {
+    const game = createGame(tableId, 'classic', { seed: 21 + ri });
+    const ramp = game.world.geo.ramps[ri];
+    const b = game.world.balls[0];
+    game.world.plungerBall = null;
+    game.phase = 'playing';
+    b.gate = true;
 
-  // Scripted ball heading straight upward into the ramp entrance
-  const p0 = ramp.pts[0];
-  b.x = p0[0];
-  b.y = p0[1] + 18;
-  b.vx = 0;
-  b.vy = -(ramp.minSpeed + 420);
+    // Scripted ball heading straight upward into the ramp entrance
+    const p0 = ramp.pts[0];
+    b.x = p0[0];
+    b.y = p0[1] + 18;
+    b.vx = 0;
+    b.vy = -(ramp.minSpeed + 420);
 
-  let enteredLayer1 = false;
-  let scoredRamp = false;
-  let exitedToLayer0 = false;
+    let enteredLayer1 = false;
+    let scoredRamp = false;
+    let exitedToLayer0 = false;
 
-  for (let i = 0; i < Math.round(3.2 / STEP); i++) {
-    game.frameEvents = [];
-    const evs = stepFixed(game, {});
-    if (b.layer === 1) enteredLayer1 = true;
-    for (const ev of evs) {
-      if (ev.kind === 'ramp' && ev.id === ramp.id) scoredRamp = true;
-      if (ev.kind === 'rampExit' && ev.id === ramp.id) exitedToLayer0 = true;
+    for (let i = 0; i < Math.round(3.2 / STEP); i++) {
+      game.frameEvents = [];
+      const evs = stepFixed(game, {});
+      if (b.layer === 1) enteredLayer1 = true;
+      for (const ev of evs) {
+        if (ev.kind === 'ramp' && ev.id === ramp.id) scoredRamp = true;
+        if (ev.kind === 'rampExit' && ev.id === ramp.id) exitedToLayer0 = true;
+      }
+      if (exitedToLayer0) break;
     }
-    if (exitedToLayer0) break;
-  }
 
-  assert.equal(enteredLayer1, true, `${tableId}: ball should enter elevated ramp collision layer 1`);
-  assert.equal(scoredRamp, true, `${tableId}: ball should score the ramp`);
-  assert.equal(exitedToLayer0, true, `${tableId}: ball should exit ramp back to playfield layer 0`);
-  assert.equal(b.layer, 0, `${tableId}: ball layer should return to 0 after exit`);
+    assert.equal(enteredLayer1, true, `${tableId}/${ramp.id}: ball should enter elevated ramp collision layer 1`);
+    assert.equal(scoredRamp, true, `${tableId}/${ramp.id}: ball should score the ramp`);
+    assert.equal(exitedToLayer0, true, `${tableId}/${ramp.id}: ball should exit ramp back to playfield layer 0`);
+    assert.equal(b.layer, 0, `${tableId}/${ramp.id}: ball layer should return to 0 after exit`);
+  }
 }
 
 function testOrbitForTable(tableId) {
@@ -499,5 +502,77 @@ test('honest 3-minute bot play per table: ramps >= 1/min and auto-nudges < 0.5/m
     assert.ok(rampsPerMin >= 1.0, `${tableId}: expected bot ramps >= 1/min, got ${rampsPerMin.toFixed(2)}/min`);
     assert.ok(nudgesPerMin < 0.5, `${tableId}: expected bot auto-nudges < 0.5/min, got ${nudgesPerMin.toFixed(2)}/min`);
     assert.equal(g.world.resets, 0, `${tableId}: expected 0 out-of-bounds resets during 3-min bot play`);
+  }
+});
+
+test('three tables have physically distinct upper and lower layouts and Atlas telescope is reachable from both flippers', () => {
+  const lantern = createGame('lantern', 'classic', { seed: 1 }).world.geo;
+  const tide = createGame('tide', 'classic', { seed: 1 }).world.geo;
+  const atlas = createGame('atlas', 'classic', { seed: 1 }).world.geo;
+
+  // Lower halves differ: distinct slingshot heights and inlane post heights
+  const slingTopY = (geo) => geo.slings[0].a[1];
+  assert.ok(slingTopY(atlas) < slingTopY(lantern) && slingTopY(lantern) < slingTopY(tide),
+    'Atlas slingshot should be tallest/steepest, Lantern medium, Tide lowest/softest');
+  const outpostY = (geo) => geo.circles.find((c) => c.id === 'outpost-left').y;
+  assert.ok(outpostY(atlas) < outpostY(lantern) && outpostY(lantern) < outpostY(tide),
+    'Atlas inlanes should be longest, Lantern standard, Tide shortest');
+
+  // Upper halves differ structurally
+  const bumpers = (geo) => geo.circles.filter((c) => c.kind === 'bumper');
+  assert.equal(bumpers(lantern).length, 3, 'Lantern should have 3 bumpers clustered upper right');
+  assert.ok(bumpers(lantern).every((b) => b.x > 300), 'Lantern bumpers should be clustered upper right');
+  assert.equal(bumpers(tide).length, 2, 'Tide should have 2 big soft bumpers');
+  assert.ok(bumpers(tide).every((b) => b.r >= 27), 'Tide bumpers should be larger soft bumpers');
+  assert.ok(tide.curves.length >= 4, 'Tide should use curved rubber wall arcs');
+  assert.equal(atlas.ramps.length, 2, 'Star Atlas should have 2 ramps (Orrery + faster Comet)');
+  assert.ok(atlas.curves.length >= 2, 'Star Atlas should have curved r~200 inner orbit lane arcs');
+
+  // Star Atlas Telescope scoop reachable from BOTH flippers in >= 3 distinct 20 ms windows each
+  for (const side of ['left', 'right']) {
+    const g0 = createGame('atlas', 'classic', { seed: 7 });
+    const b0 = g0.world.balls[0];
+    g0.world.plungerBall = null;
+    g0.phase = 'playing';
+    b0.gate = true;
+    g0.world.flippers[side].a = FLIP_UP;
+    g0.world.flippers[side].up = true;
+    b0.x = side === 'left' ? 92 : mirrorX(92);
+    b0.y = 770;
+    b0.vx = 0;
+    b0.vy = 200;
+    runSteps(g0, Math.round(1.0 / STEP), { [side]: true });
+    const sx = b0.x;
+    const sy = b0.y;
+
+    const scoopWins = new Set();
+    for (let d = 0; d <= 400; d += 5) {
+      const g = createGame('atlas', 'classic', { seed: 7 });
+      const b = g.world.balls[0];
+      g.world.plungerBall = null;
+      g.phase = 'playing';
+      b.gate = true;
+      g.world.flippers[side].a = FLIP_UP;
+      g.world.flippers[side].up = true;
+      b.x = sx;
+      b.y = sy;
+      b.vx = 0;
+      b.vy = 0;
+      runSteps(g, Math.round((d / 1000) / STEP), {});
+      const bucket = Math.floor(d / 20);
+      for (let i = 0; i < Math.round(2.0 / STEP); i++) {
+        g.frameEvents = [];
+        const ev = stepFixed(g, { [side]: i < 36 });
+        if (ev.some((e) => e.kind === 'scoop' && e.id === 'telescope')) {
+          scoopWins.add(bucket);
+          break;
+        }
+        if (ev.some((e) => e.kind === 'drain')) break;
+      }
+    }
+    assert.ok(
+      scoopWins.size >= 3,
+      `Star Atlas Telescope scoop must be reachable from ${side} flipper in >= 3 windows, got ${scoopWins.size}`,
+    );
   }
 });

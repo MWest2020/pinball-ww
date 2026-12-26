@@ -104,6 +104,7 @@ export const STRINGS = Object.freeze({
     'label.starLine': 'Constellation line',
     'label.constellationDone': 'Constellation complete',
     'label.orreryRamp': 'Orrery Ramp',
+    'label.cometRamp': 'Comet Ramp',
     'label.spinnerBoost': 'Spinner boosted',
     'label.astrolabeBonus': 'Astrolabe bonus',
 
@@ -212,6 +213,7 @@ export const STRINGS = Object.freeze({
     'label.starLine': 'Sterrenlijn',
     'label.constellationDone': 'Sterrenbeeld compleet',
     'label.orreryRamp': 'Planetariumramp',
+    'label.cometRamp': 'Komeetramp',
     'label.spinnerBoost': 'Spinner versterkt',
     'label.astrolabeBonus': 'Astrolabiumbonus',
 

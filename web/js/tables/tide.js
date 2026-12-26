@@ -4,16 +4,16 @@
 // flips a visible gentle horizontal flow field in the upper playfield) + Tide meter raised by
 // orbits (at High Tide the Coral Ramp lights for a big bonus). Calmest table: softer bumpers.
 
-import { buildTableGeo, sampleCubic } from './common.js';
+import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
 import { STEP } from '../physics.js';
 
 function makeKelpRampPts() {
-  // Entrance on upper-right [328, 404] (clean shot from left flipper), curves smoothly up and
-  // across the upper garden over to the left wall, descending cleanly into the left inlane [90, 728].
-  const up = sampleCubic([328, 404], [358, 265], [338, 128], [238, 122], 14);
-  const across = sampleCubic([238, 122], [116, 118], [74, 232], [80, 435], 12);
-  const down = sampleCubic([80, 435], [84, 545], [88, 640], [90, 728], 10);
-  return [...up, ...across.slice(1), ...down.slice(1)];
+  // Gentle RIGHT ramp: entrance at [316, 398] (clean shot from left flipper, leaves wide right orbit open & clear of top lanes),
+  // rises gently up-right, turns smoothly on a constant-radius R=46 arc, and glides down the right kelp wireform into right inlane [418, 742].
+  const up = sampleCubic([316, 398], [326, 312], [344, 242], [344, 180], 10);
+  const arc = sampleArc(390, 180, 46, Math.PI, Math.PI * 2, 16);
+  const down = sampleCubic([436, 180], [436, 390], [426, 575], [418, 742], 12);
+  return [...up, ...arc.slice(1), ...down.slice(1)];
 }
 
 export const TIDE_TABLE = {
@@ -22,15 +22,16 @@ export const TIDE_TABLE = {
   taglineKey: 'table.tide.tagline',
   mechanicKey: 'table.tide.mechanic',
   coverImg: 'img/cover-tide.webp',
-  fieldImg: 'img/field-tide.webp',
+  fieldImg: 'img/field-tide-2.webp',
+  fieldImgFallback: 'img/field-tide.webp',
   gravityMult: 0.94, // calmest, gentlest table
-  bumperKick: 650, // softer rounded coral bumpers
-  slingKick: 790,
+  bumperKick: 605, // softer, bigger rounded coral/anemone bumpers
+  slingKick: 740,
   palette: {
     bgTop: '#0d2b30',
     bgMid: '#154249',
     bgBot: '#0f3036',
-    vignette: 'rgba(7, 22, 26, 0.50)',
+    vignette: 'rgba(7, 22, 26, 0.38)',
     wood: '#254a4d',
     woodEdge: '#66b5a6',
     wall: '#79c7b6',
@@ -41,7 +42,7 @@ export const TIDE_TABLE = {
     bumperB: '#6ec4b4',
     bumperC: '#e6cf9e',
     accent: '#9ee0cc',
-    accentSoft: 'rgba(110, 196, 180, 0.24)',
+    accentSoft: 'rgba(110, 196, 180, 0.28)',
     warmGlow: '#f7b8b0',
     targetLit: '#f2a69c',
     targetOff: '#3b686a',
@@ -49,33 +50,44 @@ export const TIDE_TABLE = {
     apron: '#10343a',
     flipper: '#f3ede0',
     flipperRubber: '#e8847c',
-    waterLine: 'rgba(158, 224, 204, 0.14)',
+    waterLine: 'rgba(158, 224, 204, 0.16)',
   },
   spec: {
-    walls: [
-      { a: [118, 232], b: [124, 304], kind: 'guide', t: 6, e: 0.42 },
-      { a: [404, 246], b: [410, 336], kind: 'guide', t: 6, e: 0.42 },
+    // Shorter curved inlanes & softer, lower rounded slingshots
+    inlane: { topY: 736, midY: 816, endX: 137, endY: 850, curved: true },
+    sling: { a: [112, 696], b: [112, 764], c: [158, 790], upTilt: 0.26, rounded: true },
+    walls: [],
+    // Curved rubber walls and rounded shapes everywhere (arcs instead of straight guides; flush wall transitions with no pockets)
+    curves: [
+      // Upper-left kelp arch separating left orbit from the wide-open current basin
+      { pts: sampleArc(174, 260, 50, Math.PI * 0.80, Math.PI * 1.24, 10), t: 6.5, e: 0.52 },
+      // Upper-right kelp arch framing the open current basin
+      { pts: sampleArc(342, 260, 50, -Math.PI * 0.24, Math.PI * 0.20, 10), t: 6.5, e: 0.52 },
+      // Smooth flush-joined curved coral cushion along upper-left wall (steep top so ball never rests)
+      { pts: sampleCubic([22, 336], [46, 368], [48, 418], [22, 458], 10), t: 6, e: 0.55 },
+      // Smooth flush-joined curved sea-stone cushion along right wall below ramp mouth
+      { pts: sampleCubic([486, 404], [462, 434], [460, 478], [486, 514], 10), t: 6, e: 0.55 },
     ],
     posts: [
-      [118, 232, 8],
-      [124, 304, 8],
-      [404, 246, 8],
-      [410, 336, 8],
-      [290, 404, 8], // left mouth post for Kelp Ramp
+      [134, 289, 8.5],
+      [137, 226, 8.5],
+      [379, 226, 8.5],
+      [382, 289, 8.5],
     ],
+    // 2 BIG soft coral/anemone bumpers leaving the upper basin wide open for the Current
+    // and keeping both orbit lanes and the right Kelp Ramp clean!
     bumpers: [
-      { x: 218, y: 336, r: 24, kick: 650 },
-      { x: 304, y: 298, r: 23, kick: 650 },
-      { x: 244, y: 422, r: 23, kick: 630 },
+      { x: 208, y: 344, r: 28, kick: 610 },
+      { x: 250, y: 440, r: 28, kick: 600 },
     ],
     standTargets: [
-      { id: 'C1', bank: 'coral', a: [48, 470], b: [56, 506] },
-      { id: 'C2', bank: 'coral', a: [58, 514], b: [66, 550] },
-      { id: 'C3', bank: 'coral', a: [68, 558], b: [76, 594] },
+      { id: 'C1', bank: 'coral', a: [48, 474], b: [56, 510] },
+      { id: 'C2', bank: 'coral', a: [58, 518], b: [66, 554] },
+      { id: 'C3', bank: 'coral', a: [68, 562], b: [76, 598] },
     ],
     dropTargets: [
-      { id: 'S1', bank: 'seaglass', a: [452, 506], b: [443, 546] },
-      { id: 'S2', bank: 'seaglass', a: [441, 554], b: [432, 594] },
+      { id: 'S1', bank: 'seaglass', a: [452, 520], b: [443, 560] },
+      { id: 'S2', bank: 'seaglass', a: [441, 568], b: [432, 608] },
     ],
     scoops: [],
     spinners: [],
@@ -84,15 +96,16 @@ export const TIDE_TABLE = {
         id: 'kelpRamp',
         pts: makeKelpRampPts(),
         halfWidth: 23,
-        apex: 0.4,
-        minSpeed: 275,
-        returnSpeed: 520,
+        apex: 0.34,
+        minSpeed: 245,
+        returnSpeed: 500,
         exitVx: 0,
-        exitVy: 310,
+        exitVy: 300,
       },
     ],
   },
-  currentZone: { yMin: 185, yMax: 545, strength: 155 },
+  // Visible open upper current zone — stronger near the top lanes, gentler lower down
+  currentZone: { yMin: 185, yMax: 520, strengthTop: 255, strengthBot: 110, strength: 185 },
 };
 
 export function buildTideGeo() {
@@ -114,17 +127,21 @@ export function createTideState() {
 export function stepTideTable(game, events) {
   const ts = game.tableState;
 
-  // Update horizontal flow field in place (no per-step object allocation)
+  // Update horizontal flow field in place (stronger near top lanes, zero per-step allocation)
   const cz = TIDE_TABLE.currentZone;
   if (!game.world.currentField) {
     game.world.currentField = {
       ax: ts.currentDir * cz.strength,
+      axTop: ts.currentDir * cz.strengthTop,
+      axBot: ts.currentDir * cz.strengthBot,
       ay: 0,
       yMin: cz.yMin,
       yMax: cz.yMax,
     };
   } else {
     game.world.currentField.ax = ts.currentDir * cz.strength;
+    game.world.currentField.axTop = ts.currentDir * cz.strengthTop;
+    game.world.currentField.axBot = ts.currentDir * cz.strengthBot;
   }
 
   if (ts.dropResetTimer > 0) {
