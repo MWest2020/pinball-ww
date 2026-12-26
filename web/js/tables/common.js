@@ -300,22 +300,27 @@ export function buildTableGeo(spec) {
     slings.push({ side, a: sa, b: sb, c: sc, rounded: !!slSpec.rounded });
   }
 
-  // 7. Top 3 rollover lane guides (staggered tops prevent post-skimming skips between skill lanes)
+  // 7. Top rollover lane guides (per-table configurable block position; staggered tops prevent skips)
+  const tl = spec.topLanes || {};
+  const guideXs = tl.xs || LANE_GUIDES_X;
+  const guideY0s = tl.y0s || LANE_GUIDE_Y0S;
+  const guideY1 = tl.y1 ?? LANE_GUIDE_Y1;
+  const sensorY = tl.sensorY ?? LANE_SENSOR_Y;
   const lanes = [];
-  for (let i = 0; i < LANE_GUIDES_X.length; i++) {
-    const gx = LANE_GUIDES_X[i];
-    const gy0 = LANE_GUIDE_Y0S[i];
-    addSeg([gx, gy0], [gx, LANE_GUIDE_Y1], 'laneGuide', { t: 4.0, e: 0.12 });
+  for (let i = 0; i < guideXs.length; i++) {
+    const gx = guideXs[i];
+    const gy0 = guideY0s[i];
+    addSeg([gx, gy0], [gx, guideY1], 'laneGuide', { t: 4.0, e: 0.12 });
     circles.push({ x: gx, y: gy0, r: 3.5, e: 0.02, kind: 'post', id: `lane-top-${i}` });
-    circles.push({ x: gx, y: LANE_GUIDE_Y1, r: 4.5, e: 0.35, kind: 'post', id: `lane-bot-${i}` });
+    circles.push({ x: gx, y: guideY1, r: 4.5, e: 0.35, kind: 'post', id: `lane-bot-${i}` });
   }
-  for (let i = 0; i < LANE_GUIDES_X.length - 1; i++) {
+  for (let i = 0; i < guideXs.length - 1; i++) {
     lanes.push({
       index: i,
       coolId: `lane-${i}`,
-      x0: LANE_GUIDES_X[i] + 5,
-      x1: LANE_GUIDES_X[i + 1] - 5,
-      y: LANE_SENSOR_Y,
+      x0: guideXs[i] + 5,
+      x1: guideXs[i + 1] - 5,
+      y: sensorY,
     });
   }
 

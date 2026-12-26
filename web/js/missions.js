@@ -1,0 +1,428 @@
+// Pure per-table story, 5-rank mission progression, finale mode, and real-play hint timer (no DOM).
+
+export const HINT_WAIT = 16.0; // seconds of real play time without progress before goal hint pulses brighter
+
+export function cycleMultiplier(cycle = 1) {
+  return 1 + Math.max(0, (cycle || 1) - 1) * 0.5;
+}
+
+export const TABLE_MISSIONS = Object.freeze({
+  lantern: Object.freeze({
+    storyKey: 'story.lantern',
+    modeStartScoop: 'lanternLock',
+    modeStartShot: 'scoop',
+    modeStartGoalKey: 'mission.lantern.startMode',
+    finaleStartGoalKey: 'mission.lantern.startFinale',
+    ranks: Object.freeze([
+      Object.freeze({
+        rank: 1,
+        titleKey: 'mission.lantern.r1.title',
+        goalKey: 'mission.lantern.r1.goal',
+        target: 3,
+        reward: 800,
+        classicDuration: 45,
+        goalShots: Object.freeze(['standTargets', 'dropTargets']),
+        match: (ev) => ev.kind === 'target' || ev.kind === 'dropTarget',
+      }),
+      Object.freeze({
+        rank: 2,
+        titleKey: 'mission.lantern.r2.title',
+        goalKey: 'mission.lantern.r2.goal',
+        target: 2,
+        reward: 1000,
+        classicDuration: 40,
+        goalShots: Object.freeze(['bridgeRamp']),
+        match: (ev) => ev.kind === 'ramp' && ev.id === 'bridgeRamp',
+      }),
+      Object.freeze({
+        rank: 3,
+        titleKey: 'mission.lantern.r3.title',
+        goalKey: 'mission.lantern.r3.goal',
+        target: 2,
+        reward: 1200,
+        classicDuration: 38,
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 4,
+        titleKey: 'mission.lantern.r4.title',
+        goalKey: 'mission.lantern.r4.goal',
+        target: 3,
+        reward: 1400,
+        classicDuration: 42,
+        goalShots: Object.freeze(['dropTargets', 'lanes']),
+        match: (ev) => ev.kind === 'dropTarget' || ev.kind === 'laneLit',
+      }),
+      Object.freeze({
+        rank: 5,
+        titleKey: 'mission.lantern.r5.title',
+        goalKey: 'mission.lantern.r5.goal',
+        target: 2,
+        reward: 1600,
+        classicDuration: 45,
+        goalShots: Object.freeze(['scoop']),
+        match: (ev) => ev.kind === 'scoop' && ev.id === 'lanternLock',
+      }),
+    ]),
+    finale: Object.freeze({
+      titleKey: 'mission.lantern.finale.title',
+      goalKey: 'mission.lantern.finale.goal',
+      jackpotBase: 3500,
+      classicDuration: 30,
+      goalShots: Object.freeze(['bridgeRamp']),
+      match: (ev) => ev.kind === 'ramp' && ev.id === 'bridgeRamp',
+    }),
+  }),
+
+  tide: Object.freeze({
+    storyKey: 'story.tide',
+    modeStartScoop: 'tidePool',
+    modeStartShot: 'scoop',
+    modeStartGoalKey: 'mission.tide.startMode',
+    finaleStartGoalKey: 'mission.tide.startFinale',
+    ranks: Object.freeze([
+      Object.freeze({
+        rank: 1,
+        titleKey: 'mission.tide.r1.title',
+        goalKey: 'mission.tide.r1.goal',
+        target: 3,
+        reward: 800,
+        classicDuration: 45,
+        goalShots: Object.freeze(['standTargets', 'dropTargets']),
+        match: (ev) => ev.kind === 'target' || ev.kind === 'dropTarget',
+      }),
+      Object.freeze({
+        rank: 2,
+        titleKey: 'mission.tide.r2.title',
+        goalKey: 'mission.tide.r2.goal',
+        target: 2,
+        reward: 1000,
+        classicDuration: 45,
+        goalShots: Object.freeze(['lanes', 'orbits']),
+        match: (ev) => ev.kind === 'currentFlip',
+      }),
+      Object.freeze({
+        rank: 3,
+        titleKey: 'mission.tide.r3.title',
+        goalKey: 'mission.tide.r3.goal',
+        target: 2,
+        reward: 1200,
+        classicDuration: 40,
+        goalShots: Object.freeze(['kelpRamp']),
+        match: (ev) => ev.kind === 'ramp' && ev.id === 'kelpRamp',
+      }),
+      Object.freeze({
+        rank: 4,
+        titleKey: 'mission.tide.r4.title',
+        goalKey: 'mission.tide.r4.goal',
+        target: 2,
+        reward: 1400,
+        classicDuration: 38,
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 5,
+        titleKey: 'mission.tide.r5.title',
+        goalKey: 'mission.tide.r5.goal',
+        target: 2,
+        reward: 1600,
+        classicDuration: 45,
+        goalShots: Object.freeze(['kelpRamp', 'scoop']),
+        match: (ev) =>
+          (ev.kind === 'ramp' && ev.id === 'kelpRamp') ||
+          (ev.kind === 'scoop' && ev.id === 'tidePool'),
+      }),
+    ]),
+    finale: Object.freeze({
+      titleKey: 'mission.tide.finale.title',
+      goalKey: 'mission.tide.finale.goal',
+      jackpotBase: 3500,
+      classicDuration: 30,
+      goalShots: Object.freeze(['kelpRamp']),
+      match: (ev) => ev.kind === 'ramp' && ev.id === 'kelpRamp',
+    }),
+  }),
+
+  atlas: Object.freeze({
+    storyKey: 'story.atlas',
+    modeStartScoop: 'telescope',
+    modeStartShot: 'scoop',
+    modeStartGoalKey: 'mission.atlas.startMode',
+    finaleStartGoalKey: 'mission.atlas.startFinale',
+    ranks: Object.freeze([
+      Object.freeze({
+        rank: 1,
+        titleKey: 'mission.atlas.r1.title',
+        goalKey: 'mission.atlas.r1.goal',
+        target: 3,
+        reward: 800,
+        classicDuration: 45,
+        goalShots: Object.freeze(['standTargets', 'dropTargets']),
+        match: (ev) => ev.kind === 'target' || ev.kind === 'dropTarget',
+      }),
+      Object.freeze({
+        rank: 2,
+        titleKey: 'mission.atlas.r2.title',
+        goalKey: 'mission.atlas.r2.goal',
+        target: 2,
+        reward: 1000,
+        classicDuration: 40,
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 3,
+        titleKey: 'mission.atlas.r3.title',
+        goalKey: 'mission.atlas.r3.goal',
+        target: 2,
+        reward: 1200,
+        classicDuration: 40,
+        goalShots: Object.freeze(['orreryRamp', 'cometRamp']),
+        match: (ev) => ev.kind === 'ramp',
+      }),
+      Object.freeze({
+        rank: 4,
+        titleKey: 'mission.atlas.r4.title',
+        goalKey: 'mission.atlas.r4.goal',
+        target: 2,
+        reward: 1400,
+        classicDuration: 45,
+        goalShots: Object.freeze(['scoop']),
+        match: (ev) => ev.kind === 'telescopeFire',
+      }),
+      Object.freeze({
+        rank: 5,
+        titleKey: 'mission.atlas.r5.title',
+        goalKey: 'mission.atlas.r5.goal',
+        target: 3,
+        reward: 1600,
+        classicDuration: 45,
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'orbit',
+      }),
+    ]),
+    finale: Object.freeze({
+      titleKey: 'mission.atlas.finale.title',
+      goalKey: 'mission.atlas.finale.goal',
+      jackpotBase: 3500,
+      classicDuration: 30,
+      goalShots: Object.freeze(['orreryRamp', 'cometRamp']),
+      match: (ev) => ev.kind === 'ramp',
+    }),
+  }),
+});
+
+export function getMissionDef(tableId) {
+  return TABLE_MISSIONS[tableId] || TABLE_MISSIONS.lantern;
+}
+
+export function createMissionState(tableId = 'lantern', mode = 'calm') {
+  const def = getMissionDef(tableId);
+  const first = def.ranks[0];
+  const cleanMode = mode === 'classic' ? 'classic' : 'calm';
+  return {
+    tableId: TABLE_MISSIONS[tableId] ? tableId : 'lantern',
+    mode: cleanMode,
+    cycle: 1,
+    rankIndex: 0, // 0..4
+    completedRanks: 0, // 0..5 lit ladder inserts
+    phase: 'active', // 'active' | 'readyStart' | 'finale'
+    progress: 0,
+    target: first.target,
+    timer: cleanMode === 'classic' ? first.classicDuration : null,
+    finaleCompleted: 0,
+    finaleJackpots: 0,
+    playTime: 0,
+    hintTimer: 0,
+    hintActive: false,
+  };
+}
+
+/** Return the currently active goal shot tags for playfield pulsing inserts. */
+export function getActiveGoalShots(ms) {
+  const def = getMissionDef(ms.tableId);
+  if (ms.phase === 'readyStart') {
+    return [def.modeStartShot];
+  }
+  if (ms.phase === 'finale') {
+    return def.finale.goalShots;
+  }
+  const rank = def.ranks[ms.rankIndex] || def.ranks[0];
+  return rank.goalShots;
+}
+
+/** Return structured descriptor for the HUD mission pill. */
+export function getMissionHudInfo(ms) {
+  const def = getMissionDef(ms.tableId);
+  const rank = def.ranks[ms.rankIndex] || def.ranks[0];
+  if (ms.phase === 'readyStart') {
+    const nextIsFinale = ms.rankIndex >= def.ranks.length - 1;
+    return {
+      phase: 'readyStart',
+      rank: ms.rankIndex + 1,
+      cycle: ms.cycle,
+      titleKey: nextIsFinale ? def.finale.titleKey : rank.titleKey,
+      goalKey: nextIsFinale ? def.finaleStartGoalKey : def.modeStartGoalKey,
+      progress: null,
+      target: null,
+      timer: null,
+    };
+  }
+  if (ms.phase === 'finale') {
+    return {
+      phase: 'finale',
+      rank: 5,
+      cycle: ms.cycle,
+      titleKey: def.finale.titleKey,
+      goalKey: def.finale.goalKey,
+      progress: null,
+      target: null,
+      timer: ms.timer,
+    };
+  }
+  return {
+    phase: 'active',
+    rank: rank.rank,
+    cycle: ms.cycle,
+    titleKey: rank.titleKey,
+    goalKey: rank.goalKey,
+    progress: ms.progress,
+    target: ms.target,
+    timer: ms.timer,
+  };
+}
+
+/**
+ * Advance real-play hint timer and Classic mission countdown.
+ * Must be called ONLY when real play is active (not paused, not ready on plunger, not returning).
+ */
+export function stepMissionTimers(ms, dt, isRealPlay) {
+  if (!isRealPlay || dt <= 0) return null;
+  ms.playTime += dt;
+  ms.hintTimer += dt;
+  if (ms.hintTimer >= HINT_WAIT) {
+    ms.hintActive = true;
+  }
+
+  // Calm mode has NO mission timers — missions simply wait.
+  if (ms.mode !== 'classic' || ms.timer === null) return null;
+
+  ms.timer = Math.max(0, ms.timer - dt);
+  if (ms.timer > 0) return null;
+
+  const def = getMissionDef(ms.tableId);
+  if (ms.phase === 'active') {
+    const rank = def.ranks[ms.rankIndex];
+    ms.progress = 0;
+    ms.timer = rank.classicDuration;
+    return { type: 'missionReset', rank: rank.rank };
+  }
+  if (ms.phase === 'finale') {
+    ms.cycle++;
+    ms.rankIndex = 0;
+    ms.completedRanks = 0;
+    ms.phase = 'active';
+    ms.progress = 0;
+    ms.target = def.ranks[0].target;
+    ms.timer = def.ranks[0].classicDuration;
+    return { type: 'finaleEnd', nextCycle: ms.cycle };
+  }
+  return null;
+}
+
+/**
+ * Feed a game/table event into the mission state machine.
+ * Returns null or a transition object:
+ * - { type: 'missionProgress', rank, progress, target }
+ * - { type: 'missionComplete', rank, reward, nextIsFinale }
+ * - { type: 'missionStart', rank }
+ * - { type: 'finaleStart', cycle }
+ * - { type: 'finaleJackpot', jackpot, nextCycle }
+ */
+export function handleMissionEvent(ms, ev) {
+  if (!ms || !ev) return null;
+  const def = getMissionDef(ms.tableId);
+  const mult = cycleMultiplier(ms.cycle);
+
+  if (ms.phase === 'active') {
+    const rank = def.ranks[ms.rankIndex];
+    if (!rank || !rank.match(ev)) return null;
+    ms.progress++;
+    ms.hintTimer = 0;
+    ms.hintActive = false;
+    if (ms.progress >= ms.target) {
+      ms.completedRanks = Math.max(ms.completedRanks, rank.rank);
+      ms.phase = 'readyStart';
+      ms.timer = null;
+      const reward = Math.round(rank.reward * mult);
+      return {
+        type: 'missionComplete',
+        rank: rank.rank,
+        reward,
+        nextIsFinale: ms.rankIndex >= def.ranks.length - 1,
+      };
+    }
+    return {
+      type: 'missionProgress',
+      rank: rank.rank,
+      progress: ms.progress,
+      target: ms.target,
+    };
+  }
+
+  if (ms.phase === 'readyStart') {
+    if (ev.kind !== 'scoop' || ev.id !== def.modeStartScoop) return null;
+    ms.hintTimer = 0;
+    ms.hintActive = false;
+    if (ms.rankIndex < def.ranks.length - 1) {
+      ms.rankIndex++;
+      const next = def.ranks[ms.rankIndex];
+      ms.phase = 'active';
+      ms.progress = 0;
+      ms.target = next.target;
+      ms.timer = ms.mode === 'classic' ? next.classicDuration : null;
+      return {
+        type: 'missionStart',
+        rank: next.rank,
+        titleKey: next.titleKey,
+      };
+    }
+    // After Rank 5 -> start the calm, joyful Finale mode!
+    ms.phase = 'finale';
+    ms.progress = 0;
+    ms.target = 1;
+    ms.timer = ms.mode === 'classic' ? def.finale.classicDuration : null;
+    return {
+      type: 'finaleStart',
+      cycle: ms.cycle,
+      titleKey: def.finale.titleKey,
+    };
+  }
+
+  if (ms.phase === 'finale') {
+    if (!def.finale.match(ev)) return null;
+    ms.hintTimer = 0;
+    ms.hintActive = false;
+    ms.finaleCompleted++;
+    ms.finaleJackpots++;
+    const jackpot = Math.round(def.finale.jackpotBase * mult);
+
+    // Restart ladder at higher cycle value!
+    ms.cycle++;
+    ms.rankIndex = 0;
+    ms.completedRanks = 0;
+    ms.phase = 'active';
+    ms.progress = 0;
+    ms.target = def.ranks[0].target;
+    ms.timer = ms.mode === 'classic' ? def.ranks[0].classicDuration : null;
+    return {
+      type: 'finaleJackpot',
+      jackpot,
+      nextCycle: ms.cycle,
+    };
+  }
+
+  return null;
+}

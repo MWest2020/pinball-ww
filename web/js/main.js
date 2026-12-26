@@ -2,11 +2,23 @@
 
 import { TABLE_LIST } from './tables/index.js';
 import { createGame, stepGame, triggerNudge, getGameSnapshot } from './game.js';
+import { getMissionHudInfo } from './missions.js';
 import { createRenderer } from './render.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { t, formatScore } from './i18n.js';
-import { loadSettings, saveSettings, getBestScore, recordBestScore } from './storage.js';
+import {
+  loadSettings,
+  saveSettings,
+  getBestScore,
+  getBestEntry,
+  getTopScores,
+  recordTopScore,
+  qualifiesForTopScore,
+  loadLastInitials,
+  INITIALS_ALPHABET,
+  isValidInitials,
+} from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -48,6 +60,12 @@ const els = {
   gameoverBestLabel: $('gameover-best-label'),
   gameoverBest: $('gameover-best'),
   gameoverNewBest: $('gameover-new-best'),
+  initialsBox: $('initials-box'),
+  initialsLabel: $('initials-label'),
+  initialsPicker: $('initials-picker'),
+  btnSaveInitials: $('btn-save-initials'),
+  gameoverTopTitle: $('gameover-top-title'),
+  gameoverTopList: $('gameover-top-list'),
   btnPlayAgain: $('btn-play-again'),
   btnGameoverMenu: $('btn-gameover-menu'),
 
@@ -86,6 +104,13 @@ let lastHudScore = -1;
 let lastHudBallText = '';
 let lastHudFeatureText = '';
 let calmBestSaved = 0;
+let calmSessionId = '';
+
+// Game-over initials picker state (Classic top-5 entry)
+let pendingInitialsSave = false;
+let initialsChars = ['A', 'A', 'A'];
+let initialsSlot = 0;
+let lastSavedRank = -1;
 
 // Frame timestamp ring buffer for ?test stats()
 const FRAME_CAP = 300;
@@ -230,10 +255,13 @@ function updateTableCards() {
     }
     title.textContent = t(lang, def.nameKey);
     tag.textContent = t(lang, def.taglineKey);
-    const bestVal = getBestScore(def.id, settings.mode);
-    best.textContent = `${t(lang, 'menu.best')}: ${
-      bestVal > 0 ? formatScore(bestVal, lang) : t(lang, 'menu.noBest')
-    }`;
+    const bestEntry = getBestEntry(def.id, settings.mode);
+    const bestText = bestEntry
+      ? `${formatScore(bestEntry.score, lang)}${
+          isValidInitials(bestEntry.initials) ? ` (${bestEntry.initials})` : ''
+        }`
+      : t(lang, 'menu.noBest');
+    best.textContent = `${t(lang, 'menu.best')}: ${bestText}`;
     play.textContent = t(lang, 'menu.play');
   }
 }
@@ -274,6 +302,9 @@ function applyTranslations() {
   els.gameoverScoreLabel.textContent = t(lang, 'gameover.score');
   els.gameoverBestLabel.textContent = t(lang, 'gameover.best');
   els.gameoverNewBest.textContent = t(lang, 'gameover.newBest');
+  els.initialsLabel.textContent = t(lang, 'gameover.enterInitials');
+  els.btnSaveInitials.textContent = t(lang, 'gameover.saveInitials');
+  els.gameoverTopTitle.textContent = t(lang, 'gameover.topScores');
   els.btnPlayAgain.textContent = t(lang, 'gameover.playAgain');
   els.btnGameoverMenu.textContent = t(lang, 'gameover.menu');
 
@@ -315,8 +346,64 @@ function applyTranslations() {
 function saveCalmBest() {
   if (game && game.mode === 'calm' && game.score > calmBestSaved) {
     calmBestSaved = game.score;
-    recordBestScore(game.tableId, 'calm', game.score);
+    recordTopScore(game.tableId, 'calm', game.score, '---', calmSessionId);
   }
+}
+
+function renderInitialsPicker() {
+  const slots = els.initialsPicker.querySelectorAll('.initials-slot');
+  slots.forEach((slotEl, idx) => {
+    slotEl.classList.toggle('is-selected', idx === initialsSlot);
+    const charBtn = slotEl.querySelector('.initials-char');
+    if (charBtn) charBtn.textContent = initialsChars[idx];
+  });
+}
+
+function stepInitialChar(slotIdx, delta) {
+  const cur = INITIALS_ALPHABET.indexOf(initialsChars[slotIdx]);
+  const next = ((cur < 0 ? 0 : cur) + delta + INITIALS_ALPHABET.length) % INITIALS_ALPHABET.length;
+  initialsChars[slotIdx] = INITIALS_ALPHABET[next];
+  initialsSlot = slotIdx;
+  renderInitialsPicker();
+}
+
+function renderTopScoreList(tableId, mode, highlightRank = -1) {
+  const lang = settings.lang;
+  const list = getTopScores(tableId, mode);
+  els.gameoverTopList.innerHTML = '';
+  if (!list.length) {
+    const empty = document.createElement('li');
+    empty.className = 'leaderboard__empty';
+    empty.textContent = t(lang, 'gameover.emptyScores');
+    els.gameoverTopList.appendChild(empty);
+    return;
+  }
+  list.forEach((entry, idx) => {
+    const li = document.createElement('li');
+    li.className = `leaderboard__row${idx === highlightRank ? ' is-current' : ''}`;
+    const rk = document.createElement('span');
+    rk.className = 'leaderboard__rank';
+    rk.textContent = `${idx + 1}.`;
+    const init = document.createElement('span');
+    init.className = 'leaderboard__init';
+    init.textContent = entry.initials;
+    const sc = document.createElement('span');
+    sc.className = 'leaderboard__score';
+    sc.textContent = formatScore(entry.score, lang);
+    li.append(rk, init, sc);
+    els.gameoverTopList.appendChild(li);
+  });
+}
+
+function commitClassicInitials() {
+  if (!pendingInitialsSave || !game) return;
+  pendingInitialsSave = false;
+  const initials = initialsChars.join('');
+  const res = recordTopScore(game.tableId, 'classic', game.score, initials);
+  lastSavedRank = res.rank;
+  els.initialsBox.classList.add('is-hidden');
+  els.gameoverBest.textContent = formatScore(res.best, settings.lang);
+  renderTopScoreList(game.tableId, 'classic', lastSavedRank);
 }
 
 function openModal(name, returnTo = null) {
@@ -349,6 +436,7 @@ function closeModal() {
 }
 
 function showMenu() {
+  commitClassicInitials();
   closeModal();
   saveCalmBest();
   screen = 'menu';
@@ -368,6 +456,7 @@ function resizePlayArea() {
 }
 
 function startTable(tableId) {
+  commitClassicInitials();
   saveCalmBest();
   closeModal();
   screen = 'game';
@@ -377,10 +466,12 @@ function startTable(tableId) {
   els.gameScreen.dataset.mode = settings.mode;
   els.gameScreen.dataset.table = tableId;
 
+  audio.setTable(tableId);
   game = createGame(tableId, settings.mode, {
     seed: (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
   });
-  calmBestSaved = getBestScore(tableId, 'calm');
+  calmSessionId = `calm-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  calmBestSaved = 0;
   renderer.resetVisuals();
   resizePlayArea();
   lastHudScore = -1;
@@ -391,10 +482,27 @@ function startTable(tableId) {
 
 function showGameOver() {
   const lang = settings.lang;
-  const res = recordBestScore(game.tableId, game.mode, game.score);
+  const currentList = getTopScores(game.tableId, game.mode);
+  const prevBest = getBestScore(game.tableId, game.mode);
+  const isNew = game.score > prevBest && game.score > 0;
+  const qualifies = game.mode === 'classic' && qualifiesForTopScore(currentList, game.score);
+
   els.gameoverScore.textContent = formatScore(game.score, lang);
-  els.gameoverBest.textContent = formatScore(res.best, lang);
-  els.gameoverNewBest.classList.toggle('is-hidden', !res.isNew || game.score === 0);
+  els.gameoverBest.textContent = formatScore(Math.max(prevBest, game.score), lang);
+  els.gameoverNewBest.classList.toggle('is-hidden', !isNew);
+
+  lastSavedRank = -1;
+  if (qualifies) {
+    pendingInitialsSave = true;
+    initialsChars = loadLastInitials().split('');
+    initialsSlot = 0;
+    renderInitialsPicker();
+    els.initialsBox.classList.remove('is-hidden');
+  } else {
+    pendingInitialsSave = false;
+    els.initialsBox.classList.add('is-hidden');
+  }
+  renderTopScoreList(game.tableId, game.mode, lastSavedRank);
   openModal('gameover');
 }
 
@@ -416,18 +524,18 @@ function updateHud() {
     els.hudBall.textContent = ballText;
   }
 
+  const mh = getMissionHudInfo(game.missions);
+  const title = t(lang, mh.titleKey);
+  const goal = t(lang, mh.goalKey);
   let featureText = '';
-  const ts = game.tableState;
-  if (game.tableId === 'lantern') {
-    featureText = ts.multiball
-      ? `${t(lang, 'hud.multiball')} · ${formatScore(ts.jackpotValue, lang)}`
-      : `${t(lang, 'hud.lanterns')} ${ts.lanternsLit}/3`;
-  } else if (game.tableId === 'tide') {
-    featureText = ts.highTide
-      ? t(lang, 'hud.highTide')
-      : `${t(lang, 'hud.tide')} ${ts.tideLevel}/3`;
-  } else if (game.tableId === 'atlas') {
-    featureText = `${t(lang, 'hud.stars')} ${ts.constellationLines}/5`;
+  if (mh.phase === 'readyStart') {
+    featureText = `${title} · ${goal}`;
+  } else if (mh.phase === 'finale') {
+    const tStr = mh.timer !== null ? ` · ${Math.ceil(mh.timer)}s` : '';
+    featureText = `${title} · ${goal}${tStr}`;
+  } else {
+    const tStr = mh.timer !== null ? ` · ${Math.ceil(mh.timer)}s` : '';
+    featureText = `${title} · ${goal} ${mh.progress}/${mh.target}${tStr}`;
   }
   if (featureText !== lastHudFeatureText) {
     lastHudFeatureText = featureText;
@@ -466,9 +574,59 @@ els.btnPauseHelp.addEventListener('click', () => openModal('help', 'pause'));
 els.btnPauseMenu.addEventListener('click', () => showMenu());
 
 els.btnPlayAgain.addEventListener('click', () => {
+  commitClassicInitials();
   if (game) startTable(game.tableId);
 });
 els.btnGameoverMenu.addEventListener('click', () => showMenu());
+
+// Wire on-screen 3-letter initials picker (touch & keyboard)
+els.initialsPicker.addEventListener('click', (e) => {
+  const arrow = e.target.closest('.initials-arrow');
+  if (arrow) {
+    stepInitialChar(Number(arrow.dataset.slot), Number(arrow.dataset.delta));
+    return;
+  }
+  const charBtn = e.target.closest('.initials-char');
+  if (charBtn) {
+    const idx = Number(charBtn.dataset.slot);
+    if (initialsSlot === idx) stepInitialChar(idx, 1);
+    else {
+      initialsSlot = idx;
+      renderInitialsPicker();
+    }
+  }
+});
+els.btnSaveInitials.addEventListener('click', () => commitClassicInitials());
+window.addEventListener('keydown', (e) => {
+  if (activeModal !== 'gameover' || !pendingInitialsSave) return;
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    stepInitialChar(initialsSlot, 1);
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    stepInitialChar(initialsSlot, -1);
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    initialsSlot = (initialsSlot + 2) % 3;
+    renderInitialsPicker();
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    initialsSlot = (initialsSlot + 1) % 3;
+    renderInitialsPicker();
+  } else if (e.key === 'Backspace') {
+    e.preventDefault();
+    initialsSlot = Math.max(0, initialsSlot - 1);
+    renderInitialsPicker();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    commitClassicInitials();
+  } else if (/^[a-zA-Z]$/.test(e.key)) {
+    e.preventDefault();
+    initialsChars[initialsSlot] = e.key.toUpperCase();
+    initialsSlot = Math.min(2, initialsSlot + 1);
+    renderInitialsPicker();
+  }
+});
 
 els.btnSoundOn.addEventListener('click', () => {
   settings.sound = true;

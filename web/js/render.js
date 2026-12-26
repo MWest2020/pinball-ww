@@ -22,6 +22,7 @@ import {
   mirrorX,
 } from './physics.js';
 import { isBallSaverActive, RETURN_PAUSE } from './game.js';
+import { getActiveGoalShots } from './missions.js';
 import { CONSTELLATIONS } from './tables/index.js';
 import { t, formatScore } from './i18n.js';
 
@@ -605,7 +606,7 @@ export function createRenderer(canvas) {
       sctx.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
       sctx.restore();
 
-      // Keep centre calm for effortless steel ball contrast (especially on brighter Tide watercolor)
+      // Keep centre calm for effortless steel ball contrast; soften painted river lanterns on Lantern v2 art
       if (imgRec.tier === 'v2' && def.id === 'tide') {
         const calmGlaze = sctx.createRadialGradient(XC, 460, 70, XC, 480, 420);
         calmGlaze.addColorStop(0, 'rgba(10, 38, 44, 0.30)');
@@ -613,6 +614,23 @@ export function createRenderer(canvas) {
         calmGlaze.addColorStop(1, 'rgba(6, 20, 24, 0.34)');
         sctx.fillStyle = calmGlaze;
         sctx.fillRect(0, 0, W, H);
+      } else if (imgRec.tier === 'v2' && def.id === 'lantern') {
+        const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
+        vig.addColorStop(0, 'rgba(6, 12, 24, 0.14)');
+        vig.addColorStop(1, pal.vignette);
+        sctx.fillStyle = vig;
+        sctx.fillRect(0, 0, W, H);
+        // Subtle midnight-indigo wash along riverbanks so painted lanterns never read as lit inserts
+        const leftBank = sctx.createLinearGradient(XL, 0, 160, 0);
+        leftBank.addColorStop(0, 'rgba(11, 22, 42, 0.56)');
+        leftBank.addColorStop(1, 'rgba(11, 22, 42, 0)');
+        sctx.fillStyle = leftBank;
+        sctx.fillRect(XL, 0, 145, H);
+        const rightBank = sctx.createLinearGradient(LANE_X, 0, 340, 0);
+        rightBank.addColorStop(0, 'rgba(11, 22, 42, 0.56)');
+        rightBank.addColorStop(1, 'rgba(11, 22, 42, 0)');
+        sctx.fillStyle = rightBank;
+        sctx.fillRect(340, 0, LANE_X - 340, H);
       } else {
         const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
         vig.addColorStop(0, 'rgba(6, 12, 24, 0.12)');
@@ -1128,66 +1146,178 @@ export function createRenderer(canvas) {
     }
   }
 
-  /** Draw pulsing goal inserts & directional arrows showing the next shot on each table. */
+  /** Draw pulsing goal inserts & directional arrows showing the shots that advance the current mission. */
   function drawGoalInserts(g, game, time) {
     const def = game.tableDef;
     const pal = def.palette;
     const geo = game.world.geo;
     const ts = game.tableState;
-    const pulse = reducedMotion ? 0.72 : 0.48 + 0.42 * Math.sin(time * 4.4);
-    const pulseAlt = reducedMotion ? 0.65 : 0.48 + 0.42 * Math.sin(time * 4.4 - 0.9);
+    const ms = game.missions;
+    const goals = ms ? getActiveGoalShots(ms) : [];
+    const hintBoost = ms && ms.hintActive ? 1.25 : 1.0;
+    const speed = ms && ms.hintActive ? 6.2 : 4.4;
+    const pulse = Math.min(1, (reducedMotion ? 0.78 : 0.50 + 0.44 * Math.sin(time * speed)) * hintBoost);
+    const pulseAlt = Math.min(1, (reducedMotion ? 0.68 : 0.50 + 0.44 * Math.sin(time * speed - 0.9)) * hintBoost);
+    const glowSpr =
+      def.id === 'lantern' ? lanternGlowSprite : def.id === 'tide' ? tideGlowSprite : warmGlowSprite;
+    const orbSpr = def.id === 'tide' ? seaGlowSprite : glowSpr;
 
-    const drawLitArrow = (x, y, size, ang, glowSprite, alpha, fillCol) => {
-      g.globalAlpha = alpha * 0.55;
-      g.drawImage(glowSprite, x - size * 2.1, y - size * 2.1, size * 4.2, size * 4.2);
-      g.globalAlpha = 0.42 + alpha * 0.58;
+    const drawLitArrow = (x, y, size, ang, sprite, alpha, fillCol) => {
+      g.globalAlpha = Math.min(1, alpha * 0.62);
+      g.drawImage(sprite, x - size * 2.1, y - size * 2.1, size * 4.2, size * 4.2);
+      g.globalAlpha = Math.min(1, 0.44 + alpha * 0.56);
       drawArrowInsert(g, x, y, size, ang, fillCol, pal.wallHighlight);
       g.globalAlpha = 1;
     };
 
-    if (def.id === 'lantern') {
-      const ramp = geo.ramps[0];
-      const sc = geo.scoops[0];
-      if (ts.multiball) {
-        // Multiball active -> pulse Left Bridge Ramp arrows for growing Jackpot!
+    const wants = (tag) => goals.includes(tag);
+
+    // 1. Ramp goal arrows (mission goal OR signature jackpot active!)
+    for (const ramp of geo.ramps) {
+      const rampActive =
+        wants(ramp.id) ||
+        (def.id === 'lantern' && ts.multiball) ||
+        (def.id === 'tide' && ts.highTide) ||
+        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0);
+      if (rampActive) {
         const p0 = ramp.pts[0];
-        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, lanternGlowSprite, pulseAlt, pal.bumperB);
-        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, lanternGlowSprite, pulse, pal.warmGlow);
-      } else {
-        // Building lock -> pulse Centre Lantern Scoop entry arrows!
-        const scoopUrgent = ts.lanternsLit >= 2 || ts.lockBoosted;
-        drawLitArrow(sc.x, sc.y + 44, 11, -Math.PI * 0.5, lanternGlowSprite, pulseAlt * (scoopUrgent ? 1 : 0.8), pal.bumperB);
-        drawLitArrow(sc.x, sc.y + 28, 13, -Math.PI * 0.5, lanternGlowSprite, pulse * (scoopUrgent ? 1 : 0.85), pal.warmGlow);
-        // Subtle indicator toward drop targets when they can light a lantern faster
-        if (ts.lanternsLit < 2) {
-          drawLitArrow(406, 548, 9, -0.22, lanternGlowSprite, pulseAlt * 0.55, pal.targetLit);
+        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, glowSpr, pulseAlt, pal.bumperB);
+        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, glowSpr, pulse, pal.warmGlow);
+      }
+    }
+
+    // 2. Orbit entry arrows
+    const orbitActive =
+      wants('orbits') ||
+      (def.id === 'tide' && !ts.highTide && !wants('kelpRamp')) ||
+      (def.id === 'atlas' && ts.constellationLines === 4);
+    if (orbitActive) {
+      const leftOrbX = def.id === 'atlas' ? 52 : 66;
+      const leftOrbY = def.id === 'atlas' ? 378 : 300;
+      const rightOrbX = def.id === 'atlas' ? 458 : 444;
+      const rightOrbY = def.id === 'atlas' ? 316 : 300;
+      drawLitArrow(leftOrbX, leftOrbY, 11, -Math.PI * 0.5, orbSpr, pulse * 0.9, pal.warmGlow);
+      drawLitArrow(rightOrbX, rightOrbY, 11, -Math.PI * 0.5, orbSpr, pulseAlt * 0.9, pal.accent);
+    }
+
+    // 3. Scoop / Mode-Start Saucer arrows & pulsing ring
+    if (geo.scoops.length > 0) {
+      const sc = geo.scoops[0];
+      const modeStartLit = ms && ms.phase === 'readyStart';
+      const scoopActive =
+        modeStartLit ||
+        wants('scoop') ||
+        (def.id === 'lantern' && !ts.multiball && (ts.lanternsLit >= 2 || ts.lockBoosted));
+      if (scoopActive && !(def.id === 'atlas' && ts.telescopeActive)) {
+        const aimAng = def.id === 'lantern' ? -Math.PI * 0.35 : -Math.PI * 0.5;
+        const ax = def.id === 'lantern' ? sc.x - 18 : sc.x;
+        const ay = def.id === 'lantern' ? sc.y + 34 : sc.y + 34;
+        drawLitArrow(ax, ay, modeStartLit ? 14 : 11, aimAng, glowSpr, pulse, pal.warmGlow);
+        if (modeStartLit) {
+          const ringR = sc.r + 8 + (reducedMotion ? 0 : Math.sin(time * 7) * 3);
+          g.globalAlpha = pulse;
+          g.beginPath();
+          g.arc(sc.x, sc.y, ringR, 0, Math.PI * 2);
+          g.strokeStyle = pal.warmGlow;
+          g.lineWidth = 3;
+          g.stroke();
+          g.globalAlpha = 1;
         }
       }
-    } else if (def.id === 'tide') {
-      const ramp = geo.ramps[0];
-      if (ts.highTide) {
-        // High Tide -> pulse Right Kelp Ramp arrows for High Tide Bonus!
-        const p0 = ramp.pts[0];
-        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, tideGlowSprite, pulseAlt, pal.bumperA);
-        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, tideGlowSprite, pulse, pal.warmGlow);
-      } else {
-        // Build tide -> pulse left & right orbit entry arrows!
-        drawLitArrow(66, 300, 11, -Math.PI * 0.5, seaGlowSprite, pulse * 0.78, pal.accent);
-        drawLitArrow(444, 300, 11, -Math.PI * 0.5, seaGlowSprite, pulseAlt * 0.78, pal.accent);
-      }
-    } else if (def.id === 'atlas') {
-      // Orbits draw Constellation lines -> pulse long left orbit (spinner lane!) & right orbit arrows
-      drawLitArrow(52, 378, 11, -Math.PI * 0.5, warmGlowSprite, pulse * 0.85, pal.warmGlow);
-      drawLitArrow(458, 316, 11, -Math.PI * 0.5, warmGlowSprite, pulseAlt * 0.75, pal.accent);
-      // Telescope scoop invitation arrow when idle
-      const sc = geo.scoops[0];
-      if (!ts.telescopeActive) {
-        drawLitArrow(sc.x, sc.y + 34, 11, -Math.PI * 0.5, warmGlowSprite, pulseAlt * 0.72, pal.warmGlow);
+    }
+
+    // 4. Side target bank mission arrows
+    const drawBankCue = (list) => {
+      if (!list || !list.length) return;
+      const mid = list[Math.floor(list.length / 2)];
+      const mx = (mid.a[0] + mid.b[0]) * 0.5;
+      const my = (mid.a[1] + mid.b[1]) * 0.5;
+      const isLeft = mx < XC;
+      const cx = isLeft ? mx + 44 : mx - 44;
+      const ang = isLeft ? Math.PI : 0;
+      drawLitArrow(cx, my, 10, ang, glowSpr, pulseAlt * 0.88, pal.targetLit);
+    };
+    if (wants('standTargets')) drawBankCue(geo.standTargets);
+    if (wants('dropTargets')) drawBankCue(geo.dropTargets);
+
+    // 5. Top-lane mission glow cues
+    if (wants('lanes')) {
+      for (let i = 0; i < geo.lanes.length; i++) {
+        if (game.topLanes[i]) continue;
+        const lane = geo.lanes[i];
+        const lx = (lane.x0 + lane.x1) * 0.5;
+        g.globalAlpha = pulse * 0.52;
+        g.drawImage(glowSpr, lx - 22, lane.y - 22, 44, 44);
+        g.globalAlpha = 1;
       }
     }
   }
 
-  /** Draw chunky beveled stand-up & drop targets with lit playfield inserts in front of each target. */
+  /** Draw the playfield 5-rank mission ladder of inserts that stay lit as you advance. */
+  function drawRankLadder(g, game, time) {
+    const ms = game.missions;
+    if (!ms) return;
+    const def = game.tableDef;
+    const pal = def.palette;
+    const glowSpr =
+      def.id === 'lantern' ? lanternGlowSprite : def.id === 'tide' ? tideGlowSprite : warmGlowSprite;
+    const isFinale = ms.phase === 'finale';
+    const isReady = ms.phase === 'readyStart';
+    const pulse = reducedMotion ? 0.72 : 0.45 + 0.45 * Math.sin(time * 5.2);
+
+    // 5 rank inserts arranged in a calm arc below the centre medallion (clear of flippers & scoops)
+    const baseY = def.id === 'atlas' ? 696 : 676;
+    const spacing = 26;
+    for (let i = 0; i < 5; i++) {
+      const offset = i - 2;
+      const ix = XC + offset * spacing;
+      const iy = baseY - Math.abs(offset) * 3;
+      const done = isFinale || i < ms.completedRanks;
+      const active = !isFinale && !isReady && i === ms.rankIndex;
+
+      if (done || active) {
+        g.globalAlpha = done ? (isFinale ? 0.75 * pulse + 0.25 : 0.55) : pulse * 0.45;
+        g.drawImage(glowSpr, ix - 16, iy - 16, 32, 32);
+        g.globalAlpha = 1;
+      }
+
+      // Recessed bezel
+      g.beginPath();
+      if (def.id === 'lantern') {
+        g.ellipse(ix, iy, 6.8, 8.2, 0, 0, Math.PI * 2);
+      } else if (def.id === 'tide') {
+        g.arc(ix, iy, 7.2, 0, Math.PI * 2);
+      } else {
+        // 4-point brass star diamond insert for Star Atlas
+        g.moveTo(ix, iy - 8.2);
+        g.lineTo(ix + 6.8, iy);
+        g.lineTo(ix, iy + 8.2);
+        g.lineTo(ix - 6.8, iy);
+        g.closePath();
+      }
+      g.fillStyle = done
+        ? isFinale
+          ? pal.warmGlow
+          : pal.accent
+        : active
+          ? pal.accentSoft
+          : 'rgba(8, 14, 24, 0.58)';
+      g.fill();
+      g.strokeStyle = done || active ? pal.warmGlow : 'rgba(255, 255, 255, 0.24)';
+      g.lineWidth = done ? 1.8 : 1.3;
+      g.stroke();
+
+      // Inner bright filament pip when completed
+      if (done) {
+        g.beginPath();
+        g.arc(ix, iy, 2.6, 0, Math.PI * 2);
+        g.fillStyle = '#fff9e6';
+        g.fill();
+      }
+    }
+  }
+
+  /** Draw chunky beveled stand-up & drop targets (>= 12 px wide on phone, light cap + recessed insert). */
   function drawTargets(g, game) {
     const def = game.tableDef;
     const pal = def.palette;
@@ -1212,60 +1342,61 @@ export function createRenderer(canvas) {
         ny = -ny;
       }
 
-      // 1. Recessed lit playfield insert in front of the target
-      const ix = mx + nx * 18;
-      const iy = my + ny * 18;
+      // 1. Recessed lit playfield insert in front of the chunky target
+      const ix = mx + nx * 22;
+      const iy = my + ny * 22;
       const insertLit = isDrop ? dropped : lit;
       if (insertLit || flash > 0.05) {
-        g.globalAlpha = Math.max(insertLit ? 0.58 : 0, flash * 0.8);
-        g.drawImage(glowSpr, ix - 18, iy - 18, 36, 36);
+        g.globalAlpha = Math.max(insertLit ? 0.62 : 0, flash * 0.85);
+        g.drawImage(glowSpr, ix - 20, iy - 20, 40, 40);
         g.globalAlpha = 1;
       }
       g.save();
       g.translate(ix, iy);
       g.rotate(ang);
-      roundRectPath(g, -len * 0.28, -4.5, len * 0.56, 9, 4.5);
-      g.fillStyle = insertLit || flash > 0.1 ? pal.warmGlow : 'rgba(8, 14, 24, 0.55)';
+      roundRectPath(g, -len * 0.30, -5.5, len * 0.60, 11, 5.5);
+      g.fillStyle = insertLit || flash > 0.1 ? pal.warmGlow : 'rgba(8, 14, 24, 0.58)';
       g.fill();
-      g.strokeStyle = insertLit ? pal.accent : 'rgba(255, 255, 255, 0.25)';
-      g.lineWidth = 1.4;
+      g.strokeStyle = insertLit ? pal.accent : 'rgba(255, 255, 255, 0.28)';
+      g.lineWidth = 1.6;
       g.stroke();
       g.restore();
 
-      // 2. Chunky 3D-beveled target pad (or recessed slot when drop target is down)
+      // 2. Chunky 3D-beveled target pad (18 table units thick => >= 12.8 CSS px on 390px phone!) + light cap
       g.save();
       g.translate(mx, my);
       g.rotate(ang);
       if (dropped) {
-        roundRectPath(g, -len * 0.5, -4, len, 8, 3);
-        g.fillStyle = 'rgba(5, 8, 16, 0.72)';
+        roundRectPath(g, -len * 0.5, -5.5, len, 11, 4);
+        g.fillStyle = 'rgba(5, 8, 16, 0.76)';
         g.fill();
-        g.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        g.lineWidth = 1.2;
+        g.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        g.lineWidth = 1.4;
         g.stroke();
       } else {
-        // Subtle drop shadow
-        roundRectPath(g, -len * 0.5 + 2, -6 + 3, len, 12, 4);
-        g.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        // Drop shadow
+        roundRectPath(g, -len * 0.5 + 2.5, -9 + 3.5, len, 18, 5.5);
+        g.fillStyle = 'rgba(0, 0, 0, 0.36)';
         g.fill();
 
-        // Outer metallic bezel
-        roundRectPath(g, -len * 0.5, -6.5, len, 13, 4.5);
+        // Chunky outer housing bezel (18 u wide -> ~13 px on phone)
+        roundRectPath(g, -len * 0.5, -9, len, 18, 5.5);
         g.fillStyle = pal.wood;
         g.fill();
+        g.strokeStyle = pal.woodEdge;
+        g.lineWidth = 1.6;
+        g.stroke();
 
-        // Chunky colored target face
-        roundRectPath(g, -len * 0.5 + 2, -4.5, len - 4, 9, 3.2);
+        // Colored target body
+        roundRectPath(g, -len * 0.5 + 2.2, -6.8, len - 4.4, 13.6, 4);
         g.fillStyle = flash > 0.15 ? pal.warmGlow : lit || isDrop ? pal.targetLit : pal.targetOff;
         g.fill();
 
-        // Specular bevel stripe
-        g.strokeStyle = pal.wallHighlight;
-        g.lineWidth = 1.4;
-        g.beginPath();
-        g.moveTo(-len * 0.38, -2);
-        g.lineTo(len * 0.38, -2);
-        g.stroke();
+        // Crisp illuminated light cap on top of target
+        roundRectPath(g, -len * 0.38, -4.2, len * 0.76, 5.2, 2.6);
+        g.fillStyle =
+          flash > 0.1 || lit || isDrop ? '#fff7e0' : 'rgba(255, 248, 232, 0.45)';
+        g.fill();
       }
       g.restore();
     };
@@ -1435,14 +1566,18 @@ export function createRenderer(canvas) {
     const def = game.tableDef;
     const pal = def.palette;
     const ts = game.tableState;
-    const rampLit =
-      (def.id === 'lantern' && ts.multiball) ||
-      (def.id === 'tide' && ts.highTide);
-    if (!rampLit) return;
-
-    const glowSpr = def.id === 'tide' ? tideGlowSprite : lanternGlowSprite;
+    const goals = game.missions ? getActiveGoalShots(game.missions) : [];
+    const glowSpr =
+      def.id === 'tide' ? tideGlowSprite : def.id === 'lantern' ? lanternGlowSprite : warmGlowSprite;
     const pulse = reducedMotion ? 0.68 : 0.52 + 0.36 * Math.sin(time * 5.2);
+
     for (const ramp of game.world.geo.ramps) {
+      const rampLit =
+        goals.includes(ramp.id) ||
+        (def.id === 'lantern' && ts.multiball) ||
+        (def.id === 'tide' && ts.highTide) ||
+        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0);
+      if (!rampLit) continue;
       const p0 = ramp.pts[0];
       g.globalAlpha = pulse * 0.72;
       g.drawImage(glowSpr, p0[0] - 36, p0[1] - 36, 72, 72);
@@ -1788,11 +1923,13 @@ export function createRenderer(canvas) {
     }
     ctx.drawImage(staticCanvas, sxPx, syPx);
 
-    // 2. Transform into table space (same shake offset as static & ramp layers)
+    // 2. Transform into table space & clip ALL dynamic effects strictly inside the cabinet frame
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.save();
     ctx.translate(fit.x + sx, fit.y + sy);
     ctx.scale(fit.s, fit.s);
+    roundRectPath(ctx, CAB_X0 + 4, CAB_Y0 + 4, CAB_X1 - CAB_X0 - 8, CAB_Y1 - CAB_Y0 - 8, 22);
+    ctx.clip();
 
     // 3. Top rollover lane lights + moving Skill Shot highlight
     for (let i = 0; i < geo.lanes.length; i++) {
@@ -1818,8 +1955,9 @@ export function createRenderer(canvas) {
       ctx.stroke();
     }
 
-    // 4. Pulsing lit shot-goal arrows & inserts
+    // 4. Pulsing lit shot-goal arrows & inserts + persistent 5-rank playfield ladder
     drawGoalInserts(ctx, game, time);
+    drawRankLadder(ctx, game, time);
 
     // 5. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)
     drawTableMechanics(ctx, game, dt);
@@ -1997,13 +2135,13 @@ export function createRenderer(canvas) {
       if (b.layer === 1) drawSteelBall(ctx, b, true);
     }
 
-    // 16. Subtle pull-to-launch hint while ball rests on plunger (measured pill width so Dutch fits cleanly)
+    // 16. Subtle pull-to-launch hint while ball rests on plunger (clear of 5-rank ladder)
     ensurePillCache(lang);
     if (game.phase === 'ready' && !game.pulling) {
       const alpha = reducedMotion ? 0.8 : 0.58 + 0.28 * Math.sin(time * 3.2);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
-      roundRectPath(ctx, XC - pullHintW * 0.5, 672, pullHintW, 24, 12);
+      roundRectPath(ctx, XC - pullHintW * 0.5, 712, pullHintW, 24, 12);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -2011,14 +2149,14 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '500 12px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(pullHintText, XC, 688);
+      ctx.fillText(pullHintText, XC, 728);
       ctx.globalAlpha = 1;
     }
 
-    // Star Atlas telescope prompt cleanly clear of slingshots & centre medallion
+    // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
     if (def.id === 'atlas' && game.tableState.telescopeActive) {
       ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
-      roundRectPath(ctx, XC - aimHintW * 0.5, 672, aimHintW, 26, 13);
+      roundRectPath(ctx, XC - aimHintW * 0.5, 718, aimHintW, 26, 13);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -2026,7 +2164,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '600 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(aimHintText, XC, 690);
+      ctx.fillText(aimHintText, XC, 736);
     }
 
     // 17. Floating event labels (readable, gentle rise & fade, cached pill widths)

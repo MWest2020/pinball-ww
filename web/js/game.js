@@ -17,6 +17,7 @@ import {
   stepPhysics,
 } from './physics.js';
 import { getTable } from './tables/index.js';
+import { createMissionState, handleMissionEvent, stepMissionTimers } from './missions.js';
 
 export const MODES = Object.freeze(['calm', 'classic']);
 export const CLASSIC_BALLS = 3;
@@ -74,6 +75,7 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
     mode: cleanMode,
     world,
     tableState: entry.createState(),
+    missions: createMissionState(def.id, cleanMode),
     rand,
 
     // Mode & ball progression
@@ -151,10 +153,85 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       this.pendingLaunches += Math.max(0, count);
       if (this.launchQueueTimer <= 0) this.launchQueueTimer = 0.25;
     },
+    notifyMissionEvent(ev) {
+      if (this.tilted) return;
+      applyMissionTransition(this, handleMissionEvent(this.missions, ev));
+    },
   };
 
   placeBallOnPlunger(firstBall, 0);
   return game;
+}
+
+/** Apply side effects (scoring, labels, finale celebration boosts) for a mission transition. */
+function applyMissionTransition(game, res) {
+  if (!res) return;
+  if (res.type === 'missionComplete') {
+    game.addScore(res.reward);
+    game.frameEvents.push({
+      kind: 'label',
+      key: res.nextIsFinale ? 'label.finaleReady' : 'label.missionComplete',
+      points: res.reward,
+      x: 254,
+      y: 350,
+      important: true,
+    });
+    game.frameEvents.push({ kind: 'chime', step: 5 });
+    game.frameEvents.push({ kind: 'missionComplete', rank: res.rank, nextIsFinale: res.nextIsFinale });
+  } else if (res.type === 'missionStart') {
+    game.frameEvents.push({
+      kind: 'label',
+      key: res.titleKey,
+      points: 0,
+      x: 254,
+      y: 340,
+      important: true,
+    });
+    game.frameEvents.push({ kind: 'chime', step: 3 });
+    game.frameEvents.push({ kind: 'missionStart', rank: res.rank });
+  } else if (res.type === 'finaleStart') {
+    game.frameEvents.push({
+      kind: 'label',
+      key: res.titleKey,
+      points: 0,
+      x: 254,
+      y: 330,
+      important: true,
+    });
+    game.frameEvents.push({ kind: 'multiballStart' });
+    game.frameEvents.push({ kind: 'finaleStart', cycle: res.cycle });
+    // Calm, joyful celebration boost tailored to each table's signature!
+    const ts = game.tableState;
+    if (game.tableId === 'lantern') {
+      ts.multiball = true;
+      ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
+      const needed = Math.max(0, 2 - game.world.balls.length);
+      if (needed > 0) game.queueMultiball(needed);
+    } else if (game.tableId === 'tide') {
+      ts.highTide = true;
+      ts.tideLevel = 3;
+      ts.outlaneCurrentLit = true;
+      ts.outlaneCurrentTimer = Math.max(ts.outlaneCurrentTimer, 25.0);
+    } else if (game.tableId === 'atlas') {
+      ts.cometGateLit = true;
+      ts.telescopeJackpotTimer = Math.max(ts.telescopeJackpotTimer, 15.0);
+    }
+  } else if (res.type === 'finaleJackpot') {
+    game.addScore(res.jackpot);
+    game.frameEvents.push({
+      kind: 'label',
+      key: 'label.grandJackpot',
+      points: res.jackpot,
+      x: 254,
+      y: 310,
+      important: true,
+    });
+    game.frameEvents.push({ kind: 'jackpot' });
+    game.frameEvents.push({ kind: 'finaleJackpot', jackpot: res.jackpot, nextCycle: res.nextCycle });
+    game.awardExtraBallEligible();
+  } else if (res.type === 'missionReset' || res.type === 'finaleEnd') {
+    game.frameEvents.push({ kind: res.type });
+  }
 }
 
 /** Whether the ball saver (launch saver or multiball saver) is currently active. */
@@ -317,9 +394,14 @@ export function stepFixed(game, input = {}) {
   if (game.nudgeCool > 0) game.nudgeCool = Math.max(0, game.nudgeCool - STEP);
   if (game.tiltHeat > 0) game.tiltHeat = Math.max(0, game.tiltHeat - STEP * 0.38);
 
-  // Classic launch ball saver countdown (only ticks while ball is actively in play)
-  if (game.phase === 'playing' && game.ballSaverLeft > 0) {
-    game.ballSaverLeft = Math.max(0, game.ballSaverLeft - STEP);
+  // Classic launch ball saver countdown & real-play mission/hint timers (ONLY during real play!)
+  if (game.phase === 'playing') {
+    if (game.ballSaverLeft > 0) {
+      game.ballSaverLeft = Math.max(0, game.ballSaverLeft - STEP);
+    }
+    if (!game.tilted) {
+      applyMissionTransition(game, stepMissionTimers(game.missions, STEP, true));
+    }
   }
 
   // Skill shot lane indicator cycles smoothly while ready or riding launch
@@ -444,12 +526,9 @@ export function stepFixed(game, input = {}) {
         // Light the rollover lane
         if (!game.topLanes[ev.index]) {
           game.topLanes[ev.index] = true;
-          game.tableEntry.onEvent(
-            game,
-            { kind: 'laneLit', index: ev.index, x: ev.x, y: ev.y },
-            addScore,
-            emitLabel,
-          );
+          const laneLitEv = { kind: 'laneLit', index: ev.index, x: ev.x, y: ev.y };
+          game.tableEntry.onEvent(game, laneLitEv, addScore, emitLabel);
+          game.notifyMissionEvent(laneLitEv);
           if (game.topLanes[0] && game.topLanes[1] && game.topLanes[2]) {
             addScore(350);
             game.topLanes = [false, false, false];
@@ -501,6 +580,7 @@ export function stepFixed(game, input = {}) {
       handleBallDrain(game, ev.ballId);
     } else if (!game.tilted) {
       game.tableEntry.onEvent(game, ev, addScore, emitLabel);
+      game.notifyMissionEvent(ev);
     }
   }
 
@@ -562,5 +642,6 @@ export function getGameSnapshot(game) {
       scoopId: b.scoopId,
     })),
     tableState: { ...game.tableState },
+    missions: { ...game.missions },
   };
 }

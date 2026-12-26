@@ -88,6 +88,31 @@
               <dd id="gameover-best">0</dd>
             </div>
           </dl>
+          <section id="initials-box" class="initials-box is-hidden" aria-label="Initials">
+            <p id="initials-label" class="initials-box__label">Enter your initials</p>
+            <div id="initials-picker" class="initials-picker" role="group">
+              <div class="initials-slot is-selected" data-slot="0">
+                <button type="button" class="initials-arrow" data-slot="0" data-delta="1" aria-label="Next letter">▲</button>
+                <button type="button" class="initials-char" data-slot="0">A</button>
+                <button type="button" class="initials-arrow" data-slot="0" data-delta="-1" aria-label="Previous letter">▼</button>
+              </div>
+              <div class="initials-slot" data-slot="1">
+                <button type="button" class="initials-arrow" data-slot="1" data-delta="1" aria-label="Next letter">▲</button>
+                <button type="button" class="initials-char" data-slot="1">A</button>
+                <button type="button" class="initials-arrow" data-slot="1" data-delta="-1" aria-label="Previous letter">▼</button>
+              </div>
+              <div class="initials-slot" data-slot="2">
+                <button type="button" class="initials-arrow" data-slot="2" data-delta="1" aria-label="Next letter">▲</button>
+                <button type="button" class="initials-char" data-slot="2">A</button>
+                <button type="button" class="initials-arrow" data-slot="2" data-delta="-1" aria-label="Previous letter">▼</button>
+              </div>
+            </div>
+            <button id="btn-save-initials" type="button" class="btn-secondary">Save initials</button>
+          </section>
+          <section class="leaderboard" aria-label="Top scores">
+            <h3 id="gameover-top-title" class="leaderboard__title">Top 5 Scores</h3>
+            <ol id="gameover-top-list" class="leaderboard__list"></ol>
+          </section>
           <div class="modal-stack">
             <button id="btn-play-again" type="button" class="btn-primary">Play again</button>
             <button id="btn-gameover-menu" type="button" class="btn-secondary">Tables</button>

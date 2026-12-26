@@ -1,12 +1,68 @@
 // Synthesised Web Audio sound engine (no audio files, quiet warm mix, nothing shrill).
+// Per-table synth voice identity (Lantern wood/amber, Tide water/glass, Atlas brass/celesta).
+// Flipper mechanical click is intentionally quieter than ball hits.
 // Starts suspended until the first user gesture (browser autoplay rule).
+
+const TABLE_VOICES = Object.freeze({
+  lantern: Object.freeze({
+    lpFreq: 3700,
+    chimeNotes: [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5], // warm C pentatonic
+    chimeType: 'sine',
+    chimeHarmonic: 1.5,
+    bumperBase: 158,
+    bumperStep: 26,
+    bumperType: 'sine',
+    bumperOver: 'triangle',
+    slingFreq: 230,
+    targetFreq: 640,
+    targetType: 'sine',
+    dropFreq: 410,
+    fanfare: [392.0, 523.25, 659.25, 783.99, 1046.5],
+  }),
+  tide: Object.freeze({
+    lpFreq: 3100,
+    chimeNotes: [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66], // D pentatonic sea-glass
+    chimeType: 'sine',
+    chimeHarmonic: 2.0,
+    bumperBase: 136,
+    bumperStep: 22,
+    bumperType: 'sine',
+    bumperOver: 'sine',
+    slingFreq: 196,
+    targetFreq: 587,
+    targetType: 'sine',
+    dropFreq: 350,
+    fanfare: [440.0, 587.33, 783.99, 880.0, 1174.66],
+  }),
+  atlas: Object.freeze({
+    lpFreq: 4500,
+    chimeNotes: [659.25, 739.99, 830.61, 987.77, 1108.73, 1318.51], // E major/celesta brass
+    chimeType: 'triangle',
+    chimeHarmonic: 2.0,
+    bumperBase: 192,
+    bumperStep: 32,
+    bumperType: 'triangle',
+    bumperOver: 'sine',
+    slingFreq: 275,
+    targetFreq: 784,
+    targetType: 'triangle',
+    dropFreq: 470,
+    fanfare: [493.88, 659.25, 830.61, 987.77, 1318.51],
+  }),
+});
 
 export function createAudio(initialEnabled = true) {
   let ctx = null;
   let master = null;
+  let masterLp = null;
   let noiseBuf = null;
   let enabled = !!initialEnabled;
   let unlocked = false;
+  let currentTable = 'lantern';
+
+  function voice() {
+    return TABLE_VOICES[currentTable] || TABLE_VOICES.lantern;
+  }
 
   function ensureContext() {
     if (!enabled) return null;
@@ -17,16 +73,14 @@ export function createAudio(initialEnabled = true) {
       master = ctx.createGain();
       master.gain.value = 0.28;
 
-      // Soft low-pass filter on master bus keeps everything warm and calm
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 4200;
-      lp.Q.value = 0.7;
+      masterLp = ctx.createBiquadFilter();
+      masterLp.type = 'lowpass';
+      masterLp.frequency.value = voice().lpFreq;
+      masterLp.Q.value = 0.7;
 
-      master.connect(lp);
-      lp.connect(ctx.destination);
+      master.connect(masterLp);
+      masterLp.connect(ctx.destination);
 
-      // Pre-build 0.5 s white noise buffer once for ramp whooshes and clicks
       const len = Math.floor(ctx.sampleRate * 0.5);
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
@@ -43,6 +97,13 @@ export function createAudio(initialEnabled = true) {
   function unlock() {
     unlocked = true;
     if (enabled) ensureContext();
+  }
+
+  function setTable(tableId) {
+    currentTable = TABLE_VOICES[tableId] ? tableId : 'lantern';
+    if (masterLp && ctx) {
+      masterLp.frequency.setTargetAtTime(voice().lpFreq, ctx.currentTime, 0.04);
+    }
   }
 
   function setEnabled(val) {
@@ -99,63 +160,90 @@ export function createAudio(initialEnabled = true) {
     src.stop(now + dur + 0.02);
   }
 
-  // Pentatonic scale notes for warm musical chimes (C5, D5, E5, G5, A5, C6)
-  const CHIME_NOTES = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-
+  // Soft flipper solenoid click — intentionally quieter than ball hits!
   function playFlip() {
-    tone(145, 0.045, 'triangle', 0.24, 72);
-    noiseBurst(0.022, 1100, 500, 1.4, 0.14);
+    tone(138, 0.036, 'triangle', 0.10, 70);
+    noiseBurst(0.016, 980, 480, 1.4, 0.06);
+  }
+
+  // Tactile ball-on-flipper strike (louder than empty flipper click)
+  function playFlipHit() {
+    const v = voice();
+    tone(v.slingFreq * 1.15, 0.055, 'triangle', 0.24, v.slingFreq * 0.65);
+    noiseBurst(0.024, 1500, 750, 1.6, 0.14);
   }
 
   function playBumper(index = 0) {
-    const base = 160 + (index % 3) * 28;
-    tone(base, 0.13, 'sine', 0.42, base * 0.52);
-    tone(base * 2.02, 0.075, 'triangle', 0.16, base * 1.4);
+    const v = voice();
+    const base = v.bumperBase + (index % 3) * v.bumperStep;
+    if (currentTable === 'tide') {
+      // Soft underwater bubble pop (gentle upward pitch bend)
+      tone(base, 0.14, 'sine', 0.38, base * 1.38);
+      tone(base * 2.0, 0.09, 'sine', 0.14, base * 2.4);
+    } else if (currentTable === 'atlas') {
+      // Crisp antique brass bell bumper
+      tone(base, 0.13, 'triangle', 0.34, base * 0.64);
+      tone(base * 2.75, 0.11, 'sine', 0.18, base * 2.68);
+    } else {
+      // Warm wooden lantern drum thump
+      tone(base, 0.13, v.bumperType, 0.40, base * 0.52);
+      tone(base * 2.02, 0.075, v.bumperOver, 0.16, base * 1.4);
+    }
   }
 
   function playSling() {
-    tone(235, 0.08, 'triangle', 0.3, 105);
+    const v = voice();
+    tone(v.slingFreq, 0.08, 'triangle', 0.30, v.slingFreq * 0.45);
     noiseBurst(0.035, 1600, 700, 1.5, 0.18);
   }
 
   function playTarget() {
-    tone(660, 0.09, 'sine', 0.24, 620);
-    tone(990, 0.06, 'triangle', 0.1, 880);
+    const v = voice();
+    tone(v.targetFreq, 0.095, v.targetType, 0.26, v.targetFreq * 0.94);
+    tone(v.targetFreq * 1.5, 0.065, 'sine', 0.12, v.targetFreq * 1.36);
   }
 
   function playDropTarget() {
-    tone(420, 0.085, 'triangle', 0.26, 210);
-    noiseBurst(0.025, 900, 400, 1.2, 0.12);
+    const v = voice();
+    tone(v.dropFreq, 0.085, 'triangle', 0.28, v.dropFreq * 0.5);
+    noiseBurst(0.025, 920, 420, 1.2, 0.13);
   }
 
   function playRampWhoosh() {
-    noiseBurst(0.36, 420, 1650, 1.8, 0.22);
-    tone(330, 0.26, 'sine', 0.16, 523.25);
+    const v = voice();
+    const startF = currentTable === 'tide' ? 320 : currentTable === 'atlas' ? 560 : 420;
+    const endF = currentTable === 'tide' ? 1200 : currentTable === 'atlas' ? 2100 : 1650;
+    noiseBurst(0.36, startF, endF, 1.8, 0.22);
+    tone(v.chimeNotes[0] * 0.65, 0.26, v.chimeType, 0.18, v.chimeNotes[1]);
   }
 
   function playChime(step = 1) {
-    const idx = Math.max(0, Math.min(CHIME_NOTES.length - 1, (step || 1) - 1));
-    const f = CHIME_NOTES[idx];
-    tone(f, 0.42, 'sine', 0.26);
-    tone(f * 1.5, 0.3, 'sine', 0.1, null, 0.04);
+    const v = voice();
+    const notes = v.chimeNotes;
+    const idx = Math.max(0, Math.min(notes.length - 1, (step || 1) - 1));
+    const f = notes[idx];
+    tone(f, 0.42, v.chimeType, 0.26);
+    tone(f * v.chimeHarmonic, 0.28, 'sine', 0.10, null, 0.04);
   }
 
   function playSpinnerTick() {
-    tone(1180, 0.018, 'triangle', 0.08, 920);
+    const f = currentTable === 'atlas' ? 1320 : 1140;
+    tone(f, 0.018, 'triangle', 0.10, f * 0.78);
   }
 
   function playMultiballFanfare() {
-    const chord = [392.0, 523.25, 659.25, 783.99, 1046.5];
-    chord.forEach((f, i) => {
-      tone(f, 0.55, 'sine', 0.2, null, i * 0.075);
-      tone(f * 0.5, 0.45, 'triangle', 0.08, null, i * 0.075);
+    const v = voice();
+    v.fanfare.forEach((f, i) => {
+      tone(f, 0.55, v.chimeType, 0.20, null, i * 0.075);
+      tone(f * 0.5, 0.45, 'sine', 0.08, null, i * 0.075);
     });
   }
 
   function playJackpot() {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const v = voice();
+    const notes = v.fanfare.slice(1);
     notes.forEach((f, i) => {
-      tone(f, 0.45, 'sine', 0.22, null, i * 0.06);
+      tone(f, 0.45, v.chimeType, 0.22, null, i * 0.06);
     });
   }
 
@@ -165,38 +253,40 @@ export function createAudio(initialEnabled = true) {
   }
 
   function playScoop() {
-    tone(290, 0.16, 'sine', 0.22, 195);
+    const f = currentTable === 'tide' ? 250 : currentTable === 'atlas' ? 330 : 290;
+    tone(f, 0.16, 'sine', 0.24, f * 0.68);
   }
 
   function playScoopEject() {
-    tone(220, 0.12, 'triangle', 0.26, 440);
+    const f = currentTable === 'tide' ? 200 : currentTable === 'atlas' ? 260 : 220;
+    tone(f, 0.12, 'triangle', 0.26, f * 2.0);
   }
 
   function playWall(v = 400) {
-    const g = Math.min(0.14, 0.05 + (v - 350) * 0.00012);
-    tone(130, 0.035, 'sine', Math.max(0.04, g), 80);
+    const g = Math.min(0.18, 0.08 + (v - 350) * 0.00012);
+    tone(135, 0.036, 'sine', Math.max(0.06, g), 82);
   }
 
   function playPost(v = 360) {
-    const g = Math.min(0.16, 0.06 + (v - 320) * 0.00012);
-    tone(210, 0.04, 'triangle', Math.max(0.05, g), 125);
+    const g = Math.min(0.20, 0.09 + (v - 320) * 0.00012);
+    tone(215, 0.042, 'triangle', Math.max(0.07, g), 128);
   }
 
   function playClack() {
-    tone(1650, 0.025, 'triangle', 0.16, 980);
-    noiseBurst(0.018, 2200, 1200, 1.8, 0.12);
+    tone(1650, 0.025, 'triangle', 0.20, 980);
+    noiseBurst(0.018, 2200, 1200, 1.8, 0.14);
   }
 
   function playDrain(calm = true) {
     if (calm) {
       tone(280, 0.28, 'sine', 0.16, 196);
     } else {
-      tone(240, 0.34, 'sine', 0.2, 130);
+      tone(240, 0.34, 'sine', 0.20, 130);
     }
   }
 
   function playTilt() {
-    tone(110, 0.26, 'triangle', 0.3, 62);
+    tone(110, 0.26, 'triangle', 0.30, 62);
   }
 
   function handleEvents(events) {
@@ -207,6 +297,9 @@ export function createAudio(initialEnabled = true) {
       switch (ev.kind) {
         case 'flip':
           playFlip();
+          break;
+        case 'flipHit':
+          playFlipHit();
           break;
         case 'bumper':
           playBumper(ev.index);
@@ -239,9 +332,11 @@ export function createAudio(initialEnabled = true) {
           playChime(ev.step);
           break;
         case 'multiballStart':
+        case 'finaleStart':
           playMultiballFanfare();
           break;
         case 'jackpot':
+        case 'finaleJackpot':
         case 'extraBall':
           playJackpot();
           break;
@@ -290,8 +385,10 @@ export function createAudio(initialEnabled = true) {
 
   return {
     unlock,
+    setTable,
     setEnabled,
     isEnabled: () => enabled,
+    getTable: () => currentTable,
     handleEvents,
   };
 }

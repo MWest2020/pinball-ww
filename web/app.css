@@ -623,6 +623,141 @@ body {
   font-weight: 700;
 }
 
+/* Initials 3-letter picker (touch & keyboard friendly) */
+.initials-box {
+  background: rgba(8, 13, 22, 0.52);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.initials-box__label {
+  margin: 0;
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.initials-picker {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.initials-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+
+.initials-slot.is-selected {
+  border-color: var(--border-strong);
+  background: rgba(232, 179, 99, 0.1);
+}
+
+.initials-arrow {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  width: 44px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.initials-char {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #fbf3e3;
+  font-family: var(--font-serif);
+  font-size: 1.55rem;
+  font-weight: 700;
+  width: 44px;
+  height: 38px;
+  cursor: pointer;
+}
+
+/* Local Top-5 Leaderboard */
+.leaderboard {
+  background: rgba(8, 13, 22, 0.45);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.leaderboard__title {
+  margin: 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+}
+
+.leaderboard__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.leaderboard__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  font-size: 0.86rem;
+}
+
+.leaderboard__row.is-current {
+  background: rgba(232, 179, 99, 0.18);
+  color: #fff4da;
+  font-weight: 700;
+}
+
+.leaderboard__rank {
+  color: var(--ink-soft);
+  width: 20px;
+  flex-shrink: 0;
+}
+
+.leaderboard__init {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.leaderboard__score {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.leaderboard__empty {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  text-align: center;
+  padding: 4px 0;
+}
+
 .help-content {
   display: flex;
   flex-direction: column;
