@@ -172,10 +172,10 @@ export function isOutside(ball) {
  * Compute dynamic substep count for the current step so neither ball velocity nor
  * fast flipper sweep can close more than SUB_SHARE * ball.r in one substep.
  */
-export function computeSubsteps(balls, flippers, dt = STEP) {
+export function computeSubsteps(balls, flippers, dt = STEP, flipLen = FLIP_LEN) {
   const flipMove =
     (Math.abs(flippers.left.w) > 0 || Math.abs(flippers.right.w) > 0)
-      ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (FLIP_LEN + 6 + FLIP_R1)
+      ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (flipLen + 6 + FLIP_R1)
       : 0;
   let maxN = Math.max(2, Math.ceil((flipMove * dt) / (R * SUB_SHARE)));
   for (let i = 0; i < balls.length; i++) {
@@ -722,7 +722,8 @@ function checkSensors(ball, px, py, world, events, dt, rand) {
             ball.rampId = ramp.id;
             ball.rampProg = 0.04;
             ball.rampScored = false;
-            const maxOff = Math.max(0, ramp.halfWidth - br - 2);
+            const railT = ramp.segs && ramp.segs[0] ? ramp.segs[0].t : 5;
+            const maxOff = Math.max(0, ramp.halfWidth - railT - br);
             const off = Math.max(-maxOff, Math.min(maxOff, ball.x - p0[0]));
             ball.x = p0[0] + off;
             ball.y = p0[1] + uy * 4;
@@ -894,7 +895,7 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   }
 
   // 2. Substep active balls & flipper sweep
-  const n = computeSubsteps(balls, world.flippers, STEP);
+  const n = computeSubsteps(balls, world.flippers, STEP, fSpec ? fSpec.len : FLIP_LEN);
   if (n > world.maxSubsteps) world.maxSubsteps = n;
   const dt = STEP / n;
   const g = world.gravity;

@@ -2,7 +2,7 @@
 
 import { TABLE_LIST } from './tables/index.js';
 import { createGame, stepGame, triggerNudge, getGameSnapshot } from './game.js';
-import { getMissionDef, getMissionHudInfo } from './missions.js';
+import { getMissionDef, getMissionHudInfo, formatMissionBadge } from './missions.js';
 import { createRenderer } from './render.js';
 import { createInput, handleInitialsKey } from './input.js';
 import { createAudio } from './audio.js';
@@ -532,6 +532,7 @@ function openModal(name, returnTo = null) {
   modalReturnTo = returnTo;
   paused = screen === 'game';
   input.clearAll();
+  haptics.stop();
 
   els.modalBackdrop.classList.remove('is-hidden');
   els.pauseModal.classList.toggle('is-hidden', name !== 'pause');
@@ -653,18 +654,7 @@ function updateHud() {
   const titleBase = t(lang, mh.titleKey);
   const titleText = mh.cycle > 1 ? `${titleBase} · ×${(1 + (mh.cycle - 1) * 0.5).toFixed(1)}` : titleBase;
   const goalText = t(lang, mh.goalKey);
-  let badgeText = '';
-  if (mh.phase === 'active') {
-    const prog = `${mh.progress}/${mh.target}`;
-    const activeSec = mh.comboTimer !== null ? mh.comboTimer : mh.timer;
-    badgeText = activeSec !== null ? `${prog} · ${Math.ceil(activeSec)} s` : prog;
-  } else if (mh.phase === 'finale') {
-    if (mh.timer !== null) {
-      badgeText = mh.progress > 0 ? `${mh.progress}× · ${Math.ceil(mh.timer)} s` : `${Math.ceil(mh.timer)} s`;
-    } else if (mh.target !== null) {
-      badgeText = `${mh.progress}/${mh.target}`;
-    }
-  }
+  const badgeText = formatMissionBadge(mh);
 
   if (titleText !== lastHudTitleText) {
     lastHudTitleText = titleText;

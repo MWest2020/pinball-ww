@@ -95,13 +95,24 @@ export function createHaptics(options = {}) {
     reducedMotion = !!val;
   }
 
-  function vibratePattern(pattern) {
+  function vibratePattern(pattern, bypassRateLimit = false) {
     if (!supported || !enabled || pattern === null || pattern === undefined) return false;
     const ts = now();
-    if (ts - lastVibrateAt < HAPTIC_RATE_LIMIT_MS) return false;
+    if (!bypassRateLimit && ts - lastVibrateAt < HAPTIC_RATE_LIMIT_MS) return false;
     lastVibrateAt = ts;
     try {
       nav.vibrate(pattern);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Immediately cancel any ongoing vibration (e.g. when opening a modal or pausing). */
+  function stop() {
+    if (!supported) return false;
+    try {
+      nav.vibrate(0);
       return true;
     } catch {
       return false;
@@ -139,7 +150,7 @@ export function createHaptics(options = {}) {
     if (!bestKind) return false;
 
     const pattern = getHapticPattern(bestKind, reducedMotion);
-    return vibratePattern(pattern);
+    return vibratePattern(pattern, bestPrio >= 4);
   }
 
   function resetRateLimit() {
@@ -153,5 +164,6 @@ export function createHaptics(options = {}) {
     setReducedMotion,
     handleEvents,
     resetRateLimit,
+    stop,
   };
 }

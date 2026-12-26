@@ -17,47 +17,79 @@ export const RABBIT_HOP_PERIOD = 6.0; // seconds of real play between White Rabb
 export const CHESHIRE_PERIOD = 15.0; // seconds of real play between Cheshire Grin appearances
 export const CHESHIRE_DURATION = 4.0; // seconds the Cheshire Grin stays visible
 
-// The Little Door geometry: ~24.8 u clear gap between two r=7 posts (38.8 u center-to-center)
-// oriented toward left-flipper shots, opening into a short rose-garden alcove cleanly between
-// the right mushroom ramp (x<=316) and the right orbit lane (x>=410). Passes r=10 (20 u), blocks r=14 (28 u) & r=17 (34 u).
+// The Little Door geometry: 26.4 u clear gap between two flush r=4.0 posts (34.4 u center-to-center)
+// matching the t=4.0 flared funnel cheeks (zero lip/step!) so shrunk balls glide smoothly into the Garden,
+// positioned cleanly in the open right-mid meadow (0% overlap with right mushroom wireform!),
+// oriented straight toward left-flipper cradle shots. Passes r=10 (20 u) with 6.4 u spare, blocks r=14 (28 u) & r=17 (34 u).
+const LD_CX = 329;
+const LD_CY = 488;
+const LD_UX = 0.275;
+const LD_UY = -0.9614;
+const LD_PX = 0.9614;
+const LD_PY = 0.275;
+const LD_POST_R = 4.0;
+const LD_HALF_SPAN = 17.2; // 34.4 - 2*4.0 = 26.4 u clear gap
+const LD_DEPTH = 44.0;
+const LD_LEFT_POST = Object.freeze([LD_CX - LD_PX * LD_HALF_SPAN, LD_CY - LD_PY * LD_HALF_SPAN]);
+const LD_RIGHT_POST = Object.freeze([LD_CX + LD_PX * LD_HALF_SPAN, LD_CY + LD_PY * LD_HALF_SPAN]);
+const LD_LEFT_BACK = Object.freeze([LD_LEFT_POST[0] + LD_UX * LD_DEPTH, LD_LEFT_POST[1] + LD_UY * LD_DEPTH]);
+const LD_RIGHT_BACK = Object.freeze([LD_RIGHT_POST[0] + LD_UX * LD_DEPTH, LD_RIGHT_POST[1] + LD_UY * LD_DEPTH]);
+// Short flush outward-flaring funnel cheeks (same t=4.0 as posts -> zero lip!) guiding shrunk balls smoothly in
+const LD_LEFT_FUNNEL = Object.freeze([
+  LD_LEFT_POST[0] - LD_UX * 20 - LD_PX * 10,
+  LD_LEFT_POST[1] - LD_UY * 20 - LD_PY * 10,
+]);
+const LD_RIGHT_FUNNEL = Object.freeze([
+  LD_RIGHT_POST[0] - LD_UX * 20 + LD_PX * 12,
+  LD_RIGHT_POST[1] - LD_UY * 20 + LD_PY * 12,
+]);
+
 export const LITTLE_DOOR = Object.freeze({
-  cx: 355,
-  cy: 344,
-  ux: 0.286,
-  uy: -0.9582,
-  px: 0.9582,
-  py: 0.286,
-  postR: 7.0,
-  halfSpan: 19.4, // 38.8 - 2*7 = 24.8 u clear gap (passes r=10=20 u, blocks r=14=28 u & r=17=34 u)
-  depth: 56.0,
-  leftPost: Object.freeze([336.4, 338.5]),
-  rightPost: Object.freeze([373.6, 349.5]),
-  leftBack: Object.freeze([352.4, 284.8]),
-  rightBack: Object.freeze([389.6, 295.8]),
-  gardenSensor: Object.freeze({ x: 364.4, y: 312.4, r: 10.5 }),
+  cx: LD_CX,
+  cy: LD_CY,
+  ux: LD_UX,
+  uy: LD_UY,
+  px: LD_PX,
+  py: LD_PY,
+  postR: LD_POST_R,
+  halfSpan: LD_HALF_SPAN,
+  depth: LD_DEPTH,
+  leftPost: LD_LEFT_POST,
+  rightPost: LD_RIGHT_POST,
+  leftBack: LD_LEFT_BACK,
+  rightBack: LD_RIGHT_BACK,
+  leftFunnel: LD_LEFT_FUNNEL,
+  rightFunnel: LD_RIGHT_FUNNEL,
+  gardenSensor: Object.freeze({
+    x: LD_CX + LD_UX * 22,
+    y: LD_CY + LD_UY * 22,
+    r: 12.0,
+  }),
 });
 
-// 3 stand-up target positions around the Rabbit Hole that the White Rabbit hops between
+// 3 stand-up target positions really apart across the playfield that the White Rabbit hops between
 export const WHITE_RABBIT_IDS = Object.freeze(['WR0', 'WR1', 'WR2']);
 
 // Card-guard drop target IDs on the right wall (painting 5 rose inserts red)
 export const CARD_GUARD_IDS = Object.freeze(['CG1', 'CG2', 'CG3', 'CG4', 'CG5']);
 
 function makeMushroomShrinkPts() {
-  // Left mushroom ramp: enters at [216, 396], climbs stalk to shared cap crest [232, 298],
-  // sweeps around the left mushroom lobe [144, 292] -> [94, 356], and glides cleanly into left inlane [100, 738].
-  const up = sampleCubic([216, 396], [218, 350], [230, 314], [210, 294], 9);
-  const cap = sampleCubic([210, 294], [166, 274], [108, 292], [94, 356], 11);
-  const down = sampleCubic([94, 356], [88, 480], [94, 608], [100, 738], 11);
+  // Left mushroom ramp: enters at [218, 416], climbs stalk to shared cap crest [212, 344],
+  // sweeps around left mushroom lobe [154, 338] -> [88, 396] (100% clear of upper bumpers y<=292!),
+  // and glides cleanly down outer-left return [86, 540] -> [96, 686] (clear of Rabbit Hole & Hatter Scoop).
+  const up = sampleCubic([218, 416], [216, 382], [218, 356], [208, 344], 8);
+  const cap = sampleCubic([208, 344], [164, 330], [104, 344], [88, 400], 10);
+  const down = sampleCubic([88, 400], [82, 496], [88, 594], [96, 686], 10);
   return [...up, ...cap.slice(1), ...down.slice(1)];
 }
 
 function makeMushroomGrowPts() {
-  // Right mushroom ramp: enters at [292, 396], climbs stalk to shared cap crest [276, 298],
-  // sweeps around the right mushroom lobe [364, 292] -> [414, 356], and glides cleanly into right inlane [408, 738].
-  const up = sampleCubic([292, 396], [290, 350], [278, 314], [298, 294], 9);
-  const cap = sampleCubic([298, 294], [342, 274], [400, 292], [414, 356], 11);
-  const down = sampleCubic([414, 356], [420, 480], [414, 608], [408, 738], 11);
+  // Right mushroom ramp: enters at [290, 416], climbs stalk to shared cap crest [296, 344],
+  // sweeps around right mushroom lobe [354, 338] -> [420, 396] (100% clear of upper bumpers y<=292!),
+  // and glides cleanly down outer-right return [422, 540] -> [412, 686] (100% clear of Little Door & Rose Inserts!).
+  const up = sampleCubic([290, 416], [292, 382], [290, 356], [300, 344], 8);
+  const cap = sampleCubic([300, 344], [344, 330], [404, 344], [420, 400], 10);
+  const down = sampleCubic([420, 400], [426, 496], [420, 594], [412, 686], 10);
   return [...up, ...cap.slice(1), ...down.slice(1)];
 }
 
@@ -115,41 +147,46 @@ export const ALICE_TABLE = {
       y1: 212,
       sensorY: 194,
     },
-    // Distinct lower third: unique flipper gap/angle, curved hedge inlanes, wider r=17-safe outlanes, round rose-bush slings
-    flippers: { pivotX: 145, pivotY: 868, len: 92.2, rest: 0.535, up: -0.41 },
+    // Distinct lower third: tighter flipper-tip gap (~40 u) cuts r=10 centre drains while passing r=17 cleanly
+    flippers: { pivotX: 148, pivotY: 868, len: 92.2, rest: 0.52, up: -0.41 },
     // Wider outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
-    inlane: { topY: 674, midY: 810, endX: 137, endY: 850, curved: true, outX: 68.5, guideT: 2.8, postR: 3.5, postE: 0.14 },
-    // Rounded rose-bush slingshots (outer edge at 128-5.5=122.5 -> 51 u wide inlane for r=17!; steep upward tilt reduces cross-table outlane kicks)
-    sling: { a: [128, 688], b: [128, 752], c: [164, 782], upTilt: 1.02, rounded: true },
+    inlane: { topY: 674, midY: 810, endX: 140, endY: 850, curved: true, outX: 68.5, guideT: 2.8, postR: 3.5, postE: 0.14 },
+    // Rounded rose-bush slingshots (outer edge at 126-5.5=120.5 -> 49 u wide inlane for r=17!; steep upward tilt reduces cross-table outlane kicks)
+    sling: { a: [126, 688], b: [126, 752], c: [164, 782], upTilt: 1.02, rounded: true },
     apron: { leftPts: sampleCubic([22, 856], [68, 904], [126, 948], [174, 980], 8) },
-    // Garden alcove walls behind the Little Door + angled outer-wall hedge deflectors above outlanes (all >= 51 u clear for r=17!)
+    // Garden alcove walls + short flush flared funnel cheeks + angled outer-wall hedge deflectors above outlanes
     walls: [
-      // Little Door / Garden alcove side & back walls (t=4; clear inside width = 30.8 u for r=10)
+      // Little Door / Garden alcove side & back walls (t=4.0 matching postR=4.0 -> zero lip!)
       { a: LITTLE_DOOR.leftPost, b: LITTLE_DOOR.leftBack, kind: 'guide', t: 4.0, e: 0.45 },
       { a: LITTLE_DOOR.rightPost, b: LITTLE_DOOR.rightBack, kind: 'guide', t: 4.0, e: 0.45 },
       { a: LITTLE_DOOR.leftBack, b: LITTLE_DOOR.rightBack, kind: 'guide', t: 4.0, e: 0.72 },
-      // Outer-wall hedge deflectors above outlanes: deflect wall-huggers cleanly into the inlane (51 u clear to outpost!)
-      { a: [22, 582], b: [58, 614], kind: 'guide', t: 4.0, e: 0.24 },
-      { a: [58, 614], b: [22, 646], kind: 'guide', t: 4.0, e: 0.46 },
-      { a: [486, 582], b: [450, 614], kind: 'guide', t: 4.0, e: 0.24 },
-      { a: [450, 614], b: [486, 646], kind: 'guide', t: 4.0, e: 0.46 },
+      // Short flush flared funnel cheeks guiding shrunk balls smoothly into the 26.4 u Little Door mouth
+      { a: LITTLE_DOOR.leftFunnel, b: LITTLE_DOOR.leftPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
+      { a: LITTLE_DOOR.rightFunnel, b: LITTLE_DOOR.rightPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
+      // Outer-wall hedge deflectors above outlanes: deflect wall-huggers cleanly into the inlane (59 u clear to outpost!)
+      { a: [22, 578], b: [63.5, 612], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [63.5, 612], b: [22, 646], kind: 'guide', t: 4.0, e: 0.46 },
+      { a: [486, 578], b: [444.5, 612], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [444.5, 612], b: [486, 646], kind: 'guide', t: 4.0, e: 0.46 },
     ],
-    // Two Little Door posts (r=7, 38 u apart -> 24.0 u clear gap: passes r=10, blocks r=14 & r=17!)
+    // Two Little Door posts (r=4.0, 34.4 u apart -> 26.4 u clear gap: passes r=10, blocks r=14 & r=17!) + funnel tips
     posts: [
-      [LITTLE_DOOR.leftPost[0], LITTLE_DOOR.leftPost[1], LITTLE_DOOR.postR, 0.55],
-      [LITTLE_DOOR.rightPost[0], LITTLE_DOOR.rightPost[1], LITTLE_DOOR.postR, 0.55],
+      [LITTLE_DOOR.leftPost[0], LITTLE_DOOR.leftPost[1], LITTLE_DOOR.postR, 0.25],
+      [LITTLE_DOOR.rightPost[0], LITTLE_DOOR.rightPost[1], LITTLE_DOOR.postR, 0.25],
+      [LITTLE_DOOR.leftFunnel[0], LITTLE_DOOR.leftFunnel[1], 4.0, 0.30],
+      [LITTLE_DOOR.rightFunnel[0], LITTLE_DOOR.rightFunnel[1], 4.0, 0.30],
     ],
-    // 3 rose-garden bumpers spaced >= 42 u apart everywhere so r=17 never wedges and Little Door stays open!
+    // 3 rose-garden bumpers cleanly ABOVE the mushroom cap crest (y<=292 vs ramp top rail y>=316; >= 40 u apart for r=17!)
     bumpers: [
-      { x: 186, y: 266, r: 18, kick: 720 },
-      { x: 274, y: 266, r: 18, kick: 720 },
-      { x: 230, y: 332, r: 18, kick: 700 },
+      { x: 174, y: 272, r: 18, kick: 720 },
+      { x: 254, y: 274, r: 18, kick: 720 },
+      { x: 334, y: 272, r: 18, kick: 700 },
     ],
-    // Hopping White Rabbit stand-up target (3 positions around the Rabbit Hole; clear of upper-left orbit!)
+    // Hopping White Rabbit stand-up target: 3 positions REALLY APART (>= 200 u apart, clear of orbits & bumpers!)
     standTargets: [
-      { id: 'WR0', bank: 'whiteRabbit', a: [35, 434], b: [35, 468] },
-      { id: 'WR1', bank: 'whiteRabbit', a: [35, 480], b: [35, 514] },
-      { id: 'WR2', bank: 'whiteRabbit', a: [130, 324], b: [148, 354] },
+      { id: 'WR0', bank: 'whiteRabbit', a: [35, 466], b: [35, 508] },
+      { id: 'WR1', bank: 'whiteRabbit', a: [88, 276], b: [108, 310] },
+      { id: 'WR2', bank: 'whiteRabbit', a: [392, 276], b: [412, 310] },
     ],
     // 5 Card-Guard drop targets on the right wall (each drops to paint a rose insert red; clear of right orbit!)
     dropTargets: [
@@ -172,8 +209,8 @@ export const ALICE_TABLE = {
       },
       {
         id: 'rabbitHole',
-        x: 142,
-        y: 394,
+        x: 158,
+        y: 398,
         r: 22,
         holdTime: 1.05,
         ejectVx: 230,
@@ -181,10 +218,10 @@ export const ALICE_TABLE = {
       },
     ],
     spinners: [],
-    // Garden rollover behind the Little Door + fading Cheshire Grin sensor near top
+    // Garden rollover behind the Little Door + fading Cheshire Grin sensor cleanly between top lanes & bumpers
     rollovers: [
       { id: 'garden', x: LITTLE_DOOR.gardenSensor.x, y: LITTLE_DOOR.gardenSensor.y, r: LITTLE_DOOR.gardenSensor.r, cooldown: 0.75 },
-      { id: 'cheshire', x: 244, y: 234, r: 22, cooldown: 1.2 },
+      { id: 'cheshire', x: 254, y: 232, r: 22, cooldown: 1.2 },
     ],
     // Two mushroom ramps sharing the middle-upper mushroom cap crest (halfWidth=24 -> 38 u clear for r=17!)
     ramps: [
@@ -210,15 +247,15 @@ export const ALICE_TABLE = {
       },
     ],
   },
-  // Mushroom cap visual crest centered between the two ramp stalks
-  mushroomCrest: Object.freeze({ x: 254, y: 294 }),
+  // Mushroom cap visual crest centered between the two ramp stalks (clear below bumpers y<=292!)
+  mushroomCrest: Object.freeze({ x: 254, y: 344 }),
   // 5 rose insert positions painted red as Card Guards drop
   roseInserts: Object.freeze([
-    { id: 'CG1', x: 448, y: 425 },
-    { id: 'CG2', x: 449, y: 459 },
-    { id: 'CG3', x: 450, y: 493 },
-    { id: 'CG4', x: 451, y: 527 },
-    { id: 'CG5', x: 452, y: 561 },
+    { id: 'CG1', x: 451, y: 425 },
+    { id: 'CG2', x: 452, y: 459 },
+    { id: 'CG3', x: 453, y: 493 },
+    { id: 'CG4', x: 454, y: 527 },
+    { id: 'CG5', x: 455, y: 561 },
   ]),
 };
 
@@ -250,7 +287,7 @@ export function createAliceState() {
 
     // Card Guards & painted roses & earned outlane save
     rosesPainted: { CG1: false, CG2: false, CG3: false, CG4: false, CG5: false },
-    croquetValue: 340,
+    croquetValue: 540,
     dropResetTimer: 0,
     cardSaveLit: false, // earned Classic outlane save (one use per light)
     cardSaveTimer: 0,
@@ -263,9 +300,39 @@ export function createAliceState() {
   };
 }
 
-/** Reset a single ball's size smoothly or immediately back to normal (r=14). */
+/** Check if a ball is currently inside the Garden alcove behind the Little Door. */
+export function isInsideGardenAlcove(b) {
+  if (!b) return false;
+  const dx = b.x - LITTLE_DOOR.cx;
+  const dy = b.y - LITTLE_DOOR.cy;
+  const along = dx * LITTLE_DOOR.ux + dy * LITTLE_DOOR.uy;
+  const side = Math.abs(dx * LITTLE_DOOR.px + dy * LITTLE_DOOR.py);
+  return along > -6 && along < LITTLE_DOOR.depth + 8 && side < LITTLE_DOOR.halfSpan + 4;
+}
+
+/** True iff at least one active ball is physically shrunk enough to pass through the Little Door. */
+export function isLittleDoorLit(game) {
+  const balls = game && game.world ? game.world.balls : null;
+  if (!balls) return false;
+  for (let i = 0; i < balls.length; i++) {
+    const b = balls[i];
+    if (!b) continue;
+    if ((b.r || R_NORMAL) <= R_SHRUNK + 1.5) return true;
+  }
+  return false;
+}
+
+/** Reset a single ball's size smoothly or immediately back to normal (r=14).
+ * Never grows or snaps a ball that is currently inside the Garden alcove behind the Little Door. */
 export function resetBallSize(ball, immediate = false) {
   if (!ball) return;
+  if (ball.layer === 0 && !ball.scoopId && isInsideGardenAlcove(ball)) {
+    ball.targetR = R_SHRUNK;
+    ball.kickScale = 1.15;
+    ball.rSpeed = Math.max(ball.rSpeed || 12, 12);
+    ball.alcoveHeld = true;
+    return;
+  }
   ball.targetR = R_NORMAL;
   ball.kickScale = 1;
   ball.rSpeed = Math.max(8, Math.abs(R_NORMAL - (ball.r || R_NORMAL)) / 0.4);
@@ -301,13 +368,23 @@ function syncDynamicSensors(game) {
   game.world.hiddenRollovers.cheshire = ts.cheshireTimer <= 0;
 }
 
-/** Check if a ball is currently inside the Garden alcove behind the Little Door. */
-function isInsideGardenAlcove(b) {
-  const dx = b.x - LITTLE_DOOR.cx;
-  const dy = b.y - LITTLE_DOOR.cy;
-  const along = dx * LITTLE_DOOR.ux + dy * LITTLE_DOOR.uy;
-  const side = Math.abs(dx * LITTLE_DOOR.px + dy * LITTLE_DOOR.py);
-  return along > -6 && along < LITTLE_DOOR.depth + 8 && side < LITTLE_DOOR.halfSpan + 4;
+/** Check if any active ball is close to a target segment (prevents pop-up ejection when spawning targets). */
+function isBallNearSeg(balls, a, b, margin = 8) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  for (let i = 0; i < balls.length; i++) {
+    const ball = balls[i];
+    if (!ball || ball.layer !== 0 || ball.scoopId) continue;
+    let t = len2 > 0 ? ((ball.x - a[0]) * dx + (ball.y - a[1]) * dy) / len2 : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const cx = a[0] + dx * t;
+    const cy = a[1] + dy * t;
+    const reach = (ball.r || R_NORMAL) + 6 + margin;
+    if (Math.hypot(ball.x - cx, ball.y - cy) < reach) return true;
+  }
+  return false;
 }
 
 export function stepAliceTable(game, events) {
@@ -324,20 +401,26 @@ export function stepAliceTable(game, events) {
   game.world.outlaneSaveLeft = saveActive;
   game.world.outlaneSaveRight = saveActive;
 
-  // 2. Keep shrunk balls shrunk while inside the Garden alcove + gentle exit nudge if stalled inside
+  // 2. Any ball inside the Garden alcove ALWAYS targets r=10 until it is out + gentle exit nudge if stalled
   let anyInGarden = false;
   for (let i = 0; i < game.world.balls.length; i++) {
     const b = game.world.balls[i];
     if (b.layer === 0 && !b.scoopId && isInsideGardenAlcove(b)) {
       anyInGarden = true;
-      if ((b.r || R_NORMAL) <= R_SHRUNK + 0.6) {
-        b.targetR = R_SHRUNK;
-      }
+      b.targetR = R_SHRUNK;
+      b.kickScale = 1.15;
+      b.rSpeed = Math.max(b.rSpeed || 12, 12);
+      b.alcoveHeld = true;
       // If ball slows down deep inside the garden, gently roll it back out through the Little Door
       const outwardV = -(b.vx * LITTLE_DOOR.ux + b.vy * LITTLE_DOOR.uy);
       if (outwardV < 55 && Math.hypot(b.vx, b.vy) < 110) {
         b.vx -= LITTLE_DOOR.ux * 220 * STEP;
         b.vy -= LITTLE_DOOR.uy * 220 * STEP;
+      }
+    } else if (b.alcoveHeld) {
+      b.alcoveHeld = false;
+      if (ts.sizeMode === 'normal') {
+        resetBallSize(b, false);
       }
     }
   }
@@ -349,20 +432,60 @@ export function stepAliceTable(game, events) {
     } else {
       ts.sizeTimer = Math.max(0, ts.sizeTimer - STEP);
       if (ts.sizeTimer === 0) {
+        const wasShrunk = ts.sizeMode === 'shrunk';
         ts.sizeMode = 'normal';
         for (let i = 0; i < game.world.balls.length; i++) {
           resetBallSize(game.world.balls[i], false);
+        }
+        // Rank 2 ("Drink Me") step 1 is tied to the shrink timer: reset when shrink ends
+        if (
+          wasShrunk &&
+          game.missions &&
+          game.missions.phase === 'active' &&
+          game.missions.rankIndex === 1 &&
+          game.missions.progress === 1
+        ) {
+          game.missions.progress = 0;
+          game.missions.comboTimer = null;
         }
       }
     }
   }
 
-  // 4. Hopping White Rabbit timer (real play only, hops every ~6 s)
+  // Sync Rank 2 ("Drink Me") with the live shrink state & timer:
+  // If Rank 2 starts while the ball is ALREADY shrunk, advance immediately to step 1 (Little Door);
+  // keep Classic comboTimer locked to ts.sizeTimer, and reset if shrink expires.
+  if (
+    isRealPlay &&
+    game.missions &&
+    game.missions.phase === 'active' &&
+    game.missions.rankIndex === 1
+  ) {
+    if (game.missions.progress === 0 && ts.sizeMode === 'shrunk' && ts.sizeTimer > 2.0 && isLittleDoorLit(game)) {
+      game.missions.progress = 1;
+      game.missions.comboTimer = game.mode === 'classic' ? ts.sizeTimer : null;
+    } else if (game.missions.progress === 1) {
+      if (ts.sizeMode === 'shrunk' && ts.sizeTimer > 0) {
+        game.missions.comboTimer = game.mode === 'classic' ? ts.sizeTimer : null;
+      } else if (!isLittleDoorLit(game)) {
+        game.missions.progress = 0;
+        game.missions.comboTimer = null;
+      }
+    }
+  }
+
+  // 4. Hopping White Rabbit timer (real play only, hops every ~6 s; defers if a ball overlaps next spot)
   if (isRealPlay) {
     ts.rabbitHopTimer -= STEP;
     if (ts.rabbitHopTimer <= 0) {
-      ts.rabbitHopTimer = RABBIT_HOP_PERIOD;
-      ts.rabbitPos = (ts.rabbitPos + 1) % WHITE_RABBIT_IDS.length;
+      const nextPos = (ts.rabbitPos + 1) % WHITE_RABBIT_IDS.length;
+      const nextTg = game.world.geo.standTargets.find((tg) => tg.id === WHITE_RABBIT_IDS[nextPos]);
+      if (nextTg && isBallNearSeg(game.world.balls, nextTg.a, nextTg.b, 8)) {
+        ts.rabbitHopTimer = 0.25;
+      } else {
+        ts.rabbitHopTimer = RABBIT_HOP_PERIOD;
+        ts.rabbitPos = nextPos;
+      }
     }
   }
 
@@ -402,15 +525,22 @@ export function stepAliceTable(game, events) {
     ts.jackpotValue = 900;
   }
 
-  // 7. Reset Card Guard drop target bank after brief pause
+  // 7. Reset Card Guard drop target bank after brief pause (defer if any ball overlaps a guard)
   if (ts.dropResetTimer > 0) {
     ts.dropResetTimer -= STEP;
     if (ts.dropResetTimer <= 0) {
-      for (const id of CARD_GUARD_IDS) {
-        game.world.dropTargets[id] = false;
-        ts.rosesPainted[id] = false;
+      const blocked = game.world.geo.dropTargets.some((dtg) =>
+        isBallNearSeg(game.world.balls, dtg.a, dtg.b, 8),
+      );
+      if (blocked) {
+        ts.dropResetTimer = 0.25;
+      } else {
+        for (const id of CARD_GUARD_IDS) {
+          game.world.dropTargets[id] = false;
+          ts.rosesPainted[id] = false;
+        }
+        events.push({ kind: 'dropBankReset', bank: 'cardGuards' });
       }
-      events.push({ kind: 'dropBankReset', bank: 'cardGuards' });
     }
   }
 
@@ -446,8 +576,13 @@ export function stepAliceTable(game, events) {
 
 export function onAliceEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
-  const ball = ev.ballId ? game.world.balls.find((b) => b.id === ev.ballId) : game.world.balls[0];
-  const grownMult = ts.sizeMode === 'grown' || (ball && (ball.r || R_NORMAL) >= 15.5) ? 2 : 1;
+  const ball = ev.ballId
+    ? game.world.balls.find((b) => b.id === ev.ballId)
+    : game.world.balls.length === 1
+      ? game.world.balls[0]
+      : null;
+  // Per-ball x2 grown scoring based strictly on THIS ball's radius (never table-wide)
+  const grownMult = ball && (ball.r || R_NORMAL) >= 15.5 ? 2 : 1;
   const scoreHit = (pts) => {
     const val = Math.round(pts * grownMult);
     addScore(val);
@@ -468,7 +603,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     const pts = scoreHit(140);
     emitLabel('label.roseSave', pts, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'target' && ev.bank === 'whiteRabbit') {
-    const pts = scoreHit(185);
+    const pts = scoreHit(290);
     ts.lockLit = true;
     ts.rabbitHopTimer = RABBIT_HOP_PERIOD;
     ts.rabbitPos = (ts.rabbitPos + 1) % WHITE_RABBIT_IDS.length;
@@ -476,12 +611,12 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     emitLabel('label.whiteRabbit', pts, ev.x + 36, ev.y - 10);
     game.frameEvents.push({ kind: 'rabbitTick' });
   } else if (ev.kind === 'dropTarget' && ev.bank === 'cardGuards') {
-    const pts = scoreHit(145);
+    const pts = scoreHit(240);
     ts.rosesPainted[ev.id] = true;
     const allDown = CARD_GUARD_IDS.every((id) => game.world.dropTargets[id]);
     if (allDown) {
-      const bankPts = scoreHit(420);
-      ts.croquetValue = Math.min(1300, ts.croquetValue + 160);
+      const bankPts = scoreHit(700);
+      ts.croquetValue = Math.min(1800, ts.croquetValue + 200);
       ts.cardSaveLit = true;
       ts.cardSaveTimer = 22.0;
       ts.dropResetTimer = 0.7;
@@ -492,7 +627,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'chime', step: 1 });
     }
   } else if (ev.kind === 'scoop' && ev.id === 'hatterScoop') {
-    const pts = scoreHit(240);
+    const pts = scoreHit(390);
     emitLabel('label.hatterScoop', pts, ev.x + 20, ev.y - 24);
     game.frameEvents.push({ kind: 'teaClink' });
   } else if (ev.kind === 'scoop' && ev.id === 'rabbitHole') {
@@ -506,7 +641,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         game.frameEvents.push({ kind: 'jackpot' });
         game.awardExtraBallEligible();
       } else {
-        const pts = scoreHit(280);
+        const pts = scoreHit(440);
         emitLabel('label.rabbitHole', pts, ev.x + 28, ev.y - 24);
       }
     } else if (ts.lockLit) {
@@ -516,7 +651,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       ts.sizeTimer = 0;
       ts.lockLit = false;
       ts.locks = Math.min(3, ts.locks + 1);
-      const pts = scoreHit(340);
+      const pts = scoreHit(540);
       game.frameEvents.push({ kind: 'chime', step: ts.locks });
       if (ts.locks >= 3) {
         ts.multiball = true;
@@ -527,14 +662,14 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         resetAliceSizes(game, true);
         const needed = Math.max(0, 3 - game.world.balls.length);
         game.queueMultiball(needed);
-        const mbPts = scoreHit(800);
+        const mbPts = scoreHit(1250);
         emitLabel('label.rabbitMultiball', mbPts, 254, 330, true);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
         emitLabel('label.rabbitLocked', pts, ev.x + 26, ev.y - 24);
       }
     } else {
-      const pts = scoreHit(210);
+      const pts = scoreHit(340);
       emitLabel('label.rabbitHole', pts, ev.x + 26, ev.y - 24);
     }
   } else if (ev.kind === 'ramp' && ev.id === 'mushroomShrink') {
@@ -550,7 +685,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      const pts = scoreHit(350);
+      const pts = scoreHit(560);
       emitLabel('label.shrunk', pts, 196, 330);
     }
     ts.sizeMode = 'shrunk';
@@ -574,7 +709,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      const pts = scoreHit(350);
+      const pts = scoreHit(560);
       emitLabel('label.grown', pts, 310, 330);
     }
     ts.sizeMode = 'grown';
@@ -587,7 +722,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     }
   } else if (ev.kind === 'rollover' && ev.id === 'garden') {
     ts.gardenVisits++;
-    const pts = scoreHit(950);
+    const pts = scoreHit(1600);
     emitLabel('label.theGarden', pts, LITTLE_DOOR.cx - 10, LITTLE_DOOR.cy - 34, true);
     game.frameEvents.push({ kind: 'garden', x: ev.x, y: ev.y });
     game.notifyMissionEvent({ kind: 'garden', x: ev.x, y: ev.y });
@@ -598,9 +733,22 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       ts.cheshireCycleTimer = CHESHIRE_PERIOD;
       ts.cheshireHits++;
       syncDynamicSensors(game);
-      const pts = scoreHit(420);
+      const pts = scoreHit(680);
       emitLabel('label.cheshireGrin', pts, 244, 224, true);
       game.frameEvents.push({ kind: 'chime', step: 5 });
+      // Spotting Rank 2 ("Drink Me") step 0 must also shrink the ball so it can physically fit through the Little Door
+      if (
+        game.missions &&
+        game.missions.phase === 'active' &&
+        game.missions.rankIndex === 1 &&
+        game.missions.progress === 0
+      ) {
+        ts.sizeMode = 'shrunk';
+        ts.sizeDuration = game.mode === 'calm' ? 30.0 : 20.0;
+        ts.sizeTimer = ts.sizeDuration;
+        if (ball) setBallSizeTarget(ball, R_SHRUNK, 1.15);
+        game.frameEvents.push({ kind: 'sizeShrink', x: ev.x, y: ev.y });
+      }
       game.notifyMissionEvent({ kind: 'cheshireSpot' });
     }
   } else if (ev.kind === 'orbit') {

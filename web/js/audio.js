@@ -349,6 +349,7 @@ export function createAudio(initialEnabled = true) {
   function handleEvents(events) {
     if (!enabled || !unlocked || !events.length) return;
     let spinnerCount = 0;
+    let jackpotPlayed = false;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       switch (ev.kind) {
@@ -374,7 +375,10 @@ export function createAudio(initialEnabled = true) {
           playChime(ev.index + 1);
           break;
         case 'skillShot':
-          playJackpot();
+          if (!jackpotPlayed) {
+            playJackpot();
+            jackpotPlayed = true;
+          }
           break;
         case 'rampEnter':
           playRampWhoosh();
@@ -395,7 +399,10 @@ export function createAudio(initialEnabled = true) {
         case 'jackpot':
         case 'finaleJackpot':
         case 'extraBall':
-          playJackpot();
+          if (!jackpotPlayed) {
+            playJackpot();
+            jackpotPlayed = true;
+          }
           break;
         case 'spinnerTick':
           if (spinnerCount < 2) {

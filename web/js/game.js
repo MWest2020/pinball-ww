@@ -17,6 +17,7 @@ import {
   stepPhysics,
 } from './physics.js';
 import { getTable } from './tables/index.js';
+import { resetAliceSizes } from './tables/alice.js';
 import {
   createMissionState,
   handleMissionEvent,
@@ -225,14 +226,10 @@ function applyMissionTransition(game, res) {
       ts.cometGateTimer = Math.max(ts.cometGateTimer || 0, 8.0);
       ts.telescopeJackpotTimer = Math.max(ts.telescopeJackpotTimer, 15.0);
     } else if (game.tableId === 'alice') {
-      // "The Trial" finale: 2-ball, reset sizes to 14 on multiball start, jackpots on both mushroom ramps
-      ts.sizeMode = 'normal';
-      ts.sizeTimer = 0;
-      for (let i = 0; i < game.world.balls.length; i++) {
-        game.world.balls[i].r = R;
-        game.world.balls[i].targetR = R;
-        game.world.balls[i].kickScale = 1;
-      }
+      // "The Trial" finale: 2-ball with ~10 s multiball saver (like Lantern), safe size reset (spares Garden alcove balls)
+      ts.multiball = true;
+      ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
+      resetAliceSizes(game, true);
       const needed = Math.max(0, 2 - game.world.balls.length);
       if (needed > 0) game.queueMultiball(needed);
     }
@@ -246,7 +243,6 @@ function applyMissionTransition(game, res) {
       y: 310,
       important: true,
     });
-    game.frameEvents.push({ kind: 'jackpot' });
     game.frameEvents.push({
       kind: 'finaleJackpot',
       jackpot: res.jackpot,
@@ -459,11 +455,19 @@ function handleBallDrain(game, ballId) {
     return;
   }
 
-  // Classic mode: real ball lost
+  // Classic mode: real ball lost.
+  // Finale drain policy (consistent with Calm):
+  // - Calm has infinite balls and no Finale timer, so draining the last active playfield ball ends Finale via endFinale.
+  // - Classic has a 40 s Finale timer and finite balls: losing a non-last ball pauses the Finale timer while returning
+  //   so the timed Finale stays active into the next ball, whereas draining the LAST ball concludes the active Finale
+  //   via endFinale (emitting finaleEnd/finaleSummary & updating cycle) before gameover.
   game.drains++;
   game.frameEvents.push({ kind: 'drain', calm: false });
 
   if (game.ballNumber >= game.totalBalls) {
+    if (game.missions && game.missions.phase === 'finale') {
+      applyMissionTransition(game, endFinale(game.missions));
+    }
     game.phase = 'gameover';
     game.frameEvents.push({ kind: 'gameover', score: game.score });
   } else {
@@ -616,7 +620,7 @@ export function stepFixed(game, input = {}) {
         // Light the rollover lane
         if (!game.topLanes[ev.index]) {
           game.topLanes[ev.index] = true;
-          const laneLitEv = { kind: 'laneLit', index: ev.index, x: ev.x, y: ev.y };
+          const laneLitEv = { kind: 'laneLit', index: ev.index, x: ev.x, y: ev.y, ballId: ev.ballId };
           game.tableEntry.onEvent(game, laneLitEv, addScore, emitLabel);
           game.notifyMissionEvent(laneLitEv);
           if (game.topLanes[0] && game.topLanes[1] && game.topLanes[2]) {

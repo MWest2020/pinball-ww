@@ -400,7 +400,7 @@ test('Alice reachability from cradle: both mushroom ramps, orbit, rabbit hole, H
   assert.ok(best.littleDoor >= 3, `littleDoor (r=10) windows must be >= 3, got ${best.littleDoor}`);
 });
 
-test('no stuck grown ball across >= 20 seeds of bot play (no ball still > 3 s away from flipper/scoop/plunger)', () => {
+test('no stuck grown ball across >= 20 seeds of bot play (no autoNudge events and no ball still > 2.4 s)', () => {
   const SEEDS = 20;
   for (let s = 1; s <= SEEDS; s++) {
     const g = createGame('alice', 'calm', { seed: 300 + s });
@@ -408,6 +408,7 @@ test('no stuck grown ball across >= 20 seeds of bot play (no ball still > 3 s aw
     const r = createRng(s * 29);
     const stillTime = Object.create(null);
     let maxStill = 0;
+    let autoNudges = 0;
 
     // Run 35 s per seed with the ball kept grown (r=17) the entire time!
     const steps = Math.round(35 / STEP);
@@ -429,7 +430,10 @@ test('no stuck grown ball across >= 20 seeds of bot play (no ball still > 3 s aw
         inp.pullAmount = 0.2 + r() * 0.7;
       }
       g.frameEvents = [];
-      stepFixed(g, inp);
+      const ev = stepFixed(g, inp);
+      for (const e of ev) {
+        if (e.kind === 'autoNudge') autoNudges++;
+      }
 
       for (const b of g.world.balls) {
         if (b === g.world.plungerBall || b.scoopId || b.onFlipper || b.x > LANE_X - 6) {
@@ -445,7 +449,8 @@ test('no stuck grown ball across >= 20 seeds of bot play (no ball still > 3 s aw
         }
       }
     }
-    assert.ok(maxStill <= 3.0, `Seed ${300 + s}: grown r=17 ball was still for ${maxStill.toFixed(2)} s (> 3 s)`);
+    assert.equal(autoNudges, 0, `Seed ${300 + s}: grown r=17 ball triggered ${autoNudges} autoNudge event(s)`);
+    assert.ok(maxStill <= 2.4, `Seed ${300 + s}: grown r=17 ball was still for ${maxStill.toFixed(2)} s (> 2.4 s)`);
     assert.equal(g.world.resets, 0, `Seed ${300 + s}: grown ball caused ${g.world.resets} out-of-bounds resets`);
   }
 });

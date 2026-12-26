@@ -3,7 +3,13 @@
 // rose red, hedge green, soft gold. Zero film references; no letters or numbers on cards.
 
 import { W, H, XL, LANE_X, XC } from '../physics.js';
-import { LITTLE_DOOR, WHITE_RABBIT_IDS, CARD_GUARD_IDS } from './alice.js';
+import { LITTLE_DOOR, WHITE_RABBIT_IDS, CARD_GUARD_IDS, isLittleDoorLit } from './alice.js';
+
+/** Pure arc-length helper for the pocket-watch size ring: Calm shows a full steady ring (no countdown sweep). */
+export function getAliceSizeRingArc(mode, frac) {
+  if (mode === 'calm') return Math.PI * 2;
+  return Math.PI * 2 * Math.max(0, Math.min(1, frac));
+}
 
 // Precomputed deterministic gentle Trial Finale drifting cards (calm, no flashing)
 const TRIAL_CARDS = Object.freeze([
@@ -267,19 +273,220 @@ export function drawAliceCentreArt(g, pal) {
   }
 }
 
-/** Pre-rendered static Alice playfield details: Little Door & Garden paving, Rabbit Hole hedge, rose beds. */
+// 4 Mad Tea-Party teacup insert positions matching Rank 4's moving seat sequence:
+// 0: mushroomShrink, 1: orbits, 2: mushroomGrow, 3: hatterScoop
+export const TEA_PARTY_SEATS = Object.freeze([
+  Object.freeze({ x: 192, y: 468, shot: 'mushroomShrink' }),
+  Object.freeze({ x: 64, y: 344, shot: 'orbits' }),
+  Object.freeze({ x: 316, y: 468, shot: 'mushroomGrow' }),
+  Object.freeze({ x: 152, y: 562, shot: 'scoop' }),
+]);
+
+/** Draw an engraved Victorian porcelain teacup + saucer floor insert (lit seat glows warm gold). */
+function drawTeacupInsert(g, x, y, state, pulse, pal, sprites) {
+  // state: 'idle' | 'done' | 'active'
+  g.save();
+  g.translate(x, y);
+  if (state === 'active') {
+    g.globalAlpha = pulse * 0.85;
+    g.drawImage(sprites.warm, -24, -24, 48, 48);
+    g.globalAlpha = 1;
+  } else if (state === 'done') {
+    g.globalAlpha = 0.35;
+    g.drawImage(sprites.warm, -18, -18, 36, 36);
+    g.globalAlpha = 1;
+  }
+
+  // Porcelain saucer
+  g.beginPath();
+  g.ellipse(0, 6.5, 13.5, 4.4, 0, 0, Math.PI * 2);
+  g.fillStyle = state === 'active' ? '#fff7dc' : state === 'done' ? '#f2e0aa' : 'rgba(245, 238, 218, 0.72)';
+  g.fill();
+  g.strokeStyle = state === 'active' ? pal.accent : pal.ink;
+  g.lineWidth = state === 'active' ? 1.6 : 1.1;
+  g.stroke();
+
+  // Teacup curved handle on right
+  g.beginPath();
+  g.arc(9.2, 0.5, 4.2, -Math.PI * 0.55, Math.PI * 0.55);
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 2.0;
+  g.stroke();
+  g.strokeStyle = state === 'active' ? '#fff4d0' : '#f4ecd6';
+  g.lineWidth = 1.0;
+  g.stroke();
+
+  // Teacup bowl
+  g.beginPath();
+  g.moveTo(-9.5, -4);
+  g.quadraticCurveTo(-9, 6.2, 0, 6.2);
+  g.quadraticCurveTo(9, 6.2, 9.5, -4);
+  g.closePath();
+  g.fillStyle = state === 'active' ? '#fff7e0' : state === 'done' ? '#ebd69c' : '#efe7d2';
+  g.fill();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.3;
+  g.stroke();
+
+  // Rim & warm amber tea inside
+  g.beginPath();
+  g.ellipse(0, -4, 9.5, 2.8, 0, 0, Math.PI * 2);
+  g.fillStyle = state === 'active' ? '#e6a83a' : state === 'done' ? '#c89b44' : 'rgba(130, 96, 54, 0.45)';
+  g.fill();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.1;
+  g.stroke();
+
+  // Delicate rising steam curls on the lit teacup seat
+  if (state === 'active') {
+    g.strokeStyle = 'rgba(255, 248, 224, 0.85)';
+    g.lineWidth = 1.4;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(-3, -9);
+    g.quadraticCurveTo(-5, -13, -2, -16);
+    g.moveTo(3, -9.5);
+    g.quadraticCurveTo(5, -13.5, 2, -16.5);
+    g.stroke();
+  }
+  g.restore();
+}
+
+/** Draw a real layered storybook rose bloom (white when unpainted, rich painted crimson when dropped). */
+function drawRoseShape(g, x, y, painted, flash, pal, sprites) {
+  if (painted || flash > 0.1) {
+    g.globalAlpha = Math.max(painted ? 0.55 : 0, flash * 0.85);
+    g.drawImage(sprites.warm, x - 20, y - 20, 40, 40);
+    g.globalAlpha = 1;
+  }
+  g.save();
+  g.translate(x, y);
+
+  // 3 pointed green calyx leaves peeking out behind the rose
+  g.fillStyle = '#3f6340';
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 0.9;
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2 + 0.4;
+    g.save();
+    g.rotate(a);
+    g.beginPath();
+    g.moveTo(6, -2.6);
+    g.quadraticCurveTo(13.5, 0, 6, 2.6);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
+
+  // 5 scalloped outer rose petals
+  const outerCol = flash > 0.2 ? '#fff4ea' : painted ? pal.roseRed : '#faf5e8';
+  const innerCol = flash > 0.2 ? '#ffffff' : painted ? '#de575c' : '#f1e9d4';
+  const budCol = painted ? '#f8b5ae' : '#e4dac0';
+
+  g.fillStyle = outerCol;
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.15;
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 - Math.PI * 0.5;
+    g.beginPath();
+    g.arc(Math.cos(a) * 4.5, Math.sin(a) * 4.5, 5.2, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+
+  // 5 offset inner cupped petals
+  g.fillStyle = innerCol;
+  g.lineWidth = 1.0;
+  for (let k = 0; k < 5; k++) {
+    const a = ((k + 0.5) / 5) * Math.PI * 2 - Math.PI * 0.5;
+    g.beginPath();
+    g.arc(Math.cos(a) * 2.5, Math.sin(a) * 2.5, 3.6, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+
+  // Tight spiral centre rosebud
+  g.beginPath();
+  g.arc(0, 0, 2.3, 0, Math.PI * 2);
+  g.fillStyle = budCol;
+  g.fill();
+  g.strokeStyle = painted ? 'rgba(120, 22, 28, 0.72)' : 'rgba(36, 41, 35, 0.42)';
+  g.lineWidth = 0.9;
+  g.beginPath();
+  g.arc(0, 0, 1.4, 0, Math.PI * 1.55);
+  g.stroke();
+
+  g.restore();
+}
+
+/** Draw a bent playing-card croquet arch over an orbit entry during Rank 5 ("The Queen's Croquet"). */
+function drawCroquetCardArch(g, cx, cy, spanHalf, suit, lit, pulse, pal, sprites) {
+  g.save();
+  g.translate(cx, cy);
+  if (lit) {
+    g.globalAlpha = pulse * 0.78;
+    g.drawImage(sprites.warm, -spanHalf - 16, -34, (spanHalf + 16) * 2, 56);
+    g.globalAlpha = 1;
+  }
+
+  // Soft shadow underneath the standing bent card hoop
+  g.beginPath();
+  g.arc(0, 8, spanHalf, Math.PI, 0, false);
+  g.strokeStyle = 'rgba(20, 28, 20, 0.28)';
+  g.lineWidth = 10;
+  g.lineCap = 'butt';
+  g.stroke();
+
+  // Bent parchment playing card forming a standing hoop over the orbit lane
+  g.beginPath();
+  g.arc(0, 4, spanHalf, Math.PI, 0, false);
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 13.5;
+  g.stroke();
+
+  g.beginPath();
+  g.arc(0, 4, spanHalf, Math.PI, 0, false);
+  g.strokeStyle = lit ? '#fff8e2' : '#faf4e4';
+  g.lineWidth = 10.5;
+  g.stroke();
+
+  // Inner antique gold card frame border
+  g.beginPath();
+  g.arc(0, 4, spanHalf, Math.PI + 0.12, -0.12, false);
+  g.strokeStyle = lit ? pal.accent : 'rgba(184, 146, 70, 0.58)';
+  g.lineWidth = 1.6;
+  g.stroke();
+
+  // Two small ground-post feet anchoring the card arch to the croquet lawn
+  for (const fx of [-spanHalf, spanHalf]) {
+    g.beginPath();
+    g.arc(fx, 4, 4.2, 0, Math.PI * 2);
+    g.fillStyle = pal.accent;
+    g.fill();
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 1.2;
+    g.stroke();
+  }
+
+  // Geometric suit pip on the crown of the card arch (NO letters or numbers!)
+  drawSuitPip(g, 0, 4 - spanHalf, 4.4, suit);
+  g.restore();
+}
+
+/** Pre-rendered static Alice playfield details: Little Door & Garden paving, Rabbit Hole hedge, distinct shrink/grow floor inserts, rose beds. */
 export function drawAliceStaticFeatures(g, def) {
   const pal = def.palette;
 
-  // 1. Overhanging hedge & burrow track around the upper-left Rabbit Hole (142, 394)
+  // 1. Overhanging hedge & burrow track around the upper-left Rabbit Hole (158, 398)
   g.save();
   // Underground burrow dashed trail (illuminated dynamically when ball goes down the hole!)
   g.setLineDash([5, 5]);
   g.strokeStyle = 'rgba(46, 64, 45, 0.34)';
   g.lineWidth = 4;
   g.beginPath();
-  g.moveTo(142, 394);
-  g.bezierCurveTo(96, 418, 92, 466, 138, 458);
+  g.moveTo(158, 398);
+  g.bezierCurveTo(114, 420, 110, 466, 154, 458);
   g.stroke();
   g.setLineDash([]);
 
@@ -288,9 +495,9 @@ export function drawAliceStaticFeatures(g, def) {
   g.strokeStyle = pal.ink;
   g.lineWidth = 1.3;
   for (const [hx, hy, hr] of [
-    [120, 372, 14],
-    [138, 364, 16],
-    [156, 370, 13],
+    [136, 376, 14],
+    [154, 368, 16],
+    [172, 374, 13],
   ]) {
     g.beginPath();
     g.arc(hx, hy, hr, Math.PI * 0.9, Math.PI * 2.1);
@@ -299,31 +506,126 @@ export function drawAliceStaticFeatures(g, def) {
   }
   g.restore();
 
-  // 2. THE LITTLE DOOR & ROSE GARDEN alcove (upper right)
+  // 2. DISTINCT FLOOR INSERTS below the shrink (small ball) and grow (big ball) mushroom entrances!
   g.save();
-  const { leftPost, rightPost, leftBack, rightBack, cx, cy, ux, uy, px, py } = LITTLE_DOOR;
-  // Soft emerald garden floor inside the alcove
+  // Shrink floor medallion below mushroomShrink [218, 416] -> (218, 444)
+  {
+    const sx = 218;
+    const sy = 444;
+    g.beginPath();
+    g.arc(sx, sy, 15.5, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(243, 236, 216, 0.88)';
+    g.fill();
+    g.strokeStyle = '#3f6a46';
+    g.lineWidth = 2.6;
+    g.stroke();
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 1.0;
+    g.stroke();
+    // Small steel ball icon in center
+    g.beginPath();
+    g.arc(sx, sy, 4.3, 0, Math.PI * 2);
+    g.fillStyle = '#556578';
+    g.fill();
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 1.1;
+    g.stroke();
+    g.beginPath();
+    g.arc(sx - 1.3, sy - 1.3, 1.3, 0, Math.PI * 2);
+    g.fillStyle = '#ffffff';
+    g.fill();
+    // Inward-pointing shrink chevrons (> o <)
+    g.strokeStyle = '#2f5a38';
+    g.lineWidth = 1.8;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(sx - 11.5, sy - 3.5);
+    g.lineTo(sx - 7.5, sy);
+    g.lineTo(sx - 11.5, sy + 3.5);
+    g.moveTo(sx + 11.5, sy - 3.5);
+    g.lineTo(sx + 7.5, sy);
+    g.lineTo(sx + 11.5, sy + 3.5);
+    g.stroke();
+  }
+  // Grow floor medallion below mushroomGrow [290, 416] -> (290, 444)
+  {
+    const gx = 290;
+    const gy = 444;
+    g.beginPath();
+    g.arc(gx, gy, 15.5, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(248, 236, 224, 0.90)';
+    g.fill();
+    g.strokeStyle = pal.roseRed;
+    g.lineWidth = 2.6;
+    g.stroke();
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 1.0;
+    g.stroke();
+    // Large steel ball icon in center
+    g.beginPath();
+    g.arc(gx, gy, 8.2, 0, Math.PI * 2);
+    g.fillStyle = '#556578';
+    g.fill();
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.beginPath();
+    g.arc(gx - 2.6, gy - 2.6, 2.4, 0, Math.PI * 2);
+    g.fillStyle = '#ffffff';
+    g.fill();
+    // Outward-pointing grow chevrons (< O >)
+    g.strokeStyle = pal.roseRed;
+    g.lineWidth = 1.8;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(gx - 10.2, gy - 3.5);
+    g.lineTo(gx - 13.5, gy);
+    g.lineTo(gx - 10.2, gy + 3.5);
+    g.moveTo(gx + 10.2, gy - 3.5);
+    g.lineTo(gx + 13.5, gy);
+    g.lineTo(gx + 10.2, gy + 3.5);
+    g.stroke();
+  }
+  g.restore();
+
+  // 3. THE LITTLE DOOR & ROSE GARDEN alcove (right-mid meadow, clear of ramp wireforms!)
+  g.save();
+  const { leftPost, rightPost, leftBack, rightBack, leftFunnel, rightFunnel, cx, cy, ux, uy, px, py } = LITTLE_DOOR;
+  // Soft emerald garden floor inside the alcove + short funnel threshold
+  g.beginPath();
+  g.moveTo(leftFunnel[0], leftFunnel[1]);
+  g.lineTo(leftPost[0], leftPost[1]);
+  g.lineTo(leftBack[0], leftBack[1]);
+  g.lineTo(rightBack[0], rightBack[1]);
+  g.lineTo(rightPost[0], rightPost[1]);
+  g.lineTo(rightFunnel[0], rightFunnel[1]);
+  g.closePath();
+  g.fillStyle = 'rgba(72, 118, 70, 0.24)';
+  g.fill();
+
   g.beginPath();
   g.moveTo(leftPost[0], leftPost[1]);
   g.lineTo(leftBack[0], leftBack[1]);
   g.lineTo(rightBack[0], rightBack[1]);
   g.lineTo(rightPost[0], rightPost[1]);
   g.closePath();
-  g.fillStyle = 'rgba(72, 118, 70, 0.34)';
+  g.fillStyle = 'rgba(72, 118, 70, 0.36)';
   g.fill();
 
-  // Small arched Little Door insert right across the 24 u entrance!
+  // Small arched Little Door insert right across the 26.4 u entrance!
   const doorAngle = Math.atan2(py, px);
   g.save();
   g.translate(cx, cy);
   g.rotate(doorAngle);
   g.beginPath();
-  g.moveTo(-10, 4);
-  g.lineTo(-10, -8);
-  g.arc(0, -8, 10, Math.PI, 0, false);
-  g.lineTo(10, 4);
+  g.moveTo(-11, 4);
+  g.lineTo(-11, -8);
+  g.arc(0, -8, 11, Math.PI, 0, false);
+  g.lineTo(11, 4);
   g.closePath();
-  g.fillStyle = 'rgba(184, 146, 70, 0.42)';
+  g.fillStyle = 'rgba(184, 146, 70, 0.48)';
   g.fill();
   g.strokeStyle = pal.ink;
   g.lineWidth = 1.6;
@@ -332,16 +634,16 @@ export function drawAliceStaticFeatures(g, def) {
   g.strokeStyle = 'rgba(36, 41, 35, 0.42)';
   g.lineWidth = 1.0;
   g.beginPath();
-  g.moveTo(-3.5, -16);
-  g.lineTo(-3.5, 4);
-  g.moveTo(3.5, -16);
-  g.lineTo(3.5, 4);
+  g.moveTo(-3.8, -17);
+  g.lineTo(-3.8, 4);
+  g.moveTo(3.8, -17);
+  g.lineTo(3.8, 4);
   g.stroke();
   g.restore();
 
   // Tiny garden flowerbed dots at the back of the alcove
-  const gx = cx + ux * 46;
-  const gy = cy + uy * 46;
+  const gx = cx + ux * 36;
+  const gy = cy + uy * 36;
   for (const [off, col] of [[-8, pal.roseRed], [0, '#f4d98c'], [8, pal.roseRed]]) {
     g.beginPath();
     g.arc(gx + px * off, gy + py * off, 3.6, 0, Math.PI * 2);
@@ -353,16 +655,16 @@ export function drawAliceStaticFeatures(g, def) {
   }
   g.restore();
 
-  // 3. Leafy calyx rings around the 5 rose inserts on the right
+  // 4. Leafy shadow beds around the 5 rose inserts on the right
   for (const rose of def.roseInserts) {
     g.beginPath();
-    g.arc(rose.x, rose.y, 11.5, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(63, 95, 62, 0.28)';
+    g.arc(rose.x, rose.y, 12.5, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(63, 95, 62, 0.24)';
     g.fill();
   }
 }
 
-/** Draw the shared Caterpillar's Mushroom cap crest onto the elevated ramp overlay canvas. */
+/** Draw Tenniel's plain 1865 wood-engraving field mushroom cap (NO toadstool spots!) onto the elevated ramp overlay canvas. */
 export function drawAliceRampsOverlay(rctx, def) {
   const pal = def.palette;
   const { x: mx, y: my } = def.mushroomCrest;
@@ -370,39 +672,39 @@ export function drawAliceRampsOverlay(rctx, def) {
   rctx.save();
   // Subtle drop shadow under mushroom cap
   rctx.beginPath();
-  rctx.ellipse(mx + 3, my + 7, 52, 22, 0, Math.PI, Math.PI * 2);
-  rctx.ellipse(mx + 3, my + 7, 52, 8, 0, 0, Math.PI);
-  rctx.fillStyle = 'rgba(20, 28, 20, 0.24)';
+  rctx.ellipse(mx + 3, my + 7, 54, 22, 0, Math.PI, Math.PI * 2);
+  rctx.ellipse(mx + 3, my + 7, 54, 9, 0, 0, Math.PI);
+  rctx.fillStyle = 'rgba(20, 28, 20, 0.22)';
   rctx.fill();
 
   // Cream underside gills
   rctx.beginPath();
-  rctx.ellipse(mx, my + 2, 48, 10, 0, 0, Math.PI * 2);
-  rctx.fillStyle = '#ede4c8';
+  rctx.ellipse(mx, my + 2, 50, 11, 0, 0, Math.PI * 2);
+  rctx.fillStyle = '#e9e0c5';
   rctx.fill();
   rctx.strokeStyle = pal.ink;
   rctx.lineWidth = 1.4;
   rctx.stroke();
 
-  // Fine engraved gill lines
-  rctx.strokeStyle = 'rgba(36, 41, 35, 0.36)';
-  rctx.lineWidth = 0.9;
-  for (let i = -6; i <= 6; i++) {
+  // Fine engraved radiating gill lines (Tenniel pen-and-ink style)
+  rctx.strokeStyle = 'rgba(36, 41, 35, 0.42)';
+  rctx.lineWidth = 0.85;
+  for (let i = -8; i <= 8; i++) {
     rctx.beginPath();
-    rctx.moveTo(mx + i * 3, my + 1);
-    rctx.lineTo(mx + i * 7, my + 8);
+    rctx.moveTo(mx + i * 2.5, my + 1);
+    rctx.lineTo(mx + i * 5.8, my + 9.5);
     rctx.stroke();
   }
 
-  // Storybook ochre-rose mushroom cap arching over BOTH ramp stalks
-  const capGrad = rctx.createLinearGradient(mx - 48, my - 26, mx + 48, my + 4);
-  capGrad.addColorStop(0, '#c89b4c'); // left shrink side: warm golden ochre
-  capGrad.addColorStop(0.5, '#d6b062');
-  capGrad.addColorStop(1, '#c4644e'); // right grow side: warm storybook russet-rose
+  // Tenniel's plain field-mushroom domed cap: warm ivory-parchment to soft taupe-cream (NO polka-dot spots!)
+  const capGrad = rctx.createLinearGradient(mx - 50, my - 30, mx + 50, my + 4);
+  capGrad.addColorStop(0, '#ebe2c9');
+  capGrad.addColorStop(0.55, '#dfd2b2');
+  capGrad.addColorStop(1, '#c3b28e');
   rctx.beginPath();
-  rctx.moveTo(mx - 50, my + 2);
-  rctx.bezierCurveTo(mx - 46, my - 34, mx + 46, my - 34, mx + 50, my + 2);
-  rctx.quadraticCurveTo(mx, my - 5, mx - 50, my + 2);
+  rctx.moveTo(mx - 52, my + 2);
+  rctx.bezierCurveTo(mx - 48, my - 36, mx + 48, my - 36, mx + 52, my + 2);
+  rctx.quadraticCurveTo(mx, my - 6, mx - 52, my + 2);
   rctx.closePath();
   rctx.fillStyle = capGrad;
   rctx.fill();
@@ -410,32 +712,40 @@ export function drawAliceRampsOverlay(rctx, def) {
   rctx.lineWidth = 1.8;
   rctx.stroke();
 
-  // Engraved cream spots + fine ink hatching along right slope
-  rctx.fillStyle = 'rgba(246, 240, 222, 0.72)';
-  for (const [sx, sy, sr] of [
-    [-26, -10, 4.5],
-    [-8, -17, 5.2],
-    [14, -15, 4.8],
-    [30, -8, 4.0],
-  ]) {
+  // Fine 1860s wood-engraving contour hatching lines across the plain mushroom cap (replaces toadstool spots!)
+  rctx.strokeStyle = 'rgba(36, 41, 35, 0.26)';
+  rctx.lineWidth = 0.85;
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8;
+    const x1 = mx + 6 + t * 38;
+    const y1 = my - 23 + t * 18;
+    const x2 = mx + 12 + t * 34;
+    const y2 = my - 11 + t * 11;
     rctx.beginPath();
-    rctx.arc(mx + sx, my + sy, sr, 0, Math.PI * 2);
-    rctx.fill();
-    rctx.strokeStyle = 'rgba(36, 41, 35, 0.30)';
-    rctx.lineWidth = 0.9;
+    rctx.moveTo(x1, y1);
+    rctx.lineTo(x2, y2);
     rctx.stroke();
   }
-
-  // Tiny botanical shrink (small circle) on left cap edge, grow (large circle) on right cap edge
-  rctx.fillStyle = pal.cream;
-  rctx.strokeStyle = pal.ink;
-  rctx.lineWidth = 1.3;
+  // Delicate crown contour highlight
+  rctx.strokeStyle = 'rgba(255, 252, 240, 0.65)';
+  rctx.lineWidth = 1.4;
   rctx.beginPath();
-  rctx.arc(mx - 36, my - 3, 3.2, 0, Math.PI * 2);
+  rctx.moveTo(mx - 34, my - 13);
+  rctx.quadraticCurveTo(mx - 10, my - 24, mx + 14, my - 21);
+  rctx.stroke();
+
+  // Subtle botanical size cues at left/right cap edges (small bead left, larger bead right)
+  rctx.fillStyle = '#4c7351';
+  rctx.strokeStyle = pal.ink;
+  rctx.lineWidth = 1.2;
+  rctx.beginPath();
+  rctx.arc(mx - 36, my - 4, 3.0, 0, Math.PI * 2);
   rctx.fill();
   rctx.stroke();
+
+  rctx.fillStyle = pal.roseRed;
   rctx.beginPath();
-  rctx.arc(mx + 35, my - 4, 5.8, 0, Math.PI * 2);
+  rctx.arc(mx + 35, my - 5, 5.4, 0, Math.PI * 2);
   rctx.fill();
   rctx.stroke();
 
@@ -519,15 +829,16 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.restore();
   }
 
-  // 2. Gentle size-state insert inside the centre pocket-watch medallion (fades softly; no numeric timer in Calm!)
+  // 2. Gentle size-state insert inside the centre pocket-watch medallion (full non-countdown ring in Calm!)
   if (ts.sizeMode !== 'normal' && ts.sizeTimer > 0) {
     const frac = Math.max(0, Math.min(1, ts.sizeTimer / (ts.sizeDuration || 20)));
     const isShrunk = ts.sizeMode === 'shrunk';
     const col = isShrunk ? '#4c7351' : pal.roseRed;
+    const sweep = getAliceSizeRingArc(game.mode, frac);
     g.save();
-    g.globalAlpha = 0.25 + frac * 0.55;
+    g.globalAlpha = game.mode === 'calm' ? 0.55 : 0.25 + frac * 0.55;
     g.beginPath();
-    g.arc(XC, 588, isShrunk ? 26 : 38, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
+    g.arc(XC, 588, isShrunk ? 26 : 38, -Math.PI * 0.5, -Math.PI * 0.5 + sweep);
     g.strokeStyle = col;
     g.lineWidth = 5;
     g.lineCap = 'round';
@@ -543,10 +854,31 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.restore();
   }
 
+  // 2b. 4 Mad Tea-Party teacup inserts at the tea-party shots (lit teacup moves round during Rank 4!)
+  const inTeaParty = ms && ms.phase === 'active' && ms.rankIndex === 3;
+  for (let i = 0; i < TEA_PARTY_SEATS.length; i++) {
+    const seat = TEA_PARTY_SEATS[i];
+    const seatState = inTeaParty
+      ? i === ms.progress
+        ? 'active'
+        : i < ms.progress
+          ? 'done'
+          : 'idle'
+      : 'idle';
+    drawTeacupInsert(g, seat.x, seat.y, seatState, pulse, pal, sprites);
+  }
+
+  // 2c. Rank 5 ("The Queen's Croquet") bent playing-card arches over BOTH orbit entries!
+  if (ms && ms.phase === 'active' && ms.rankIndex === 4) {
+    const archesLit = ms.progress >= 1;
+    drawCroquetCardArch(g, 56, 304, 24, 0, archesLit, pulse, pal, sprites);
+    drawCroquetCardArch(g, 452, 304, 24, 2, archesLit, pulse, pal, sprites);
+  }
+
   // 3. Rabbit-Hole 3-lock pips & visible underground subway glow when ball travels down the hole
   for (let i = 0; i < 3; i++) {
-    const px = 116 + i * 26;
-    const py = 428;
+    const px = 132 + i * 26;
+    const py = 432;
     const lit = ts.multiball || i < ts.locks;
     if (lit) {
       g.globalAlpha = 0.45;
@@ -566,8 +898,8 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     // Glowing orb moving down the rabbit burrow curve!
     const u = ts.subwayProg;
     const t = 1 - u;
-    const sx = t * t * t * 142 + 3 * t * t * u * 96 + 3 * t * u * u * 92 + u * u * u * 142;
-    const sy = t * t * t * 394 + 3 * t * t * u * 418 + 3 * t * u * u * 466 + u * u * u * 394;
+    const sx = t * t * t * 158 + 3 * t * t * u * 114 + 3 * t * u * u * 110 + u * u * u * 158;
+    const sy = t * t * t * 398 + 3 * t * t * u * 420 + 3 * t * u * u * 466 + u * u * u * 398;
     g.globalAlpha = 0.85;
     g.drawImage(sprites.warm, sx - 26, sy - 26, 52, 52);
     g.beginPath();
@@ -580,59 +912,92 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
   // Glowing lock / Super Jackpot ring on the Rabbit Hole
   if (ts.lockLit || ts.superJackpotLit) {
     g.globalAlpha = pulse;
-    g.drawImage(sprites.warm, 142 - 34, 394 - 34, 68, 68);
+    g.drawImage(sprites.warm, 158 - 34, 398 - 34, 68, 68);
     g.beginPath();
-    g.arc(142, 394, 26 + (reducedMotion ? 0 : Math.sin(time * 6) * 2.5), 0, Math.PI * 2);
+    g.arc(158, 398, 26 + (reducedMotion ? 0 : Math.sin(time * 6) * 2.5), 0, Math.PI * 2);
     g.strokeStyle = ts.superJackpotLit ? pal.roseRed : pal.accent;
     g.lineWidth = 3.2;
     g.stroke();
     g.globalAlpha = 1;
   }
 
-  // 4. Hopping White Rabbit stand-up target (only the active position is shown!)
+  // 4. Hopping White Rabbit stand-up target (1.5x bigger, 3 positions really apart, faces inward!)
   const activeRabbitId = WHITE_RABBIT_IDS[ts.rabbitPos];
   const rabbitTg = geo.standTargets.find((tg) => tg.id === activeRabbitId);
   if (rabbitTg) {
     const mx = (rabbitTg.a[0] + rabbitTg.b[0]) * 0.5;
     const my = (rabbitTg.a[1] + rabbitTg.b[1]) * 0.5;
     const fl = targetFlash[rabbitTg.id] || 0;
-    const hopBob = reducedMotion ? 0 : Math.abs(Math.sin(time * 4.2)) * 2.4;
-    // Draw storybook White Rabbit silhouette + gold pocket watch facing inward
+    const hopBob = reducedMotion ? 0 : Math.abs(Math.sin(time * 4.2)) * 3.0;
+    const faceDir = mx < XC ? 1 : -1;
+    // Draw storybook White Rabbit silhouette + gold pocket watch at 1.5x scale facing inward
     g.save();
-    g.translate(mx + (mx < 100 ? 12 : 0), my - hopBob);
-    g.globalAlpha = 0.52 + fl * 0.48;
-    g.drawImage(sprites.warm, -22, -22, 44, 44);
+    g.translate(mx + faceDir * (mx < 60 ? 16 : 6), my - hopBob);
+    g.scale(faceDir * 1.5, 1.5);
+    g.globalAlpha = 0.58 + fl * 0.42;
+    g.drawImage(sprites.warm, -24, -24, 48, 48);
     g.globalAlpha = 1;
-    // Long upright rabbit ears
+    // Long upright rabbit ears with soft inner pink
     g.fillStyle = fl > 0.15 ? '#ffffff' : '#faf6ea';
     g.strokeStyle = pal.ink;
-    g.lineWidth = 1.4;
+    g.lineWidth = 1.25;
     g.beginPath();
-    g.ellipse(-3.5, -12, 3.0, 8.2, -0.18, 0, Math.PI * 2);
+    g.ellipse(-3.6, -12.5, 3.1, 8.6, -0.18, 0, Math.PI * 2);
     g.fill();
     g.stroke();
     g.beginPath();
-    g.ellipse(3.5, -12, 3.0, 8.2, 0.18, 0, Math.PI * 2);
+    g.ellipse(3.6, -12.5, 3.1, 8.6, 0.18, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = 'rgba(218, 148, 146, 0.55)';
+    g.beginPath();
+    g.ellipse(-3.6, -12.2, 1.3, 5.2, -0.18, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.ellipse(3.6, -12.2, 1.3, 5.2, 0.18, 0, Math.PI * 2);
+    g.fill();
+    // Tweed-style waistcoat collar beneath head
+    g.fillStyle = '#8b6a42';
+    g.beginPath();
+    g.arc(0, 7.5, 6.2, Math.PI, 0, false);
+    g.closePath();
     g.fill();
     g.stroke();
     // Rabbit head
+    g.fillStyle = fl > 0.15 ? '#ffffff' : '#faf6ea';
     g.beginPath();
     g.arc(0, 0, 8.5, 0, Math.PI * 2);
     g.fill();
     g.stroke();
-    // Tiny pocket watch beside rabbit
+    // Expressive eye & nose dot
+    g.fillStyle = pal.ink;
     g.beginPath();
-    g.arc(9.5, 5, 4.2, 0, Math.PI * 2);
+    g.arc(3.2, -1.6, 1.2, 0, Math.PI * 2);
+    g.arc(7.2, 1.2, 1.1, 0, Math.PI * 2);
+    g.fill();
+    // Prominent antique-gold pocket watch held beside rabbit
+    g.beginPath();
+    g.arc(10.2, 5.2, 4.6, 0, Math.PI * 2);
     g.fillStyle = pal.accent;
     g.fill();
+    g.stroke();
+    g.beginPath();
+    g.arc(10.2, 5.2, 3.1, 0, Math.PI * 2);
+    g.fillStyle = '#fff9ea';
+    g.fill();
+    g.beginPath();
+    g.moveTo(10.2, 5.2);
+    g.lineTo(10.2, 2.8);
+    g.moveTo(10.2, 5.2);
+    g.lineTo(12.2, 5.6);
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 0.85;
     g.stroke();
     g.restore();
   }
 
-  // 5. Little Door glow when ball is shrunk (inviting the player through the 24 u door!)
-  const doorLit =
-    ts.sizeMode === 'shrunk' ||
-    (ms && ms.phase === 'active' && ms.rankIndex === 1 && ms.progress >= 1);
+  // 5. Little Door glow driven strictly by actual ball radii (lights iff a ball can fit!)
+  const doorLit = isLittleDoorLit(game);
   if (doorLit) {
     g.globalAlpha = pulse * 0.85;
     g.drawImage(sprites.warm, LITTLE_DOOR.cx - 32, LITTLE_DOOR.cy - 32, 64, 64);
@@ -647,7 +1012,7 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.globalAlpha = 1;
   }
 
-  // 6. Card-Guard 5 drop targets (upright playing cards, NO numbers or letters!) + 5 Painted Rose Inserts
+  // 6. Card-Guard 5 drop targets (upright playing cards, NO numbers or letters!) + 5 Real Painted Rose Shapes
   const croquetArches = ms && ms.phase === 'active' && ms.rankIndex === 4 && ms.progress >= 1;
   for (let i = 0; i < geo.dropTargets.length; i++) {
     const dtg = geo.dropTargets[i];
@@ -658,26 +1023,9 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     const my = (dtg.a[1] + dtg.b[1]) * 0.5;
     const rose = def.roseInserts[i];
 
-    // Rose insert: white when unlit, painted crimson red when card guard dropped!
+    // Real rose shape: parchment white when unpainted, painted crimson red when card guard dropped!
     if (rose) {
-      if (painted || fl > 0.1) {
-        g.globalAlpha = Math.max(painted ? 0.55 : 0, fl * 0.8);
-        g.drawImage(sprites.warm, rose.x - 18, rose.y - 18, 36, 36);
-        g.globalAlpha = 1;
-      }
-      g.beginPath();
-      g.arc(rose.x, rose.y, 8.2, 0, Math.PI * 2);
-      g.fillStyle = painted ? pal.roseRed : '#f7f3e8';
-      g.fill();
-      g.strokeStyle = pal.ink;
-      g.lineWidth = 1.4;
-      g.stroke();
-      // Subtle inner rose spiral swirl
-      g.beginPath();
-      g.arc(rose.x, rose.y, 4.2, 0, Math.PI * 1.65);
-      g.strokeStyle = painted ? 'rgba(255, 224, 218, 0.78)' : 'rgba(36, 41, 35, 0.30)';
-      g.lineWidth = 1.1;
-      g.stroke();
+      drawRoseShape(g, rose.x, rose.y, painted, fl, pal, sprites);
     }
 
     // Upright playing-card guard target (red/black geometric suit, NO numbers or letters)
@@ -724,8 +1072,8 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
   if (ts.cheshireTimer > 0) {
     const alpha = reducedMotion ? 1.0 : ts.cheshireAlpha;
     if (alpha > 0.02) {
-      const gx = 244;
-      const gy = 238;
+      const gx = 254;
+      const gy = 232;
       g.save();
       g.globalAlpha = alpha * 0.65;
       g.drawImage(sprites.warm, gx - 34, gy - 26, 68, 52);

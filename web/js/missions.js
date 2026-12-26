@@ -259,7 +259,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence',
         target: 2,
         reward: 850,
-        classicDuration: 48,
+        classicDuration: 58,
         goalShots: Object.freeze(['standTargets', 'rabbitHole']),
         steps: Object.freeze([
           Object.freeze({
@@ -277,10 +277,11 @@ export const TABLE_MISSIONS = Object.freeze({
         titleKey: 'mission.alice.r2.title',
         goalKey: 'mission.alice.r2.goal',
         type: 'sequence',
-        comboWindow: 20, // shrink at mushroom left, then enter little door within 20 s
+        comboWindow: 20, // Classic shrink lasts 20 s; Calm ties directly to 30 s shrink timer (no separate 20 s cutoff)
+        tieToShrink: true,
         target: 2,
         reward: 1100,
-        classicDuration: 52,
+        classicDuration: 62,
         goalShots: Object.freeze(['mushroomShrink', 'littleDoor']),
         steps: Object.freeze([
           Object.freeze({
@@ -301,7 +302,7 @@ export const TABLE_MISSIONS = Object.freeze({
         comboWindow: 12, // 2 orbits within 12 s ("everybody has won")
         target: 2,
         reward: 1300,
-        classicDuration: 48,
+        classicDuration: 58,
         goalShots: Object.freeze(['orbits']),
         match: (ev) => ev.kind === 'orbit',
       }),
@@ -312,7 +313,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence', // "Move down!" — lit shot shifts 1 seat round the table each time hit
         target: 4,
         reward: 1500,
-        classicDuration: 56,
+        classicDuration: 68,
         goalShots: Object.freeze(['mushroomShrink', 'orbits', 'mushroomGrow', 'scoop']),
         steps: Object.freeze([
           Object.freeze({
@@ -340,7 +341,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence', // drop all 5 card guards, then 2 orbits through the standing card arches
         target: 3,
         reward: 1700,
-        classicDuration: 54,
+        classicDuration: 64,
         goalShots: Object.freeze(['dropTargets', 'orbits']),
         steps: Object.freeze([
           Object.freeze({
@@ -432,11 +433,12 @@ export function getMissionHudInfo(ms) {
   const rank = def.ranks[ms.rankIndex] || def.ranks[0];
   if (ms.phase === 'readyStart') {
     const nextIsFinale = ms.rankIndex >= def.ranks.length - 1;
+    const nextRank = nextIsFinale ? null : def.ranks[ms.rankIndex + 1];
     return {
       phase: 'readyStart',
-      rank: ms.rankIndex + 1,
+      rank: nextIsFinale ? def.ranks.length : nextRank.rank,
       cycle: ms.cycle,
-      titleKey: nextIsFinale ? def.finale.titleKey : rank.titleKey,
+      titleKey: nextIsFinale ? def.finale.titleKey : nextRank.titleKey,
       goalKey: nextIsFinale ? def.finaleStartGoalKey : def.modeStartGoalKey,
       progress: null,
       target: null,
@@ -468,6 +470,27 @@ export function getMissionHudInfo(ms) {
     timer: ms.timer,
     comboTimer: ms.comboTimer,
   };
+}
+
+/** Format the compact mission progress/timer/multiplier badge for the HUD. */
+export function formatMissionBadge(mh) {
+  if (!mh) return '';
+  if (mh.phase === 'active') {
+    const prog = `${mh.progress}/${mh.target}`;
+    const activeSec = mh.comboTimer !== null ? mh.comboTimer : mh.timer;
+    return activeSec !== null ? `${prog} · ${Math.ceil(activeSec)} s` : prog;
+  }
+  if (mh.phase === 'finale') {
+    const nextMult = finaleJackpotMultiplier(mh.progress || 0);
+    const multStr = Number.isInteger(nextMult) ? `${nextMult}` : nextMult.toFixed(1);
+    if (mh.timer !== null) {
+      return mh.progress > 0 ? `×${multStr} · ${Math.ceil(mh.timer)} s` : `${Math.ceil(mh.timer)} s`;
+    }
+    if (mh.target !== null) {
+      return mh.progress > 0 ? `${mh.progress}/${mh.target} · ×${multStr}` : `${mh.progress}/${mh.target}`;
+    }
+  }
+  return '';
 }
 
 /**
@@ -580,7 +603,7 @@ export function handleMissionEvent(ms, ev) {
       ms.progress++;
       ms.hintTimer = 0;
       ms.hintActive = false;
-      if (rank.comboWindow > 0 && ms.progress < ms.target) {
+      if (rank.comboWindow > 0 && ms.progress < ms.target && !(rank.tieToShrink && ms.mode === 'calm')) {
         ms.comboTimer = rank.comboWindow;
       }
       if (ms.progress >= ms.target) {
@@ -636,7 +659,7 @@ export function handleMissionEvent(ms, ev) {
     ms.hintTimer = 0;
     ms.hintActive = false;
 
-    if (rank.comboWindow > 0 && ms.progress < ms.target) {
+    if (rank.comboWindow > 0 && ms.progress < ms.target && !(rank.tieToShrink && ms.mode === 'calm')) {
       ms.comboTimer = rank.comboWindow;
     }
 
@@ -712,17 +735,20 @@ export function handleMissionEvent(ms, ev) {
     ms.finaleRunScore = (ms.finaleRunScore || 0) + jackpot;
     ms.progress = ms.finaleRunJackpots;
 
+    const jackpotCount = ms.finaleRunJackpots;
+    const nextMult = finaleJackpotMultiplier(jackpotCount);
+
     // Calm mode has no timers: finale ends after 6 jackpots (or when the ball drains)
     const maxCalm = def.finale.calmMaxJackpots || FINALE_CALM_JACKPOTS;
     let ended = null;
-    if (ms.mode === 'calm' && ms.finaleRunJackpots >= maxCalm) {
+    if (ms.mode === 'calm' && jackpotCount >= maxCalm) {
       ended = endFinale(ms);
     }
     return {
       type: 'finaleJackpot',
       jackpot,
-      jackpotCount: ms.finaleRunJackpots,
-      nextMult: finaleJackpotMultiplier(ms.finaleRunJackpots),
+      jackpotCount,
+      nextMult,
       ended,
       nextCycle: ended ? ended.nextCycle : ms.cycle,
     };

@@ -24,7 +24,7 @@ import {
 import { isBallSaverActive, RETURN_PAUSE } from './game.js';
 import { getActiveGoalShots } from './missions.js';
 import { CONSTELLATIONS } from './tables/index.js';
-import { LITTLE_DOOR } from './tables/alice.js';
+import { LITTLE_DOOR, isLittleDoorLit } from './tables/alice.js';
 import {
   drawAliceCabinetFrame,
   drawAliceStaticBackdrop,
@@ -264,6 +264,7 @@ export function createRenderer(canvas) {
     canvas.style.width = `${cw}px`;
     canvas.style.height = `${ch}px`;
     fit = fitTable(cw, ch);
+    bumperSpriteTable = null;
   }
 
   function resetVisuals() {
@@ -1154,10 +1155,13 @@ export function createRenderer(canvas) {
 
   function drawTableInlays(g, def, geo) {
     // Subtle recessed floor frames for ramp & orbit entry arrows (lit dynamically when goal is active!)
-    for (const ramp of geo.ramps) {
-      const p0 = ramp.pts[0];
-      drawArrowInsert(g, p0[0], p0[1] + 28, 13, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.42)', def.palette.accentSoft);
-      drawArrowInsert(g, p0[0], p0[1] + 48, 10, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.36)', def.palette.accentSoft);
+    // Alice uses bespoke shrink (small ball) & grow (big ball) floor medallions in alice-draw.js instead of generic grey chevrons.
+    if (def.id !== 'alice') {
+      for (const ramp of geo.ramps) {
+        const p0 = ramp.pts[0];
+        drawArrowInsert(g, p0[0], p0[1] + 28, 13, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.42)', def.palette.accentSoft);
+        drawArrowInsert(g, p0[0], p0[1] + 48, 10, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.36)', def.palette.accentSoft);
+      }
     }
     // Orbit entry arrow bezels
     const leftOrbX = def.id === 'atlas' ? 52 : 66;
@@ -1288,9 +1292,11 @@ export function createRenderer(canvas) {
     const wants = (tag) => goals.includes(tag);
 
     // 1. Ramp goal arrows (mission goal OR signature jackpot active!)
+    const doorReady = def.id === 'alice' && isLittleDoorLit(game);
     for (const ramp of geo.ramps) {
       const rampActive =
         wants(ramp.id) ||
+        (def.id === 'alice' && ramp.id === 'mushroomShrink' && wants('littleDoor') && !doorReady) ||
         (def.id === 'lantern' && ts.multiball) ||
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
@@ -1302,12 +1308,12 @@ export function createRenderer(canvas) {
       }
     }
 
-    // 1b. Alice-specific Rabbit Hole & Little Door goal arrows
+    // 1b. Alice-specific Rabbit Hole & Little Door goal arrows (door arrow ONLY when a ball can physically fit!)
     if (def.id === 'alice') {
       if (wants('rabbitHole') || ts.lockLit || ts.superJackpotLit) {
-        drawLitArrow(158, 430, 12, -Math.PI * 0.65, glowSpr, pulse, pal.warmGlow);
+        drawLitArrow(174, 432, 12, -Math.PI * 0.65, glowSpr, pulse, pal.warmGlow);
       }
-      if (wants('littleDoor') || ts.sizeMode === 'shrunk') {
+      if (doorReady) {
         drawLitArrow(LITTLE_DOOR.cx - 14, LITTLE_DOOR.cy + 34, 12, Math.atan2(LITTLE_DOOR.uy, LITTLE_DOOR.ux), glowSpr, pulse, pal.warmGlow);
       }
     }
@@ -1678,7 +1684,7 @@ export function createRenderer(canvas) {
     bumperSprites = [];
     const pal = def.palette;
     const bumperCols = [pal.bumperA, pal.bumperB, pal.bumperC];
-    const scale = 2;
+    const scale = Math.max(2, dpr);
     for (const o of game.world.geo.circles) {
       if (o.kind !== 'bumper') continue;
       const pad = 6;
@@ -1798,6 +1804,25 @@ export function createRenderer(canvas) {
     g.arc(b.x + sx, b.y + sy, rad * 0.38, 0, Math.PI * 2);
     g.fillStyle = 'rgba(255, 255, 255, 0.22)';
     g.fill();
+
+    // Small crisp "×2" scoring badge on a grown ball (r >= 15.5)
+    if (br >= 15.5) {
+      const bx = b.x + rad * 0.72;
+      const by = b.y - rad * 0.72;
+      g.save();
+      roundRectPath(g, bx - 10.5, by - 6.5, 21, 13, 6.5);
+      g.fillStyle = '#c43b42';
+      g.fill();
+      g.strokeStyle = '#242923';
+      g.lineWidth = 1.2;
+      g.stroke();
+      g.fillStyle = '#fff9ea';
+      g.font = '700 9px system-ui, -apple-system, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('×2', bx, by + 0.5);
+      g.restore();
+    }
   }
 
   function drawFlipper(g, side, angle, pal, flipperSpec = null) {
@@ -2169,36 +2194,114 @@ export function createRenderer(canvas) {
         ctx.drawImage(lanternGlowSprite, sc.x - 36, sc.y - 36, 72, 72);
         ctx.globalAlpha = 1;
       }
-      // Outer recessed socket
-      ctx.beginPath();
-      ctx.arc(sc.x, sc.y, sc.r + 3, 0, Math.PI * 2);
-      ctx.fillStyle = pal.wood;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(4, 7, 16, 0.84)';
-      ctx.fill();
-      ctx.strokeStyle = pal.accent;
-      ctx.lineWidth = 3.2;
-      ctx.stroke();
-
-      // Inner thematic scoop motif (warm amber eye for Lantern, brass crosshair eyepiece for Atlas)
-      if (def.id === 'atlas') {
-        ctx.strokeStyle = 'rgba(212, 175, 99, 0.45)';
-        ctx.lineWidth = 1.3;
+      // Outer recessed socket (distinct Hatter's teacup/hat vs Rabbit Hole earthy burrow on Alice!)
+      if (def.id === 'alice' && sc.id === 'hatterScoop') {
+        // Ornate cream porcelain saucer + curved teacup handle on right
         ctx.beginPath();
-        ctx.arc(sc.x, sc.y, sc.r * 0.56, 0, Math.PI * 2);
-        ctx.moveTo(sc.x - sc.r * 0.72, sc.y);
-        ctx.lineTo(sc.x + sc.r * 0.72, sc.y);
-        ctx.moveTo(sc.x, sc.y - sc.r * 0.72);
-        ctx.lineTo(sc.x, sc.y + sc.r * 0.72);
+        ctx.arc(sc.x + sc.r + 2, sc.y, 7.5, -Math.PI * 0.52, Math.PI * 0.52);
+        ctx.strokeStyle = pal.ink;
+        ctx.lineWidth = 4.2;
+        ctx.stroke();
+        ctx.strokeStyle = pal.cream;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r + 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = pal.cream;
+        ctx.fill();
+        ctx.strokeStyle = pal.ink;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(38, 28, 18, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = pal.accent;
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+
+        // Victorian Hatter top-hat silhouette inside the golden teacup rim (no text!)
+        ctx.save();
+        ctx.translate(sc.x, sc.y + 1);
+        ctx.fillStyle = '#d8b464';
+        ctx.strokeStyle = pal.ink;
+        ctx.lineWidth = 1.1;
+        // Hat crown (slightly flared Victorian silhouette)
+        ctx.beginPath();
+        ctx.moveTo(-8.5, -10);
+        ctx.lineTo(8.5, -10);
+        ctx.lineTo(6.5, 4);
+        ctx.lineTo(-6.5, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Crimson hatband
+        ctx.fillStyle = pal.roseRed;
+        ctx.fillRect(-6.8, 0.2, 13.6, 3.6);
+        // Curved hat brim
+        ctx.beginPath();
+        ctx.ellipse(0, 5, 12.5, 3.2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#e8cf8a';
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (def.id === 'alice' && sc.id === 'rabbitHole') {
+        // Earthy hedge-rimmed rabbit burrow opening
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r + 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#3a5437';
+        ctx.fill();
+        ctx.strokeStyle = pal.ink;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(18, 14, 10, 0.90)';
+        ctx.fill();
+        ctx.strokeStyle = '#6f5538';
+        ctx.lineWidth = 3.0;
+        ctx.stroke();
+        // Concentric dark burrow depth ring
+        ctx.beginPath();
+        ctx.arc(sc.x - 1, sc.y + 1, sc.r * 0.56, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(4, 6, 8, 0.72)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(138, 112, 74, 0.45)';
+        ctx.lineWidth = 1.4;
         ctx.stroke();
       } else {
         ctx.beginPath();
-        ctx.arc(sc.x, sc.y, sc.r * 0.52, 0, Math.PI * 2);
-        ctx.strokeStyle = pal.warmGlow;
-        ctx.lineWidth = 1.8;
+        ctx.arc(sc.x, sc.y, sc.r + 3, 0, Math.PI * 2);
+        ctx.fillStyle = pal.wood;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(4, 7, 16, 0.84)';
+        ctx.fill();
+        ctx.strokeStyle = pal.accent;
+        ctx.lineWidth = 3.2;
         ctx.stroke();
+
+        // Inner thematic scoop motif (warm amber eye for Lantern, brass crosshair eyepiece for Atlas)
+        if (def.id === 'atlas') {
+          ctx.strokeStyle = 'rgba(212, 175, 99, 0.45)';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(sc.x, sc.y, sc.r * 0.56, 0, Math.PI * 2);
+          ctx.moveTo(sc.x - sc.r * 0.72, sc.y);
+          ctx.lineTo(sc.x + sc.r * 0.72, sc.y);
+          ctx.moveTo(sc.x, sc.y - sc.r * 0.72);
+          ctx.lineTo(sc.x, sc.y + sc.r * 0.72);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(sc.x, sc.y, sc.r * 0.52, 0, Math.PI * 2);
+          ctx.strokeStyle = pal.warmGlow;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
       }
     }
 
@@ -2373,8 +2476,9 @@ export function createRenderer(canvas) {
       const p = 1 - Math.max(0, Math.min(1, game.returnTimer / dur));
       const ry = H + 12 - p * (H + 12 - (PLUNGER_TOP - R));
       ctx.globalAlpha = 0.25 + p * 0.75;
-      const half = ballSprite.halfDraw;
-      ctx.drawImage(ballSprite.canvas, LANE_CX - half, ry - half, half * 2, half * 2);
+      const retSpr = def.daylight ? daylightBallSprite : ballSprite;
+      const half = retSpr.halfDraw;
+      ctx.drawImage(retSpr.canvas, LANE_CX - half, ry - half, half * 2, half * 2);
       ctx.globalAlpha = 1;
     }
 
