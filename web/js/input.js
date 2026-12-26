@@ -131,6 +131,10 @@ export function createInput(playArea, callbacks) {
   function onPointerUp(e) {
     const p = pointers.get(e.pointerId);
     if (!p) return;
+    // Dragging back up to < 8 px cancels the plunger pull cleanly without launching
+    if (p.mode === 'plunger' && p.dragged && p.curY - p.startY < 8) {
+      if (callbacks.onCancelPlunger) callbacks.onCancelPlunger();
+    }
     pointers.delete(e.pointerId);
     if (pointers.size < 2) {
       twoFingerNudgeFired = false;
@@ -176,10 +180,21 @@ export function createInput(playArea, callbacks) {
 
     for (const p of pointers.values()) {
       if (p.mode === 'plunger') {
-        pull = true;
         const dy = Math.max(0, p.curY - p.startY);
-        if (p.dragged || dy > 10) {
-          pullAmount = Math.min(1, dy / 140);
+        if (p.dragged) {
+          if (dy < 8) {
+            // Dragged back to top: show relaxed spring (cancels cleanly if released here)
+            pull = true;
+            pullAmount = 0;
+          } else {
+            pull = true;
+            pullAmount = Math.min(1, dy / 140);
+          }
+        } else {
+          pull = true;
+          if (dy > 10) {
+            pullAmount = Math.min(1, dy / 140);
+          }
         }
       } else if (p.side === 'left') {
         left = true;

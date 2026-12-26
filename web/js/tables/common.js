@@ -26,9 +26,10 @@ export const SLING_LEFT = Object.freeze({
 export const SLING_UP_TILT = 0.36; // radians tilted upward from face normal
 
 export const LANE_GUIDES_X = Object.freeze([178, 228, 278, 328]);
-export const LANE_GUIDE_Y0 = 148;
-export const LANE_GUIDE_Y1 = 206;
-export const LANE_SENSOR_Y = 178;
+export const LANE_GUIDE_Y0S = Object.freeze([150, 162, 174, 186]);
+export const LANE_GUIDE_Y0 = 150;
+export const LANE_GUIDE_Y1 = 222;
+export const LANE_SENSOR_Y = 202;
 
 /** Arch polyline points from left wall (pi) over top (1.5*pi) to right wall (2*pi). */
 export function archPoints(steps = 32) {
@@ -228,31 +229,41 @@ export function buildTableGeo(spec) {
   for (const side of ['left', 'right']) {
     const m = side === 'left' ? (p) => p : mirrorPt;
 
-    // Outlane divider post & inlane feed rail: feeds ball smoothly onto flipper at t~0.1 with >= 4 u gap to pivot
-    const dTop = m([OUT_GUIDE_X, inl.topY]);
-    const dMid = m([OUT_GUIDE_X, inl.midY]);
+    // Outlane divider post & inlane feed rail: narrow outlane (x~60-61, uniform t so zero pinch at dMid)
+    // and low-e post (~0.34); feeds ball smoothly onto flipper at t~0.1 with >= 4 u gap to pivot
+    const outX = inl.outX ?? OUT_GUIDE_X;
+    const guideT = inl.guideT ?? 3.5;
+    const dTop = m([outX, inl.topY]);
+    const dMid = m([outX, inl.midY]);
     const dEnd = m([inl.endX, inl.endY]);
     if (inl.curved) {
-      const bendStart = m([OUT_GUIDE_X, inl.midY - 22]);
-      const bendEnd = m([OUT_GUIDE_X + 28, inl.midY + 14]);
-      addSeg(dTop, bendStart, 'guide', { t: 5, e: 0.45 });
+      const bendStart = m([outX, inl.midY - 22]);
+      const bendEnd = m([outX + 28, inl.midY + 14]);
+      addSeg(dTop, bendStart, 'guide', { t: guideT, e: 0.30 });
       const elbow = sampleCubic(
         bendStart,
-        m([OUT_GUIDE_X, inl.midY + 2]),
-        m([OUT_GUIDE_X + 10, inl.midY + 8]),
+        m([outX, inl.midY + 2]),
+        m([outX + 10, inl.midY + 8]),
         bendEnd,
         6,
       );
       for (let i = 0; i < elbow.length - 1; i++) {
-        addSeg(elbow[i], elbow[i + 1], 'guide', { t: 5, e: 0.16, mu: 0.025, fromCurve: true });
+        addSeg(elbow[i], elbow[i + 1], 'guide', { t: guideT, e: 0.16, mu: 0.025, fromCurve: true });
       }
-      addSeg(bendEnd, dEnd, 'inlane', { t: 5, e: 0.14, mu: 0.03 });
-      curves.push({ pts: [dTop, ...elbow, dEnd], t: 5, kind: 'inlaneCurve' });
+      addSeg(bendEnd, dEnd, 'inlane', { t: guideT, e: 0.14, mu: 0.03 });
+      curves.push({ pts: [dTop, ...elbow, dEnd], t: guideT, kind: 'inlaneCurve' });
     } else {
-      addSeg(dTop, dMid, 'guide', { t: 5, e: 0.45 });
-      addSeg(dMid, dEnd, 'inlane', { t: 5, e: 0.14, mu: 0.03 });
+      addSeg(dTop, dMid, 'guide', { t: guideT, e: 0.34 });
+      addSeg(dMid, dEnd, 'inlane', { t: guideT, e: 0.14, mu: 0.03 });
     }
-    circles.push({ x: dTop[0], y: dTop[1], r: inl.curved ? 9 : 8, e: 0.62, kind: 'post', id: `outpost-${side}` });
+    circles.push({
+      x: dTop[0],
+      y: dTop[1],
+      r: inl.postR ?? 4.0,
+      e: inl.postE ?? 0.34,
+      kind: 'post',
+      id: `outpost-${side}`,
+    });
 
     // Slingshot: passive sides a-b and b-c, active kicking face a-c
     const sa = m(slSpec.a);
@@ -282,20 +293,21 @@ export function buildTableGeo(spec) {
     const kick = [dir * Math.cos(ang), -Math.sin(ang)];
     addSeg(sa, sc, 'kicker', { t: 5.5, e: 0.55, side, kick, id: `sling-${side}` });
 
-    // Rounded rubber posts at slingshot corners for lively rebounds
-    const postR = slSpec.rounded ? 8 : 6.5;
-    circles.push({ x: sa[0], y: sa[1], r: postR, e: 0.62, kind: 'post', id: `sling-top-${side}` });
-    circles.push({ x: sc[0], y: sc[1], r: postR, e: 0.62, kind: 'post', id: `sling-bot-${side}` });
+    // Rounded rubber posts at slingshot corners (low e at sling-top to prevent unfair outlane bounces)
+    const postR = slSpec.rounded ? 7.5 : 6.5;
+    circles.push({ x: sa[0], y: sa[1], r: postR, e: 0.34, kind: 'post', id: `sling-top-${side}` });
+    circles.push({ x: sc[0], y: sc[1], r: postR, e: 0.45, kind: 'post', id: `sling-bot-${side}` });
     slings.push({ side, a: sa, b: sb, c: sc, rounded: !!slSpec.rounded });
   }
 
-  // 7. Top 3 rollover lane guides (shared skill shot & lane-change area)
+  // 7. Top 3 rollover lane guides (staggered tops prevent post-skimming skips between skill lanes)
   const lanes = [];
   for (let i = 0; i < LANE_GUIDES_X.length; i++) {
     const gx = LANE_GUIDES_X[i];
-    addSeg([gx, LANE_GUIDE_Y0], [gx, LANE_GUIDE_Y1], 'laneGuide', { t: 5, e: 0.35 });
-    circles.push({ x: gx, y: LANE_GUIDE_Y0, r: 5.5, e: 0.32, kind: 'post', id: `lane-top-${i}` });
-    circles.push({ x: gx, y: LANE_GUIDE_Y1, r: 5.5, e: 0.45, kind: 'post', id: `lane-bot-${i}` });
+    const gy0 = LANE_GUIDE_Y0S[i];
+    addSeg([gx, gy0], [gx, LANE_GUIDE_Y1], 'laneGuide', { t: 4.0, e: 0.12 });
+    circles.push({ x: gx, y: gy0, r: 3.5, e: 0.02, kind: 'post', id: `lane-top-${i}` });
+    circles.push({ x: gx, y: LANE_GUIDE_Y1, r: 4.5, e: 0.35, kind: 'post', id: `lane-bot-${i}` });
   }
   for (let i = 0; i < LANE_GUIDES_X.length - 1; i++) {
     lanes.push({

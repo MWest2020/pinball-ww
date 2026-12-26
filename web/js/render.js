@@ -145,21 +145,44 @@ export function createRenderer(canvas) {
   const targetFlash = Object.create(null);
   const floatLabels = [];
 
-  // Current particles in Tide Garden (denser & faster near the top lanes!)
-  const currentParticles = [];
-  for (let i = 0; i < 34; i++) {
-    // Concentrate more particles in upper basin (y 190..350) where current is strongest
-    const frac = i < 20 ? (i / 20) * 0.48 : 0.48 + ((i - 20) / 14) * 0.52;
-    const y = 192 + frac * 316;
+  // Current particles in Tide Garden (batched into 3 alpha buckets; bright & dense near top lanes!)
+  const PARTICLE_BUCKET_ALPHAS = [0.82, 0.56, 0.34];
+  const currentParticles = [[], [], []];
+  for (let i = 0; i < 42; i++) {
+    // Concentrate 26 particles in the upper lane zone (y 186..335) where current is strongest
+    const isUpper = i < 26;
+    const frac = isUpper ? (i / 26) * 0.45 : 0.45 + ((i - 26) / 16) * 0.55;
+    const y = 186 + frac * 324;
     const upperBoost = 1 - frac;
-    currentParticles.push({
-      x: 42 + ((i * 79) % 416),
+    const bucket = isUpper ? (i % 3 === 0 ? 1 : 0) : (i % 2 === 0 ? 1 : 2);
+    currentParticles[bucket].push({
+      x: 42 + ((i * 73) % 416),
       y,
-      r: 1.7 + (i % 3) * 0.85,
-      alpha: 0.24 + upperBoost * 0.26 + (i % 3) * 0.06,
-      speed: 38 + upperBoost * 58 + (i % 4) * 10,
-      streak: 10 + upperBoost * 14,
+      r: 2.3 + upperBoost * 1.4 + (i % 3) * 0.45,
+      speed: 48 + upperBoost * 68 + (i % 4) * 10,
+      streak: 14 + upperBoost * 20,
     });
+  }
+
+  // Tight cropped bounds of rampCanvas in device pixels (eliminates full-screen ramp overdraw)
+  const rampBox = { px: 0, py: 0, pw: 1, ph: 1, empty: true };
+
+  // Cached measured pill widths per language (zero per-frame measureText)
+  let pillCacheLang = null;
+  let pullHintText = '';
+  let pullHintW = 224;
+  let aimHintText = '';
+  let aimHintW = 208;
+
+  function ensurePillCache(lang) {
+    if (pillCacheLang === lang) return;
+    pillCacheLang = lang;
+    pullHintText = t(lang, 'hud.pullHint');
+    ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+    pullHintW = Math.min(W - 44, Math.ceil(ctx.measureText(pullHintText).width + 28));
+    aimHintText = t(lang, 'hud.aim');
+    ctx.font = '600 14px system-ui, -apple-system, sans-serif';
+    aimHintW = Math.min(W - 44, Math.ceil(ctx.measureText(aimHintText).width + 28));
   }
 
   let shakeTimer = 0;
@@ -223,7 +246,7 @@ export function createRenderer(canvas) {
     for (let i = 0; i < bumperFlash.length; i++) bumperFlash[i] = 0;
     slingFlash.left = 0;
     slingFlash.right = 0;
-    for (const k of Object.keys(targetFlash)) delete targetFlash[k];
+    for (const k in targetFlash) delete targetFlash[k];
     floatLabels.length = 0;
     shakeTimer = 0;
   }
@@ -472,8 +495,8 @@ export function createRenderer(canvas) {
     } else {
       // Star Atlas: engraved antique brass astrolabe & compass rose framing the live constellation
       const cx = XC;
-      const cy = 572;
-      const rad = 78;
+      const cy = 614;
+      const rad = 70;
 
       const medGrad = g.createRadialGradient(cx, cy, 8, cx, cy, rad);
       medGrad.addColorStop(0, 'rgba(32, 42, 86, 0.54)');
@@ -790,113 +813,147 @@ export function createRenderer(canvas) {
     sctx.restore(); // end playfield clip
     sctx.restore(); // end table transform
 
-    // --- PRE-RENDER NARROW WIREFORM RAISED RAMPS INTO DEDICATED OVERLAY LAYER ---
-    rampCanvas.width = Math.round(cw * dpr);
-    rampCanvas.height = Math.round(ch * dpr);
-    rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    rctx.clearRect(0, 0, cw, ch);
-    rctx.save();
-    rctx.translate(fit.x, fit.y);
-    rctx.scale(fit.s, fit.s);
-    rctx.lineCap = 'round';
-    rctx.lineJoin = 'round';
-
-    for (const ramp of geo.ramps) {
-      const pts = ramp.pts;
-      const left = ramp.leftRail;
-      const right = ramp.rightRail;
-
-      // 1. Subtle clear-plastic entry chute ONLY over the first 25% rising mouth (NO wide band over playfield!)
-      const mouthEnd = Math.min(pts.length - 1, Math.max(4, Math.floor(pts.length * 0.24)));
-      rctx.beginPath();
-      for (let i = 0; i <= mouthEnd; i++) {
-        if (i === 0) rctx.moveTo(left[i][0], left[i][1]);
-        else rctx.lineTo(left[i][0], left[i][1]);
+    // --- PRE-RENDER NARROW WIREFORM RAISED RAMPS INTO CROPPED OVERLAY CANVAS ---
+    if (!geo.ramps.length) {
+      rampBox.empty = true;
+      rampCanvas.width = 1;
+      rampCanvas.height = 1;
+    } else {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const ramp of geo.ramps) {
+        for (const rail of [ramp.leftRail, ramp.rightRail, ramp.pts]) {
+          for (let i = 0; i < rail.length; i++) {
+            const rx = rail[i][0];
+            const ry = rail[i][1];
+            if (rx < minX) minX = rx;
+            if (ry < minY) minY = ry;
+            if (rx > maxX) maxX = rx;
+            if (ry > maxY) maxY = ry;
+          }
+        }
       }
-      for (let i = mouthEnd; i >= 0; i--) {
-        rctx.lineTo(right[i][0], right[i][1]);
-      }
-      rctx.closePath();
-      rctx.fillStyle = 'rgba(255, 252, 244, 0.08)';
-      rctx.fill();
+      const pad = 16;
+      const px0 = Math.max(0, Math.floor((fit.x + (minX - pad) * fit.s) * dpr));
+      const py0 = Math.max(0, Math.floor((fit.y + (minY - pad) * fit.s) * dpr));
+      const px1 = Math.min(staticCanvas.width, Math.ceil((fit.x + (maxX + pad) * fit.s) * dpr));
+      const py1 = Math.min(staticCanvas.height, Math.ceil((fit.y + (maxY + pad) * fit.s) * dpr));
+      rampBox.px = px0;
+      rampBox.py = py0;
+      rampBox.pw = Math.max(1, px1 - px0);
+      rampBox.ph = Math.max(1, py1 - py0);
+      rampBox.empty = false;
 
-      // 2. Wireform cross-ties/rungs along the elevated return path so it reads unmistakably as 3D metal wireform
-      for (let i = 3; i < pts.length - 1; i += 3) {
+      rampCanvas.width = rampBox.pw;
+      rampCanvas.height = rampBox.ph;
+      rctx.setTransform(1, 0, 0, 1, 0, 0);
+      rctx.clearRect(0, 0, rampBox.pw, rampBox.ph);
+      rctx.setTransform(dpr, 0, 0, dpr, -rampBox.px, -rampBox.py);
+      rctx.save();
+      rctx.translate(fit.x, fit.y);
+      rctx.scale(fit.s, fit.s);
+      rctx.lineCap = 'round';
+      rctx.lineJoin = 'round';
+
+      for (const ramp of geo.ramps) {
+        const pts = ramp.pts;
+        const left = ramp.leftRail;
+        const right = ramp.rightRail;
+
+        // 1. Subtle clear-plastic entry chute ONLY over the first 25% rising mouth (NO wide band over playfield!)
+        const mouthEnd = Math.min(pts.length - 1, Math.max(4, Math.floor(pts.length * 0.24)));
         rctx.beginPath();
-        rctx.moveTo(left[i][0], left[i][1]);
-        rctx.lineTo(right[i][0], right[i][1]);
-        rctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-        rctx.lineWidth = 3.2;
-        rctx.stroke();
-        rctx.strokeStyle = pal.rail;
-        rctx.lineWidth = 1.6;
-        rctx.stroke();
-      }
+        for (let i = 0; i <= mouthEnd; i++) {
+          if (i === 0) rctx.moveTo(left[i][0], left[i][1]);
+          else rctx.lineTo(left[i][0], left[i][1]);
+        }
+        for (let i = mouthEnd; i >= 0; i--) {
+          rctx.lineTo(right[i][0], right[i][1]);
+        }
+        rctx.closePath();
+        rctx.fillStyle = 'rgba(255, 252, 244, 0.08)';
+        rctx.fill();
 
-      // 3. Narrow twin beveled wireform rails
-      for (const rail of [left, right]) {
-        tracePolyline(rctx, rail);
-        rctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
-        rctx.lineWidth = 5.4;
-        rctx.stroke();
+        // 2. Wireform cross-ties/rungs along the elevated return path so it reads unmistakably as 3D metal wireform
+        for (let i = 3; i < pts.length - 1; i += 3) {
+          rctx.beginPath();
+          rctx.moveTo(left[i][0], left[i][1]);
+          rctx.lineTo(right[i][0], right[i][1]);
+          rctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+          rctx.lineWidth = 3.2;
+          rctx.stroke();
+          rctx.strokeStyle = pal.rail;
+          rctx.lineWidth = 1.6;
+          rctx.stroke();
+        }
 
-        rctx.strokeStyle = pal.rail;
-        rctx.lineWidth = 3.6;
-        rctx.stroke();
+        // 3. Narrow twin beveled wireform rails
+        for (const rail of [left, right]) {
+          tracePolyline(rctx, rail);
+          rctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+          rctx.lineWidth = 5.4;
+          rctx.stroke();
 
-        tracePolyline(rctx, rail, -0.6, -0.7);
+          rctx.strokeStyle = pal.rail;
+          rctx.lineWidth = 3.6;
+          rctx.stroke();
+
+          tracePolyline(rctx, rail, -0.6, -0.7);
+          rctx.strokeStyle = pal.wallHighlight;
+          rctx.lineWidth = 1.25;
+          rctx.stroke();
+        }
+
+        // 4. Visible entry gate / arch bracket at pts[0]
+        const l0 = left[0];
+        const r0 = right[0];
+        rctx.beginPath();
+        rctx.moveTo(l0[0], l0[1]);
+        rctx.lineTo(r0[0], r0[1]);
+        rctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
+        rctx.lineWidth = 6.5;
+        rctx.stroke();
+        rctx.strokeStyle = pal.woodEdge;
+        rctx.lineWidth = 4.2;
+        rctx.stroke();
         rctx.strokeStyle = pal.wallHighlight;
-        rctx.lineWidth = 1.25;
+        rctx.lineWidth = 1.4;
         rctx.stroke();
-      }
+        for (const ep of [l0, r0]) {
+          rctx.beginPath();
+          rctx.arc(ep[0], ep[1], 5.2, 0, Math.PI * 2);
+          rctx.fillStyle = pal.accent;
+          rctx.fill();
+          rctx.strokeStyle = pal.wood;
+          rctx.lineWidth = 1.8;
+          rctx.stroke();
+        }
 
-      // 4. Visible entry gate / arch bracket at pts[0]
-      const l0 = left[0];
-      const r0 = right[0];
-      rctx.beginPath();
-      rctx.moveTo(l0[0], l0[1]);
-      rctx.lineTo(r0[0], r0[1]);
-      rctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
-      rctx.lineWidth = 6.5;
-      rctx.stroke();
-      rctx.strokeStyle = pal.woodEdge;
-      rctx.lineWidth = 4.2;
-      rctx.stroke();
-      rctx.strokeStyle = pal.wallHighlight;
-      rctx.lineWidth = 1.4;
-      rctx.stroke();
-      for (const ep of [l0, r0]) {
+        // 5. Visible exit drop-out bracket at pts[last] feeding cleanly into inlane
+        const last = pts.length - 1;
+        const lEnd = left[last];
+        const rEnd = right[last];
+        const pEnd = pts[last];
         rctx.beginPath();
-        rctx.arc(ep[0], ep[1], 5.2, 0, Math.PI * 2);
-        rctx.fillStyle = pal.accent;
-        rctx.fill();
-        rctx.strokeStyle = pal.wood;
-        rctx.lineWidth = 1.8;
+        rctx.moveTo(lEnd[0], lEnd[1]);
+        rctx.quadraticCurveTo(pEnd[0], pEnd[1] + 9, rEnd[0], rEnd[1]);
+        rctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+        rctx.lineWidth = 5;
         rctx.stroke();
+        rctx.strokeStyle = pal.rail;
+        rctx.lineWidth = 2.8;
+        rctx.stroke();
+        for (const ep of [lEnd, rEnd]) {
+          rctx.beginPath();
+          rctx.arc(ep[0], ep[1], 4, 0, Math.PI * 2);
+          rctx.fillStyle = pal.wallHighlight;
+          rctx.fill();
+        }
       }
-
-      // 5. Visible exit drop-out bracket at pts[last] feeding cleanly into inlane
-      const last = pts.length - 1;
-      const lEnd = left[last];
-      const rEnd = right[last];
-      const pEnd = pts[last];
-      rctx.beginPath();
-      rctx.moveTo(lEnd[0], lEnd[1]);
-      rctx.quadraticCurveTo(pEnd[0], pEnd[1] + 9, rEnd[0], rEnd[1]);
-      rctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
-      rctx.lineWidth = 5;
-      rctx.stroke();
-      rctx.strokeStyle = pal.rail;
-      rctx.lineWidth = 2.8;
-      rctx.stroke();
-      for (const ep of [lEnd, rEnd]) {
-        rctx.beginPath();
-        rctx.arc(ep[0], ep[1], 4, 0, Math.PI * 2);
-        rctx.fillStyle = pal.wallHighlight;
-        rctx.fill();
-      }
+      rctx.restore();
     }
-    rctx.restore();
 
     cachedTableId = def.id;
     cachedW = cw;
@@ -1519,51 +1576,60 @@ export function createRenderer(canvas) {
       const dir = ts.currentDir;
       const cz = def.currentZone;
 
-      // Delicate flowing water current ribbons in the open upper basin (y 215..310)
-      g.strokeStyle = pal.accent;
-      g.lineWidth = 1.6;
-      const phase = reducedMotion ? 0 : time * 46 * dir;
+      // Visible flowing water current ribbons right below the top lanes (y 210..298)
+      g.strokeStyle = pal.wallHighlight;
+      g.lineWidth = 2.1;
+      const phase = reducedMotion ? 0 : time * 56 * dir;
       for (let row = 0; row < 3; row++) {
-        const ry = 228 + row * 34;
-        g.globalAlpha = 0.22 - row * 0.04;
+        const ry = 216 + row * 34;
+        g.globalAlpha = 0.36 - row * 0.06;
         g.beginPath();
         for (let seg = 0; seg <= 16; seg++) {
-          const sx = 148 + (seg / 16) * 214;
-          const sy = ry + Math.sin((sx - phase) * 0.05 + row * 1.4) * 5;
+          const sx = 144 + (seg / 16) * 222;
+          const sy = ry + Math.sin((sx - phase) * 0.055 + row * 1.4) * 5.5;
           if (seg === 0) g.moveTo(sx, sy);
           else g.lineTo(sx, sy);
         }
         g.stroke();
       }
 
-      // Drifting flow particles (brighter & faster near the lanes!)
-      g.fillStyle = pal.accent;
+      // Batched drifting flow particles (3 alpha buckets, 6 draw calls total; clearly visible near the lanes!)
+      g.fillStyle = pal.wallHighlight;
       g.strokeStyle = pal.accent;
-      for (let i = 0; i < currentParticles.length; i++) {
-        const p = currentParticles[i];
-        if (!reducedMotion) {
-          p.x += dir * p.speed * dt;
-          if (p.x > 460) p.x = 40;
-          if (p.x < 40) p.x = 460;
+      g.lineWidth = 1.8;
+      for (let b = 0; b < currentParticles.length; b++) {
+        const list = currentParticles[b];
+        g.globalAlpha = PARTICLE_BUCKET_ALPHAS[b];
+        g.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          if (!reducedMotion) {
+            p.x += dir * p.speed * dt;
+            if (p.x > 460) p.x = 40;
+            if (p.x < 40) p.x = 460;
+          }
+          g.moveTo(p.x + p.r, p.y);
+          g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         }
-        g.globalAlpha = p.alpha;
-        g.beginPath();
-        g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         g.fill();
+
         g.beginPath();
-        g.moveTo(p.x, p.y);
-        g.lineTo(p.x - dir * p.streak, p.y);
-        g.lineWidth = 1.3;
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          g.moveTo(p.x, p.y);
+          g.lineTo(p.x - dir * p.streak, p.y);
+        }
         g.stroke();
       }
       g.globalAlpha = 1;
 
-      // Subtle current direction chevrons right below the top lanes
-      const cPulse = reducedMotion ? 0.5 : 0.35 + 0.25 * Math.sin(time * 3.5);
+      // Clear current direction chevrons right below the top lanes
+      const cPulse = reducedMotion ? 0.72 : 0.56 + 0.32 * Math.sin(time * 3.8);
       g.globalAlpha = cPulse;
-      g.fillStyle = pal.accent;
-      drawChevron(g, XC - 24, cz.yMin + 44, 9, dir > 0 ? 0 : Math.PI);
-      drawChevron(g, XC + 24, cz.yMin + 44, 9, dir > 0 ? 0 : Math.PI);
+      g.fillStyle = pal.wallHighlight;
+      drawChevron(g, XC - 32, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
+      drawChevron(g, XC, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
+      drawChevron(g, XC + 32, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
       g.globalAlpha = 1;
 
       // Tide meter (3 pearl droplets harmoniously nestled at base of centre shell medallion)
@@ -1693,7 +1759,7 @@ export function createRenderer(canvas) {
     }
     if (slingFlash.left > 0) slingFlash.left = Math.max(0, slingFlash.left - dt * 6);
     if (slingFlash.right > 0) slingFlash.right = Math.max(0, slingFlash.right - dt * 6);
-    for (const k of Object.keys(targetFlash)) {
+    for (const k in targetFlash) {
       targetFlash[k] = Math.max(0, targetFlash[k] - dt * 5);
       if (targetFlash[k] === 0) delete targetFlash[k];
     }
@@ -1704,12 +1770,6 @@ export function createRenderer(canvas) {
     const geo = game.world.geo;
     const time = game.world.time;
 
-    // 1. Blit pre-rendered static layer (1 drawImage call!)
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(staticCanvas, 0, 0);
-
-    // 2. Transform into table space (with optional gentle nudge shake)
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     let sx = 0;
     let sy = 0;
     if (shakeTimer > 0 && !reducedMotion) {
@@ -1717,7 +1777,19 @@ export function createRenderer(canvas) {
       sx = Math.sin(shakeTimer * 70) * mag * (shakeDir || 1);
       sy = Math.cos(shakeTimer * 55) * mag * 0.5;
     }
+    const sxPx = Math.round(sx * dpr);
+    const syPx = Math.round(sy * dpr);
 
+    // 1. Blit pre-rendered static layer with matching nudge shake offset (1 drawImage call!)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (sxPx !== 0 || syPx !== 0) {
+      ctx.fillStyle = pal.bgBot;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(staticCanvas, sxPx, syPx);
+
+    // 2. Transform into table space (same shake offset as static & ramp layers)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.save();
     ctx.translate(fit.x + sx, fit.y + sy);
     ctx.scale(fit.s, fit.s);
@@ -1815,17 +1887,38 @@ export function createRenderer(canvas) {
     // 9. Table-themed Pop Bumpers (lantern domes, coral/anemone rings, brass astrolabe caps)
     drawThemedBumpers(ctx, game);
 
-    // 10. Outlane saver lights (Calm mode) & Center Ball Save indicator (Classic 8s / multiball)
-    if (game.world.outlaneSaver) {
-      for (const sxPos of [45, mirrorX(45)]) {
-        ctx.beginPath();
-        ctx.arc(sxPos, OUTLANE_SAVER_Y, 10, 0, Math.PI * 2);
-        ctx.fillStyle = pal.accentSoft;
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(sxPos, OUTLANE_SAVER_Y, 5.5, 0, Math.PI * 2);
-        ctx.fillStyle = pal.warmGlow;
-        ctx.fill();
+    // 10. Outlane saver lights (Calm mode or earned Classic table save) & Center Ball Save indicator
+    const leftOutLit = game.world.outlaneSaver || game.world.outlaneSaveLeft;
+    const rightOutLit = game.world.outlaneSaver || game.world.outlaneSaveRight;
+    const outY = game.world.outlaneSaver ? OUTLANE_SAVER_Y : (game.world.outlaneSaveY ?? OUTLANE_SAVER_Y);
+    if (leftOutLit || rightOutLit) {
+      for (const [isLit, sxPos] of [
+        [leftOutLit, 43],
+        [rightOutLit, mirrorX(43)],
+      ]) {
+        if (!isLit) continue;
+        if (!game.world.outlaneSaver && def.id === 'atlas') {
+          // Brass Comet Gate bar across outlane mouth
+          ctx.strokeStyle = pal.warmGlow;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(sxPos - 13, outY);
+          ctx.lineTo(sxPos + 13, outY);
+          ctx.stroke();
+        } else if (!game.world.outlaneSaver && def.id === 'tide') {
+          // Upward current chevron pushing back at Tide outlane mouth
+          ctx.fillStyle = pal.wallHighlight;
+          drawChevron(ctx, sxPos, outY, 8, -Math.PI * 0.5);
+        } else {
+          ctx.beginPath();
+          ctx.arc(sxPos, outY, 9.5, 0, Math.PI * 2);
+          ctx.fillStyle = pal.accentSoft;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(sxPos, outY, 5, 0, Math.PI * 2);
+          ctx.fillStyle = pal.warmGlow;
+          ctx.fill();
+        }
       }
     }
 
@@ -1870,7 +1963,8 @@ export function createRenderer(canvas) {
 
     // Gentle rising ball-return animation in shooter lane during Calm/Classic return pause
     if (game.phase === 'returning' && game.returnTimer > 0) {
-      const p = 1 - Math.max(0, Math.min(1, game.returnTimer / RETURN_PAUSE));
+      const dur = game.returnDuration || RETURN_PAUSE;
+      const p = 1 - Math.max(0, Math.min(1, game.returnTimer / dur));
       const ry = H + 12 - p * (H + 12 - (PLUNGER_TOP - R));
       ctx.globalAlpha = 0.25 + p * 0.75;
       const half = ballSprite.halfDraw;
@@ -1888,11 +1982,13 @@ export function createRenderer(canvas) {
       if (b.layer === 0) drawSteelBall(ctx, b, false);
     }
 
-    // 14. Pre-rendered narrow wireform raised ramp layer (1 drawImage call!) + lightweight lit highlight
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(rampCanvas, Math.round(sx * dpr), Math.round(sy * dpr));
-    ctx.restore();
+    // 14. Pre-rendered cropped wireform raised ramp layer (1 drawImage call!) + lightweight lit highlight
+    if (!rampBox.empty) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(rampCanvas, rampBox.px + sxPx, rampBox.py + syPx);
+      ctx.restore();
+    }
     drawRaisedRampsLitOverlay(ctx, game, time);
 
     // 15. Elevated ramp balls (layer === 1) drawn ON TOP of the raised wireform rails!
@@ -1901,12 +1997,13 @@ export function createRenderer(canvas) {
       if (b.layer === 1) drawSteelBall(ctx, b, true);
     }
 
-    // 16. Subtle pull-to-launch hint while ball rests on plunger (clear of slingshots & centre medallion)
+    // 16. Subtle pull-to-launch hint while ball rests on plunger (measured pill width so Dutch fits cleanly)
+    ensurePillCache(lang);
     if (game.phase === 'ready' && !game.pulling) {
       const alpha = reducedMotion ? 0.8 : 0.58 + 0.28 * Math.sin(time * 3.2);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
-      roundRectPath(ctx, XC - 112, 672, 224, 24, 12);
+      roundRectPath(ctx, XC - pullHintW * 0.5, 672, pullHintW, 24, 12);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -1914,14 +2011,14 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '500 12px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.pullHint'), XC, 688);
+      ctx.fillText(pullHintText, XC, 688);
       ctx.globalAlpha = 1;
     }
 
     // Star Atlas telescope prompt cleanly clear of slingshots & centre medallion
     if (def.id === 'atlas' && game.tableState.telescopeActive) {
       ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
-      roundRectPath(ctx, XC - 104, 672, 208, 26, 13);
+      roundRectPath(ctx, XC - aimHintW * 0.5, 672, aimHintW, 26, 13);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -1929,7 +2026,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '600 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.aim'), XC, 690);
+      ctx.fillText(aimHintText, XC, 690);
     }
 
     // 17. Floating event labels (readable, gentle rise & fade, cached pill widths)

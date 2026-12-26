@@ -115,6 +115,8 @@ const input = createInput(els.playArea, {
     if (game && game.phase === 'ready') {
       game.pulling = false;
       game.pull = 0;
+      game.pullTime = 0;
+      game.pullExplicit = false;
     }
   },
   onPauseToggle: () => {
@@ -151,7 +153,10 @@ function syncSettingsUI() {
   )}`;
 }
 
-function buildTableCards() {
+const tableCards = new Map();
+
+function initTableCards() {
+  if (tableCards.size > 0) return;
   const lang = settings.lang;
   els.tableGrid.innerHTML = '';
 
@@ -172,6 +177,9 @@ function buildTableCards() {
     img.addEventListener('load', () => img.classList.add('is-loaded'));
     img.addEventListener('error', () => img.classList.add('is-missing'));
     img.src = def.coverImg;
+    if (img.complete && img.naturalWidth > 0) {
+      img.classList.add('is-loaded');
+    }
     art.appendChild(img);
 
     // Subtle decorative emblem visible in fallback state
@@ -185,25 +193,18 @@ function buildTableCards() {
 
     const title = document.createElement('h2');
     title.className = 'table-card__title';
-    title.textContent = t(lang, def.nameKey);
 
     const tag = document.createElement('p');
     tag.className = 'table-card__tagline';
-    tag.textContent = t(lang, def.taglineKey);
 
     const foot = document.createElement('div');
     foot.className = 'table-card__footer';
 
-    const bestVal = getBestScore(def.id, settings.mode);
     const best = document.createElement('span');
     best.className = 'table-card__best';
-    best.textContent = `${t(lang, 'menu.best')}: ${
-      bestVal > 0 ? formatScore(bestVal, lang) : t(lang, 'menu.noBest')
-    }`;
 
     const play = document.createElement('span');
     play.className = 'table-card__cta';
-    play.textContent = t(lang, 'menu.play');
 
     foot.append(best, play);
     body.append(title, tag, foot);
@@ -215,6 +216,25 @@ function buildTableCards() {
     });
 
     els.tableGrid.appendChild(card);
+    tableCards.set(def.id, { def, img, title, tag, best, play });
+  }
+}
+
+function updateTableCards() {
+  initTableCards();
+  const lang = settings.lang;
+  for (const { def, img, title, tag, best, play } of tableCards.values()) {
+    img.alt = t(lang, def.nameKey);
+    if (img.complete && img.naturalWidth > 0) {
+      img.classList.add('is-loaded');
+    }
+    title.textContent = t(lang, def.nameKey);
+    tag.textContent = t(lang, def.taglineKey);
+    const bestVal = getBestScore(def.id, settings.mode);
+    best.textContent = `${t(lang, 'menu.best')}: ${
+      bestVal > 0 ? formatScore(bestVal, lang) : t(lang, 'menu.noBest')
+    }`;
+    play.textContent = t(lang, 'menu.play');
   }
 }
 
@@ -285,7 +305,7 @@ function applyTranslations() {
   }
 
   syncSettingsUI();
-  buildTableCards();
+  updateTableCards();
   lastHudScore = -1;
   lastHudBallText = '';
   lastHudFeatureText = '';
@@ -336,7 +356,7 @@ function showMenu() {
   game = null;
   els.gameScreen.classList.add('is-hidden');
   els.menuScreen.classList.remove('is-hidden');
-  buildTableCards();
+  updateTableCards();
 }
 
 function resizePlayArea() {

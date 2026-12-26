@@ -26,16 +26,17 @@ export const PIVOTS = Object.freeze({
   left: Object.freeze({ x: 146, y: PIVOT_Y }),
   right: Object.freeze({ x: 2 * XC - 146, y: PIVOT_Y }),
 });
-export const FLIP_LEN = 88;
+export const FLIP_LEN = 90;
 export const FLIP_R0 = 9.5;
 export const FLIP_R1 = 6;
 export const FLIP_REST = 0.54; // radians (~31 deg), pointing down-inward
 export const FLIP_UP = -0.40; // radians (~-23 deg), pointing up-inward
-export const FLIP_OMEGA_UP = 20.5; // peak upward angular velocity (rad/s)
-export const FLIP_ALPHA_UP = 4000; // solenoid angular acceleration (rad/s^2)
-export const FLIP_OMEGA_DOWN = 32;
-export const FLIP_ALPHA_DOWN = 3600;
-export const FLIP_E = 0.36; // restitution on active upward flip
+export const FLIP_OMEGA_UP = 36; // peak upward angular velocity (rad/s) -> ~0.028 s stroke
+export const FLIP_ALPHA_UP = 6200; // solenoid angular acceleration (rad/s^2)
+export const FLIP_OMEGA_DOWN = 34;
+export const FLIP_ALPHA_DOWN = 3800;
+export const FLIP_E = 0.26; // restitution on active upward flip
+export const FLIP_TRANSFER = 0.57; // elastomer/bat inertia surface velocity transfer (gives <= ~2050 u/s tip, ~1000 u/s base)
 
 export const PLUNGER_TOP = 942;
 export const PLUNGER_PULL = 42;
@@ -45,7 +46,7 @@ export const DRAIN_Y = 986;
 
 export const BASE_GRAVITY = 1320;
 export const VMAX = 2400;
-export const OUT_GUIDE_X = 68;
+export const OUT_GUIDE_X = 61;
 export const OUTLANE_SAVER_Y = 842;
 
 export const SIDES = Object.freeze(['left', 'right']);
@@ -92,8 +93,10 @@ export function flipperLine(side, a) {
 /** Plunger launch speed for pull power p in [0, 1] and effective gravity g. */
 export function launchSpeed(p, g = BASE_GRAVITY) {
   const q = Math.max(0, Math.min(1, p));
-  // Tuned so pulls ~0.3/0.5/0.7 land cleanly in top lanes 2/1/0 and full pull (1.0) makes the orbit
-  const rise = 882 + 122 * q + 56 * Math.pow(q, 7);
+  // Wide, strictly monotonic launch curve: linear across top-lane skill bands (each >= 0.15 of pull),
+  // then smoothly ramps up for full-pull arch-hugging orbits.
+  const extra = q > 0.80 ? (q - 0.80) / 0.20 : 0;
+  const rise = 878 + 124 * q + 260 * extra;
   return Math.sqrt(2 * g * rise);
 }
 
@@ -179,10 +182,11 @@ export function computeSubsteps(balls, flippers, dt = STEP) {
 
 /**
  * Resolve a single circle contact against a surface with outward unit normal (nx, ny),
- * penetration `pen`, restitution `e`, surface velocity (vcx, vcy), and tangential friction `mu`.
+ * penetration `pen`, restitution `e`, surface velocity (vcx, vcy), tangential friction `mu`,
+ * and optional effective mass transfer factor `massFactor` (1.0 for rigid/infinite mass).
  * Returns incoming normal speed.
  */
-export function resolveContact(ball, nx, ny, pen, e, vcx = 0, vcy = 0, mu = 0.02) {
+export function resolveContact(ball, nx, ny, pen, e, vcx = 0, vcy = 0, mu = 0.02, massFactor = 1) {
   ball.x += nx * pen;
   ball.y += ny * pen;
   const rvx = ball.vx - vcx;
@@ -191,7 +195,7 @@ export function resolveContact(ball, nx, ny, pen, e, vcx = 0, vcy = 0, mu = 0.02
   if (vn >= 0) return 0;
   // Eliminate micro-bounce chatter when resting gently
   const effE = -vn < 42 ? 0 : e;
-  const jn = -(1 + effE) * vn;
+  const jn = -(1 + effE) * vn * massFactor;
   ball.vx += jn * nx;
   ball.vy += jn * ny;
   // dt-invariant Coulomb tangential friction: impulse bounded by mu * jn
@@ -257,7 +261,7 @@ export function projectOnRamp(ramp, x, y) {
 }
 
 /** Collide a single playfield ball (layer 0) against walls, targets, bumpers, posts, flippers. */
-function collidePlayfieldBall(ball, world, events, rand) {
+function collidePlayfieldBall(ball, world, events, rand, dt) {
   const t = world.time;
   const geo = world.geo;
   const cool = ball.cool;
@@ -359,7 +363,6 @@ function collidePlayfieldBall(ball, world, events, rand) {
     if (d >= reach + 2.0) continue;
     ball.onFlipper = true;
     ball.onFlipperSide = side;
-    if (d >= reach) continue;
 
     if (d < 1e-6) {
       dx = 0;
@@ -375,18 +378,37 @@ function collidePlayfieldBall(ball, world, events, rand) {
     const still = Math.abs(f.w) < 0.5;
     const raised = f.a < -0.15;
 
+    // Lowered still flipper: elastomer hysteresis absorbs fast incoming balls (live/dead catch)
+    // while slow cradle drops (< 250 u/s) roll freely down the bat for wide aiming windows.
+    if (still && !raised && d < reach + 1.5) {
+      const tx = -dy;
+      const ty = dx;
+      const vt = ball.vx * tx + ball.vy * ty;
+      const absVt = Math.abs(vt);
+      if (absVt > 240) {
+        const excess = absVt - 240;
+        const decel = Math.sign(vt) * (0.018 * absVt * excess) * dt;
+        const clamped = Math.abs(decel) > absVt ? vt : decel;
+        ball.vx -= tx * clamped;
+        ball.vy -= ty * clamped;
+      }
+    }
+
+    if (d >= reach) continue;
+
     if (still) {
-      // Raised still flipper (cradle): low restitution (~0.1), low rolling friction (~0.05) -> rolls to crook and rests
-      // Lowered still flipper (live/dead catch): low restitution absorbs incoming energy
-      const e = raised ? 0.1 : 0.12;
-      const mu = raised ? 0.05 : 0.03;
+      // Raised still flipper (cradle): low restitution (~0.08), low rolling friction (~0.03) -> rolls to crook and rests < 0.4 s
+      // Lowered still flipper (live/dead catch): dead rubber absorbs impact energy cleanly
+      const e = raised ? 0.08 : 0.05;
+      const mu = raised ? 0.03 : 0.03;
       resolveContact(ball, dx, dy, reach - d, e, 0, 0, mu);
     } else if (swingingUp) {
-      // Active upward flip: true surface velocity omega x r at the contact point (scale 1.0)
+      // Active upward flip: surface velocity omega x r scaled by elastomer/bat inertia transfer
+      // so the fast ~28 ms stroke produces honest 900-2050 u/s shots without saturating VMAX.
       const rx = c.x + dx * rr - L.p.x;
       const ry = c.y + dy * rr - L.p.y;
-      const vcx = -om * ry;
-      const vcy = om * rx;
+      const vcx = -om * ry * FLIP_TRANSFER;
+      const vcy = om * rx * FLIP_TRANSFER;
 
       const hit = resolveContact(ball, dx, dy, reach - d, FLIP_E, vcx, vcy, 0.04);
       const flipKey = side === 'left' ? 'flipHit-left' : 'flipHit-right';
@@ -399,7 +421,7 @@ function collidePlayfieldBall(ball, world, events, rand) {
       const ry = c.y + dy * rr - L.p.y;
       const vcx = -om * ry;
       const vcy = om * rx;
-      resolveContact(ball, dx, dy, reach - d, 0.12, vcx, vcy, 0.04);
+      resolveContact(ball, dx, dy, reach - d, 0.10, vcx, vcy, 0.04);
     }
   }
 }
@@ -422,7 +444,7 @@ function collideRampBall(ball, ramp) {
       dx /= d;
       dy /= d;
     }
-    resolveContact(ball, dx, dy, reach - d, 0.2, 0, 0, 0.01);
+    resolveContact(ball, dx, dy, reach - d, 0.12, 0, 0, 0.002);
   }
 }
 
@@ -455,7 +477,7 @@ function resolveBallPair(a, b, world, events) {
 }
 
 /** Check ramp entrance, ramp apex/exit, scoops, rollover lanes, spinners, and orbits for a ball. */
-function checkSensors(ball, px, py, world, events, dt) {
+function checkSensors(ball, px, py, world, events, dt, rand) {
   const geo = world.geo;
   const t = world.time;
 
@@ -476,20 +498,16 @@ function checkSensors(ball, px, py, world, events, dt) {
       events.push({ kind: 'ramp', id: ramp.id, x: ball.x, y: ball.y, ballId: ball.id });
     }
 
-    // Gentle forward rail slope once past apex (or assisting momentum around tight upper bend)
+    // Realistic wireform physics: no uphill push while climbing; once past the apex,
+    // only a gentle downward 3D wireform slope (~180 u/s^2) guides the ball smoothly around the upper bend.
     const forwardSpeed = ball.vx * proj.tx + ball.vy * proj.ty;
     if (proj.prog >= ramp.apex) {
-      // Wireform return rail gently accelerates ball down to the inlane
-      const targetReturnSpeed = ramp.returnSpeed ?? 560;
+      const targetReturnSpeed = ramp.returnSpeed ?? 520;
       if (forwardSpeed < targetReturnSpeed) {
-        ball.vx += proj.tx * 780 * dt;
-        ball.vy += proj.ty * 780 * dt;
+        const slopeAccel = 180;
+        ball.vx += proj.tx * slopeAccel * dt;
+        ball.vy += proj.ty * slopeAccel * dt;
       }
-    } else if (proj.prog > 0.08 && forwardSpeed > 90) {
-      // Smooth guide rail assist over upper curve scaled to table gravity so solid shots crest cleanly
-      const assist = world.gravity * 0.30;
-      ball.vx += proj.tx * assist * dt;
-      ball.vy += proj.ty * assist * dt;
     }
 
     // Exit at the end of the wireform rail into the inlane
@@ -498,7 +516,7 @@ function checkSensors(ball, px, py, world, events, dt) {
       ball.rampId = null;
       ball.rampProg = 0;
       ball.rampScored = false;
-      ball.vx = ramp.exitVx;
+      ball.vx = ramp.exitVx + (rand() - 0.5) * 24;
       ball.vy = ramp.exitVy;
       events.push({ kind: 'rampExit', id: ramp.id, x: ball.x, y: ball.y, ballId: ball.id });
       return;
@@ -529,7 +547,7 @@ function checkSensors(ball, px, py, world, events, dt) {
           const uy = (p1[1] - p0[1]) / len;
           // Require ball trajectory reasonably aligned with ramp mouth (no grazing teleports)
           const align = (ball.vx * ux + ball.vy * uy) / speed;
-          if (align >= 0.72) {
+          if (align >= 0.58) {
             ball.layer = 1;
             ball.rampId = ramp.id;
             ball.rampProg = 0.04;
@@ -646,8 +664,7 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   const events = [];
   world.time += STEP;
 
-  // 1. Update flippers (solenoid angular acceleration so short taps give soft passes and full flips snap crisply)
-  const fromA = { left: world.flippers.left.a, right: world.flippers.right.a };
+  // 1. Update flipper solenoid targets & angular velocity (angles integrated inside substeps so recoil takes effect)
   for (let si = 0; si < SIDES.length; si++) {
     const side = SIDES[si];
     const f = world.flippers[side];
@@ -658,19 +675,13 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
     f.up = want;
     if (want) {
       if (f.a > FLIP_UP) {
-        const nextW = Math.max(-FLIP_OMEGA_UP, Math.min(0, f.w) - FLIP_ALPHA_UP * STEP);
-        const nextA = Math.max(FLIP_UP, f.a + nextW * STEP);
-        f.w = (nextA - f.a) / STEP;
-        f.a = nextA;
+        f.w = Math.max(-FLIP_OMEGA_UP, Math.min(0, f.w) - FLIP_ALPHA_UP * STEP);
       } else {
         f.a = FLIP_UP;
         f.w = 0;
       }
     } else if (f.a < FLIP_REST) {
-      const nextW = Math.min(FLIP_OMEGA_DOWN, Math.max(0, f.w) + FLIP_ALPHA_DOWN * STEP);
-      const nextA = Math.min(FLIP_REST, f.a + nextW * STEP);
-      f.w = (nextA - f.a) / STEP;
-      f.a = nextA;
+      f.w = Math.min(FLIP_OMEGA_DOWN, Math.max(0, f.w) + FLIP_ALPHA_DOWN * STEP);
     } else {
       f.a = FLIP_REST;
       f.w = 0;
@@ -678,20 +689,40 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   }
 
   const balls = world.balls;
-  if (!balls.length) return events;
+  if (!balls.length) {
+    for (let si = 0; si < SIDES.length; si++) {
+      const f = world.flippers[SIDES[si]];
+      if (f.w !== 0) {
+        f.a = Math.max(FLIP_UP, Math.min(FLIP_REST, f.a + f.w * STEP));
+        if (f.a <= FLIP_UP || f.a >= FLIP_REST) f.w = 0;
+      }
+    }
+    return events;
+  }
 
-  // 2. Substep active balls
+  // 2. Substep active balls & flipper sweep
   const n = computeSubsteps(balls, world.flippers, STEP);
   if (n > world.maxSubsteps) world.maxSubsteps = n;
   const dt = STEP / n;
-  const endA = { left: world.flippers.left.a, right: world.flippers.right.a };
   const g = world.gravity;
   const flow = world.currentField; // optional { ax, ay, yMin, yMax } for Tide Garden
 
   for (let k = 1; k <= n; k++) {
-    const frac = k / n;
-    world.flippers.left.a = fromA.left + (endA.left - fromA.left) * frac;
-    world.flippers.right.a = fromA.right + (endA.right - fromA.right) * frac;
+    for (let si = 0; si < SIDES.length; si++) {
+      const f = world.flippers[SIDES[si]];
+      if (f.w !== 0) {
+        const nextA = f.a + f.w * dt;
+        if (nextA <= FLIP_UP) {
+          f.a = FLIP_UP;
+          f.w = 0;
+        } else if (nextA >= FLIP_REST) {
+          f.a = FLIP_REST;
+          f.w = 0;
+        } else {
+          f.a = nextA;
+        }
+      }
+    }
 
     for (let bi = 0; bi < balls.length; bi++) {
       const b = balls[bi];
@@ -701,8 +732,8 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       const px = b.x;
       const py = b.y;
 
-      // Gravity (slightly gentler incline on elevated ramps)
-      const gEff = b.layer === 1 ? g * 0.62 : g;
+      // Gravity (gentler incline on elevated chrome wireform ramps, ~3 deg vs 6.5 deg playfield)
+      const gEff = b.layer === 1 ? g * 0.46 : g;
       b.vy += gEff * dt;
 
       // Optional flow-field current (Tide Garden upper playfield; supports stronger flow near lanes)
@@ -733,7 +764,7 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
         const ramp = world.geo.rampsById[b.rampId];
         if (ramp) collideRampBall(b, ramp);
       } else {
-        collidePlayfieldBall(b, world, events, rand);
+        collidePlayfieldBall(b, world, events, rand, dt);
       }
 
       // Speed cap
@@ -744,7 +775,7 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
         b.vy *= s;
       }
 
-      checkSensors(b, px, py, world, events, dt);
+      checkSensors(b, px, py, world, events, dt, rand);
     }
 
     // Ball-vs-ball collisions in multiball
@@ -756,10 +787,6 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       }
     }
   }
-
-  // Restore exact end-of-step flipper angles
-  world.flippers.left.a = endA.left;
-  world.flippers.right.a = endA.right;
 
   // 3. Post-step ball checks (gate closing, outlane saver, drain, scoop timers, anti-stuck)
   for (let bi = 0; bi < balls.length; bi++) {
@@ -783,16 +810,33 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       continue;
     }
 
-    // Outlane ball saver (always on in Calm mode, or when active on a table)
-    if (world.outlaneSaver && b.layer === 0 && b.y > OUTLANE_SAVER_Y && b.vy > 0) {
-      const inLeftOut = b.x < OUT_GUIDE_X;
-      const inRightOut = b.x > mirrorX(OUT_GUIDE_X) && b.x < LANE_X;
-      if (inLeftOut || inRightOut) {
-        const side = inLeftOut ? 'left' : 'right';
-        b.vy = -Math.sqrt(2 * g * 520);
-        b.vx = side === 'left' ? 28 : -28;
-        b.y = OUTLANE_SAVER_Y - 2;
-        events.push({ kind: 'outlaneSave', side, x: b.x, y: b.y, ballId: b.id });
+    // Outlane ball saver (always on in Calm mode, or earned per-side save feature in Classic)
+    if (
+      (world.outlaneSaver || world.outlaneSaveLeft || world.outlaneSaveRight) &&
+      !input.tilted &&
+      b.layer === 0 &&
+      b.vy > 0
+    ) {
+      const saveY = world.outlaneSaver ? OUTLANE_SAVER_Y : (world.outlaneSaveY ?? OUTLANE_SAVER_Y);
+      if (b.y > saveY) {
+        const inLeftOut = b.x < OUT_GUIDE_X;
+        const inRightOut = b.x > mirrorX(OUT_GUIDE_X) && b.x < LANE_X;
+        if (inLeftOut && (world.outlaneSaver || world.outlaneSaveLeft)) {
+          const earned = !world.outlaneSaver && world.outlaneSaveLeft;
+          if (earned) world.outlaneSaveLeft = false;
+          // Kick straight up strongly enough to clear the outlane divider cleanly (no ping-pong loop)
+          b.vy = -Math.sqrt(2 * g * 860);
+          b.vx = 0;
+          b.y = saveY - 2;
+          events.push({ kind: 'outlaneSave', side: 'left', earned, x: b.x, y: b.y, ballId: b.id });
+        } else if (inRightOut && (world.outlaneSaver || world.outlaneSaveRight)) {
+          const earned = !world.outlaneSaver && world.outlaneSaveRight;
+          if (earned) world.outlaneSaveRight = false;
+          b.vy = -Math.sqrt(2 * g * 860);
+          b.vx = 0;
+          b.y = saveY - 2;
+          events.push({ kind: 'outlaneSave', side: 'right', earned, x: b.x, y: b.y, ballId: b.id });
+        }
       }
     }
 

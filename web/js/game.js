@@ -45,6 +45,9 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
     bumperKick: def.bumperKick,
     slingKick: def.slingKick,
     outlaneSaver: cleanMode === 'calm',
+    outlaneSaveLeft: false,
+    outlaneSaveRight: false,
+    outlaneSaveY: null,
     currentField: null,
     balls: [firstBall],
     plungerBall: firstBall,
@@ -83,11 +86,14 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
     ballsSaved: 0,
     ballSaverLeft: 0,
     returnTimer: 0,
+    returnDuration: RETURN_PAUSE,
     returnWasSave: false,
 
     // Plunger
     pull: 0,
     pulling: false,
+    pullTime: 0,
+    pullExplicit: false,
 
     // Skill shot & top rollover lanes
     topLanes: [false, false, false],
@@ -215,6 +221,8 @@ function serveNextBall(game) {
   game.phase = 'ready';
   game.pull = 0;
   game.pulling = false;
+  game.pullTime = 0;
+  game.pullExplicit = false;
   game.skillActive = true;
   game.tilted = false;
   game.tiltHeat = 0;
@@ -265,6 +273,7 @@ function handleBallDrain(game, ballId) {
     game.phase = 'returning';
     game.returnWasSave = true;
     game.returnTimer = RETURN_PAUSE;
+    game.returnDuration = RETURN_PAUSE;
     game.frameEvents.push({ kind: 'drain', calm: true });
     game.frameEvents.push({ kind: 'label', key: 'label.ballReturns', points: 0, x: 254, y: 740 });
     return;
@@ -277,6 +286,7 @@ function handleBallDrain(game, ballId) {
     game.phase = 'returning';
     game.returnWasSave = true;
     game.returnTimer = SAVER_RETURN_PAUSE;
+    game.returnDuration = SAVER_RETURN_PAUSE;
     game.frameEvents.push({ kind: 'ballSaved' });
     game.frameEvents.push({ kind: 'label', key: 'label.ballSaved', points: 0, x: 254, y: 740 });
     return;
@@ -294,6 +304,7 @@ function handleBallDrain(game, ballId) {
     game.phase = 'returning';
     game.returnWasSave = false;
     game.returnTimer = RETURN_PAUSE;
+    game.returnDuration = RETURN_PAUSE;
   }
 }
 
@@ -344,18 +355,24 @@ export function stepFixed(game, input = {}) {
   if (game.phase === 'ready' && game.world.plungerBall) {
     if (input.pull) {
       game.pulling = true;
+      game.pullTime += STEP;
       if (typeof input.pullAmount === 'number') {
+        game.pullExplicit = true;
         game.pull = Math.max(0, Math.min(1, input.pullAmount));
       } else {
         game.pull = Math.min(1, game.pull + STEP / PULL_FULL);
       }
       placeBallOnPlunger(game.world.plungerBall, game.pull);
     } else if (game.pulling) {
-      // Short tap (< 0.08 pull) uses fixed medium TAP_POWER into top lanes; intentional pull uses raw pull
-      const p = game.pull < 0.08 ? TAP_POWER : game.pull;
+      // Quick tap (< 60 ms, not dragged) launches with fixed medium TAP_POWER;
+      // intentional pull/drag is strictly monotonic with floor 0.15.
+      const isQuickTap = !game.pullExplicit && game.pullTime < 0.06;
+      const p = isQuickTap ? TAP_POWER : Math.max(game.pull, 0.15);
       const b = game.world.plungerBall;
       game.pulling = false;
       game.pull = 0;
+      game.pullTime = 0;
+      game.pullExplicit = false;
       placeBallOnPlunger(b, 0);
       b.vy = -launchSpeed(p, game.world.gravity);
       b.ridingLaunch = true;
@@ -427,6 +444,12 @@ export function stepFixed(game, input = {}) {
         // Light the rollover lane
         if (!game.topLanes[ev.index]) {
           game.topLanes[ev.index] = true;
+          game.tableEntry.onEvent(
+            game,
+            { kind: 'laneLit', index: ev.index, x: ev.x, y: ev.y },
+            addScore,
+            emitLabel,
+          );
           if (game.topLanes[0] && game.topLanes[1] && game.topLanes[2]) {
             addScore(350);
             game.topLanes = [false, false, false];
@@ -448,6 +471,8 @@ export function stepFixed(game, input = {}) {
         game.phase = 'ready';
         game.pull = 0;
         game.pulling = false;
+        game.pullTime = 0;
+        game.pullExplicit = false;
         game.skillActive = true;
       } else {
         const b = game.world.balls.find((x) => x.id === ev.ballId);
