@@ -5,6 +5,8 @@ import {
   STEP,
   ARCH,
   WALL_T,
+  XL,
+  XC,
   R,
   FLIP_UP,
   PIVOTS,
@@ -562,6 +564,33 @@ test('three tables have physically distinct upper and lower layouts and Atlas te
   assert.ok(outpostY(atlas) < outpostY(lantern) && outpostY(lantern) < outpostY(tide),
     'Atlas inlanes should be longest, Lantern standard, Tide shortest');
 
+  // Distinct lower thirds: distinct flipper specs, aprons, Atlas left kickback lane, >= 31 u outlanes, off-centre Tide scoop
+  assert.ok(
+    lantern.flippers.len < atlas.flippers.len && atlas.flippers.len < tide.flippers.len,
+    'Flipper lengths must differ across the three tables',
+  );
+  assert.ok(
+    lantern.flippers.pivots.left.x < atlas.flippers.pivots.left.x,
+    'Atlas must have a narrower flipper pivot spacing than Lantern',
+  );
+  assert.ok(
+    tide.flippers.rest < lantern.flippers.rest && lantern.flippers.rest < atlas.flippers.rest,
+    'Flipper rest angle must differ across the three tables (Tide gentlest, Atlas steepest)',
+  );
+  assert.equal(atlas.hasLeftKickbackLane, true, 'Atlas must feature a dedicated left kickback lane');
+  assert.ok(
+    Math.abs(tide.scoops[0].x - XC) >= 80,
+    `Tide scoop must be off-centre (distinct from Atlas centre Telescope), got x=${tide.scoops[0].x}`,
+  );
+  for (const [id, geo] of [['lantern', lantern], ['tide', tide], ['atlas', atlas]]) {
+    const post = geo.circles.find((c) => c.id === 'outpost-left');
+    const guide = geo.segs.find((s) => s.kind === 'guide' && s.a[0] === post.x && s.a[1] === post.y);
+    const chanW = (post.x - guide.t) - (XL + WALL_T);
+    const postW = (post.x - post.r) - (XL + WALL_T);
+    assert.ok(chanW >= 31, `${id}: outlane channel must be >= 31 u wide, got ${chanW.toFixed(1)} u`);
+    assert.ok(postW >= 31, `${id}: outlane entry post clearance must be >= 31 u wide, got ${postW.toFixed(1)} u`);
+  }
+
   // Upper halves differ structurally
   const bumpers = (geo) => geo.circles.filter((c) => c.kind === 'bumper');
   assert.equal(bumpers(lantern).length, 3, 'Lantern should have 3 bumpers clustered upper right');
@@ -783,7 +812,7 @@ test('earned Classic outlane save features activate only on completed bank/goal,
   }
 });
 
-test('classic outlane balance (40-55% outlane drains PER TABLE, median ball life >= 40 s PER TABLE, save armed <= 30% PER TABLE), Tide current flips >= 1/min, and 5-min scoring balance within +-25%', () => {
+test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER TABLE, median ball life >= 40 s PER TABLE, save armed <= 30% PER TABLE, Tide classic ranks >= 3), Tide calm progression (>= 1 finale/10 min), and calm score balance (Atlas within +-15% of Lantern & Tide)', (tCtx) => {
   function makeBot() {
     const st = { left: 0, right: 0, cool: { left: 0, right: 0 } };
     return (g) => {
@@ -817,28 +846,32 @@ test('classic outlane balance (40-55% outlane drains PER TABLE, median ball life
     };
   }
 
-  // 1. Classic per-table outlane-drain ratio (40-55%), median ball life (>= 40 s), and save armed (<= 30%)
+  // 1. Classic full-game per-table balance over 40 seeds (seeds 101..140)
+  const CLASSIC_SEEDS = 40;
+  const CLASSIC_SEED_START = 101;
   for (const tableId of ['lantern', 'tide', 'atlas']) {
     let tableOutlane = 0;
     let tableDrains = 0;
     let armedSteps = 0;
     let playSteps = 0;
     const lives = [];
-    for (let s = 1; s <= 25; s++) {
+    const ranksDone = [];
+    for (let s = CLASSIC_SEED_START; s < CLASSIC_SEED_START + CLASSIC_SEEDS; s++) {
       const g = createGame(tableId, 'classic', { seed: s });
       const bot = makeBot();
       const r = createRng(s * 13);
-      const pa = r();
-      for (let i = 0; i < 3; i++) {
-        g.frameEvents = [];
-        stepFixed(g, { pull: true, pullAmount: pa });
-      }
+      const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
       let zone = 'centre';
-      let drainedAt = null;
+      let t0 = 0;
       const prevY = Object.create(null);
-      for (let i = 0; i < Math.round(240 / STEP); i++) {
+      for (let i = 0; i < Math.round(420 / STEP); i++) {
+        const inp = bot(g);
+        if (g.phase === 'ready') {
+          inp.pull = i % 200 < 60;
+          inp.pullAmount = r() * 0.7;
+        }
         g.frameEvents = [];
-        const ev = stepFixed(g, bot(g));
+        const ev = stepFixed(g, inp);
         if (g.phase === 'playing') {
           playSteps++;
           if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
@@ -847,25 +880,34 @@ test('classic outlane balance (40-55% outlane drains PER TABLE, median ball life
           const py = prevY[b.id] ?? b.y;
           if (py < 800 && b.y >= 800 && b.layer === 0) {
             zone =
-              b.x < OUT_GUIDE_X + 2 || (b.x > mirrorX(OUT_GUIDE_X) - 2 && b.x < LANE_X)
+              b.x < ox + 2 || (b.x > mirrorX(ox) - 2 && b.x < LANE_X)
                 ? 'outlane'
                 : 'centre';
           }
           prevY[b.id] = b.y;
         }
-        if (ev.some((e) => e.kind === 'drain' && e.calm === false)) {
-          drainedAt = i * STEP;
-          tableDrains++;
-          if (zone === 'outlane') tableOutlane++;
-          break;
+        for (const e of ev) {
+          if (e.kind === 'drain' && e.calm === false) {
+            tableDrains++;
+            if (zone === 'outlane') tableOutlane++;
+            lives.push(i * STEP - t0);
+            t0 = i * STEP;
+          }
+          if (e.kind === 'ballReady') t0 = i * STEP;
         }
+        if (g.phase === 'gameover') break;
       }
-      lives.push(drainedAt ?? 240);
+      ranksDone.push(g.missions.completedRanks + (g.missions.cycle - 1) * 5);
     }
     lives.sort((a, b) => a - b);
+    ranksDone.sort((a, b) => a - b);
     const median = lives[lives.length >> 1];
     const outlaneRatio = tableDrains > 0 ? tableOutlane / tableDrains : 0;
     const armedRatio = playSteps > 0 ? armedSteps / playSteps : 0;
+    const medRanks = ranksDone[ranksDone.length >> 1];
+    tCtx.diagnostic(
+      `classic ${tableId} (seeds ${CLASSIC_SEED_START}..${CLASSIC_SEED_START + CLASSIC_SEEDS - 1}): drains=${tableDrains} outlane=${(outlaneRatio * 100).toFixed(1)}% lifeMed=${median.toFixed(1)}s armed=${(armedRatio * 100).toFixed(1)}% ranksMed=${medRanks}`,
+    );
     assert.ok(median >= 40, `${tableId}: classic bot median ball life must be >= 40 s, got ${median.toFixed(1)} s`);
     assert.ok(
       outlaneRatio >= 0.40 && outlaneRatio <= 0.55,
@@ -875,40 +917,75 @@ test('classic outlane balance (40-55% outlane drains PER TABLE, median ball life
       armedRatio <= 0.30,
       `${tableId}: classic earned save armed time must be <= 30%, got ${(armedRatio * 100).toFixed(1)}%`,
     );
+    if (tableId === 'tide') {
+      assert.ok(medRanks >= 3, `tide: classic median completed ranks must be >= 3, got ${medRanks}`);
+    }
   }
 
-  // 2. 5-minute calm bot play scoring balance (within +-25% of mean) + Tide current flips >= 1/min
-  const avgScores = {};
+  // 2. Calm bot play: Tide progression (>= 1 finale per 10 bot-min median over 10 seeds, flips >= 1/min)
+  //    and Atlas score/min within +-15% of Lantern & Tide (>= 5 seeds per table)
+  const scorePerMin = {};
   let tideFlipsPerMin = 0;
+  const tideFinalesPer10m = [];
   for (const tableId of ['lantern', 'tide', 'atlas']) {
-    let scoreSum = 0;
+    const seeds = tableId === 'tide' ? 10 : 6;
+    const mins = tableId === 'tide' ? 10 : 6;
+    let scoreMinSum = 0;
     let flipsSum = 0;
-    const seeds = 3;
-    for (let s = 1; s <= seeds; s++) {
+    for (let s = 201; s < 201 + seeds; s++) {
       const g = createGame(tableId, 'calm', { seed: s });
       const bot = makeBot();
-      for (let i = 0; i < Math.round(300 / STEP); i++) {
+      const r = createRng(s * 17);
+      let finStarts = 0;
+      const steps = Math.round((mins * 60) / STEP);
+      for (let i = 0; i < steps; i++) {
         const inp = bot(g);
         if (g.phase === 'ready') {
-          inp.pull = i % 300 < 100;
-          inp.pullAmount = 0.3;
+          inp.pull = i % 200 < 60;
+          inp.pullAmount = 0.2 + r() * 0.6;
         }
         g.frameEvents = [];
-        stepFixed(g, inp);
+        const ev = stepFixed(g, inp);
+        for (const e of ev) {
+          if (e.kind === 'finaleStart') finStarts++;
+        }
       }
-      scoreSum += g.score;
-      if (tableId === 'tide') flipsSum += g.tableState.currentFlips;
+      scoreMinSum += g.score / mins;
+      if (tableId === 'tide') {
+        flipsSum += g.tableState.currentFlips;
+        tideFinalesPer10m.push((finStarts * 10) / mins);
+      }
     }
-    avgScores[tableId] = scoreSum / seeds;
-    if (tableId === 'tide') tideFlipsPerMin = flipsSum / (seeds * 5);
+    scorePerMin[tableId] = scoreMinSum / seeds;
+    if (tableId === 'tide') tideFlipsPerMin = flipsSum / (seeds * mins);
   }
+  tideFinalesPer10m.sort((a, b) => a - b);
+  const tideMedFinales = tideFinalesPer10m[tideFinalesPer10m.length >> 1];
+  tCtx.diagnostic(
+    `calm (seeds 201..210): score/min lantern=${scorePerMin.lantern.toFixed(0)} tide=${scorePerMin.tide.toFixed(0)} atlas=${scorePerMin.atlas.toFixed(0)}; tide finales/10m med=${tideMedFinales.toFixed(2)} flips/m=${tideFlipsPerMin.toFixed(2)}`,
+  );
   assert.ok(tideFlipsPerMin >= 1.0, `Tide current flips must be >= 1/min, got ${tideFlipsPerMin.toFixed(2)}/min`);
-  const meanScore = (avgScores.lantern + avgScores.tide + avgScores.atlas) / 3;
+  assert.ok(
+    tideMedFinales >= 1.0,
+    `Tide calm median finales per 10 bot-min must be >= 1, got ${tideMedFinales.toFixed(2)}`,
+  );
+
+  const meanScore = (scorePerMin.lantern + scorePerMin.tide + scorePerMin.atlas) / 3;
   for (const tableId of ['lantern', 'tide', 'atlas']) {
-    const dev = Math.abs(avgScores[tableId] - meanScore) / meanScore;
+    const dev = Math.abs(scorePerMin[tableId] - meanScore) / meanScore;
     assert.ok(
       dev <= 0.25,
-      `${tableId} 5-min score (${avgScores[tableId].toFixed(0)}) deviates ${(dev * 100).toFixed(1)}% from mean (${meanScore.toFixed(0)}), expected <= 25%`,
+      `${tableId} calm score/min (${scorePerMin[tableId].toFixed(0)}) deviates ${(dev * 100).toFixed(1)}% from mean (${meanScore.toFixed(0)}), expected <= 25%`,
     );
   }
+  const atlasVsLantern = Math.abs(scorePerMin.atlas - scorePerMin.lantern) / scorePerMin.lantern;
+  const atlasVsTide = Math.abs(scorePerMin.atlas - scorePerMin.tide) / scorePerMin.tide;
+  assert.ok(
+    atlasVsLantern <= 0.15,
+    `Atlas calm score/min (${scorePerMin.atlas.toFixed(0)}) must be within +-15% of Lantern (${scorePerMin.lantern.toFixed(0)}), got ${(atlasVsLantern * 100).toFixed(1)}%`,
+  );
+  assert.ok(
+    atlasVsTide <= 0.15,
+    `Atlas calm score/min (${scorePerMin.atlas.toFixed(0)}) must be within +-15% of Tide (${scorePerMin.tide.toFixed(0)}), got ${(atlasVsTide * 100).toFixed(1)}%`,
+  );
 });

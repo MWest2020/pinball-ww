@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { STEP, XC } from '../../web/js/physics.js';
+import { STEP, XC, DRAIN_Y } from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
-import { createInput, handleInitialsKey } from '../../web/js/input.js';
+import { createInput, handleInitialsKey, handleModalKey } from '../../web/js/input.js';
 import {
   TABLE_MISSIONS,
   HINT_WAIT,
+  FINALE_CLASSIC_DURATION,
+  FINALE_CALM_JACKPOTS,
   createMissionState,
   handleMissionEvent,
   stepMissionTimers,
@@ -19,7 +21,7 @@ import {
   qualifiesForTopScore,
   insertTopScore,
 } from '../../web/js/storage.js';
-import { STRINGS, t } from '../../web/js/i18n.js';
+import { STRINGS, t, formatFinaleSummary } from '../../web/js/i18n.js';
 
 const SCRIPTED_EVENTS = {
   lantern: {
@@ -107,11 +109,20 @@ test('mission progression per table: 5 ranks -> mode-start -> finale jackpot -> 
       }
     }
 
-    // Collect Finale Grand Jackpot -> ladder restarts at cycle 2 with higher value!
+    // Collect stacking Finale Jackpots during the 40 s mode -> then timer ends Finale & restarts ladder at cycle 2!
     const finRes = handleMissionEvent(ms, script.finaleShot);
     assert.equal(finRes.type, 'finaleJackpot');
     assert.equal(finRes.jackpot, 3500);
-    assert.equal(finRes.nextCycle, 2);
+    assert.equal(ms.phase, 'finale', `${tableId}: single jackpot must keep Finale mode running`);
+    const finRes2 = handleMissionEvent(ms, script.finaleShot);
+    assert.equal(finRes2.type, 'finaleJackpot');
+    assert.equal(finRes2.jackpot, 5250, `${tableId}: 2nd Finale jackpot should stack to x1.5 (5250)`);
+
+    const finEnd = stepMissionTimers(ms, FINALE_CLASSIC_DURATION, true);
+    assert.equal(finEnd.type, 'finaleEnd');
+    assert.equal(finEnd.jackpots, 2);
+    assert.equal(finEnd.totalScore, 8750);
+    assert.equal(finEnd.nextCycle, 2);
     assert.equal(ms.cycle, 2);
     assert.equal(ms.rankIndex, 0);
     assert.equal(ms.completedRanks, 0);
@@ -581,5 +592,232 @@ test('finaleStart emits no duplicate multiballStart, finale timeout does not rai
     assert.equal(dupA, null, 'Atlas R3 must not count same ramp twice');
     const doneA = handleMissionEvent(msA, { kind: 'ramp', id: 'orreryRamp' });
     assert.equal(doneA && doneA.type, 'missionComplete');
+  }
+});
+
+test('Escape and P close Pause, Settings, and Help (resuming play from Pause) while gameover stays protected', () => {
+  // 1. Pure handleModalKey checks
+  for (const modal of ['pause', 'settings', 'help']) {
+    assert.deepEqual(handleModalKey(modal, 'Escape'), { close: true }, `Escape should close ${modal}`);
+    assert.deepEqual(handleModalKey(modal, 'KeyP'), { close: true }, `P should close ${modal}`);
+    assert.deepEqual(handleModalKey(modal, 'KeyS'), { close: false }, `S must not close ${modal}`);
+  }
+  for (const code of ['Escape', 'KeyP', 'KeyS']) {
+    assert.deepEqual(handleModalKey('gameover', code), { close: false }, `${code} must never close gameover`);
+  }
+
+  // 2. Wired createInput behavior across Pause/Settings/Help and Gameover
+  const winListeners = Object.create(null);
+  const mockPlay = {
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 800 }),
+    setPointerCapture() {},
+  };
+  const origWin = globalThis.window;
+  const origDoc = globalThis.document;
+  globalThis.window = {
+    addEventListener(type, fn) {
+      (winListeners[type] ||= []).push(fn);
+    },
+    removeEventListener() {},
+  };
+  globalThis.document = { addEventListener() {}, removeEventListener() {}, hidden: false };
+  try {
+    let activeModal = null;
+    let paused = false;
+    let soundToggles = 0;
+
+    const closeModal = () => {
+      activeModal = null;
+      paused = false;
+    };
+
+    const ctrl = createInput(mockPlay, {
+      isModalOpen: () => activeModal !== null,
+      getActiveModal: () => activeModal,
+      onDismissModal: closeModal,
+      isGameActive: () => !paused && activeModal === null,
+      isPlungerReady: () => false,
+      onPauseToggle: () => {
+        if (!activeModal) {
+          activeModal = 'pause';
+          paused = true;
+        }
+      },
+      onSoundToggle: () => {
+        if (!activeModal) soundToggles++;
+      },
+    });
+
+    const fireKey = (code) => {
+      let prevented = false;
+      for (const fn of winListeners.keydown || []) {
+        fn({
+          code,
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          repeat: false,
+          preventDefault() {
+            prevented = true;
+          },
+        });
+      }
+      return prevented;
+    };
+
+    // Pause opens with Escape, closes & resumes play with Escape; same with P
+    fireKey('Escape');
+    assert.equal(activeModal, 'pause');
+    assert.equal(paused, true);
+    assert.equal(fireKey('Escape'), true);
+    assert.equal(activeModal, null);
+    assert.equal(paused, false, 'Escape on Pause must resume play');
+
+    fireKey('KeyP');
+    assert.equal(activeModal, 'pause');
+    assert.equal(fireKey('KeyP'), true);
+    assert.equal(activeModal, null);
+    assert.equal(paused, false, 'P on Pause must resume play');
+
+    // Settings and Help close with Escape and P
+    for (const modal of ['settings', 'help']) {
+      for (const key of ['Escape', 'KeyP']) {
+        activeModal = modal;
+        assert.equal(fireKey(key), true);
+        assert.equal(activeModal, null, `${key} must close ${modal}`);
+      }
+    }
+
+    // End card (gameover) stays protected: Escape, P, S never close it or toggle sound
+    activeModal = 'gameover';
+    paused = true;
+    for (const key of ['Escape', 'KeyP', 'KeyS']) {
+      assert.equal(fireKey(key), false, `${key} must not be intercepted on gameover`);
+      assert.equal(activeModal, 'gameover', `${key} must leave gameover open`);
+    }
+    assert.equal(soundToggles, 0, 'S must not toggle sound on gameover');
+
+    ctrl.destroy();
+  } finally {
+    globalThis.window = origWin;
+    globalThis.document = origDoc;
+  }
+});
+
+test('finale mode: lasts >= 30 s in classic unless last ball drains, jackpots stack x1/x1.5/x2, timeout gives no cycle bonus, calm has no timer and ends on 6 jackpots or drain', () => {
+  assert.equal(formatFinaleSummary('en', 4, 120000), 'Finale: 4 jackpots, 120,000');
+  assert.equal(formatFinaleSummary('en', 1, 3500), 'Finale: 1 jackpot, 3,500');
+  assert.equal(formatFinaleSummary('nl', 4, 120000), 'Finale: 4 jackpots, 120.000');
+
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    const def = TABLE_MISSIONS[tableId];
+    const script = SCRIPTED_EVENTS[tableId];
+
+    // 1. Classic Finale: 40 s timer, ~10 s ball saver, lasts >= 30 s even across non-last ball drain, jackpots stack
+    const gClassic = createGame(tableId, 'classic', { seed: 42 });
+    gClassic.world.plungerBall = null;
+    gClassic.phase = 'playing';
+    gClassic.ballSaverLeft = 0;
+    gClassic.missions.rankIndex = 4;
+    gClassic.missions.completedRanks = 5;
+    gClassic.missions.phase = 'readyStart';
+    gClassic.notifyMissionEvent(script.modeStart);
+
+    assert.equal(gClassic.missions.phase, 'finale');
+    assert.equal(gClassic.missions.timer, FINALE_CLASSIC_DURATION);
+    assert.ok(gClassic.missions.timer >= 30, `${tableId}: classic finale timer must be >= 30 s`);
+    assert.ok(gClassic.ballSaverLeft >= 9.5, `${tableId}: finale must arm ~10 s ball saver`);
+
+    // Stacking jackpots: x1, x1.5, x2
+    const jps = [];
+    for (let k = 0; k < 3; k++) {
+      gClassic.frameEvents = [];
+      gClassic.notifyMissionEvent(script.finaleShot);
+      const ev = gClassic.frameEvents.find((e) => e.kind === 'finaleJackpot');
+      assert.ok(ev, `${tableId}: finale shot ${k + 1} must award finaleJackpot`);
+      jps.push(ev.jackpot);
+    }
+    assert.deepEqual(jps, [3500, 5250, 7000], `${tableId}: jackpots must stack x1, x1.5, x2`);
+    assert.equal(gClassic.missions.phase, 'finale', `${tableId}: finale must still be running after 3 jackpots`);
+
+    // After 30 s of play, finale is STILL running (>= 30 s duration)
+    stepMissionTimers(gClassic.missions, 30, true);
+    assert.equal(gClassic.missions.phase, 'finale', `${tableId}: classic finale must still run at 30 s`);
+
+    // Draining ball 1 (not last ball) after ball saver expires does NOT end classic finale
+    gClassic.ballSaverLeft = 0;
+    if (gClassic.tableState.multiballSaverLeft) gClassic.tableState.multiballSaverLeft = 0;
+    gClassic.world.balls = gClassic.world.balls.slice(0, 1);
+    gClassic.pendingLaunches = 0;
+    gClassic.world.balls[0].x = 254;
+    gClassic.world.balls[0].y = DRAIN_Y + 8;
+    gClassic.world.balls[0].vy = 400;
+    stepFixed(gClassic, {});
+    assert.equal(gClassic.missions.phase, 'finale', `${tableId}: losing non-last ball must not end classic finale`);
+
+    // Finish remaining 10 s -> finale ends, emits summary, raises cycle to 2
+    gClassic.frameEvents = [];
+    const endRes = stepMissionTimers(gClassic.missions, 11, true);
+    assert.equal(endRes.type, 'finaleEnd');
+    assert.equal(endRes.jackpots, 3);
+    assert.equal(endRes.totalScore, 3500 + 5250 + 7000);
+    assert.equal(gClassic.missions.cycle, 2, `${tableId}: >= 1 jackpot must raise cycle multiplier`);
+
+    // 2. Classic Finale timeout with 0 jackpots does NOT reward cycle multiplier
+    const msZero = createMissionState(tableId, 'classic');
+    msZero.rankIndex = 4;
+    msZero.completedRanks = 5;
+    msZero.phase = 'readyStart';
+    handleMissionEvent(msZero, script.modeStart);
+    const zeroEnd = stepMissionTimers(msZero, FINALE_CLASSIC_DURATION + 1, true);
+    assert.equal(zeroEnd.type, 'finaleEnd');
+    assert.equal(zeroEnd.jackpots, 0);
+    assert.equal(msZero.cycle, 1, `${tableId}: 0-jackpot timeout must not raise cycle`);
+
+    // 3. Calm Finale: NO timer; ends after 6 jackpots
+    const msCalm6 = createMissionState(tableId, 'calm');
+    msCalm6.rankIndex = 4;
+    msCalm6.completedRanks = 5;
+    msCalm6.phase = 'readyStart';
+    handleMissionEvent(msCalm6, script.modeStart);
+    assert.equal(msCalm6.timer, null, `${tableId}: calm finale must have no timer`);
+    stepMissionTimers(msCalm6, 120, true);
+    assert.equal(msCalm6.phase, 'finale', `${tableId}: calm finale must never time out`);
+    for (let k = 0; k < FINALE_CALM_JACKPOTS - 1; k++) {
+      const r = handleMissionEvent(msCalm6, script.finaleShot);
+      assert.equal(r.ended, null);
+      assert.equal(msCalm6.phase, 'finale');
+    }
+    const lastJp = handleMissionEvent(msCalm6, script.finaleShot);
+    assert.ok(lastJp.ended && lastJp.ended.type === 'finaleEnd', `${tableId}: calm finale must end on 6th jackpot`);
+    assert.equal(msCalm6.phase, 'active');
+    assert.equal(msCalm6.cycle, 2);
+
+    // 4. Calm Finale: ends when ball drains (after finale ball saver expires)
+    const gCalmDrain = createGame(tableId, 'calm', { seed: 44 });
+    gCalmDrain.world.plungerBall = null;
+    gCalmDrain.phase = 'playing';
+    gCalmDrain.missions.rankIndex = 4;
+    gCalmDrain.missions.completedRanks = 5;
+    gCalmDrain.missions.phase = 'readyStart';
+    gCalmDrain.notifyMissionEvent(script.modeStart);
+    gCalmDrain.notifyMissionEvent(script.finaleShot); // collect 1 jackpot
+    gCalmDrain.ballSaverLeft = 0;
+    if (gCalmDrain.tableState.multiballSaverLeft) gCalmDrain.tableState.multiballSaverLeft = 0;
+    gCalmDrain.world.balls = gCalmDrain.world.balls.slice(0, 1);
+    gCalmDrain.pendingLaunches = 0;
+    gCalmDrain.world.balls[0].x = 254;
+    gCalmDrain.world.balls[0].y = DRAIN_Y + 8;
+    gCalmDrain.world.balls[0].vy = 400;
+    gCalmDrain.frameEvents = [];
+    stepFixed(gCalmDrain, {});
+    assert.equal(gCalmDrain.missions.phase, 'active', `${tableId}: calm drain after saver must end finale`);
+    assert.equal(gCalmDrain.missions.cycle, 2, `${tableId}: calm finale drain after 1 jackpot raises cycle`);
+    assert.ok(
+      gCalmDrain.frameEvents.some((e) => e.kind === 'finaleSummary' && e.jackpots === 1),
+      `${tableId}: calm finale end must emit finaleSummary`,
+    );
   }
 });

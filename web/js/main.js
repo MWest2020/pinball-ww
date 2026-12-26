@@ -6,7 +6,8 @@ import { getMissionDef, getMissionHudInfo } from './missions.js';
 import { createRenderer } from './render.js';
 import { createInput, handleInitialsKey } from './input.js';
 import { createAudio } from './audio.js';
-import { t, formatScore } from './i18n.js';
+import { createHaptics, defaultHapticsEnabled } from './haptics.js';
+import { t, formatScore, formatFinaleSummary } from './i18n.js';
 import {
   loadSettings,
   saveSettings,
@@ -80,6 +81,10 @@ const els = {
   settingsSoundLabel: $('settings-sound-label'),
   btnSoundOn: $('btn-sound-on'),
   btnSoundOff: $('btn-sound-off'),
+  settingsVibrationRow: $('settings-vibration-row'),
+  settingsVibrationLabel: $('settings-vibration-label'),
+  btnVibrationOn: $('btn-vibration-on'),
+  btnVibrationOff: $('btn-vibration-off'),
   settingsLangLabel: $('settings-lang-label'),
   btnLangEn: $('btn-lang-en'),
   btnLangNl: $('btn-lang-nl'),
@@ -97,8 +102,9 @@ const els = {
   btnHelpClose: $('btn-help-close'),
 };
 
-const settings = loadSettings();
+const settings = loadSettings({ vibration: defaultHapticsEnabled() });
 const audio = createAudio(settings.sound);
+const haptics = createHaptics({ enabled: settings.vibration });
 const renderer = createRenderer(els.canvas);
 
 let screen = 'menu'; // 'menu' | 'game'
@@ -134,7 +140,9 @@ const motionQuery =
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
     : null;
 function syncReducedMotion() {
-  renderer.setReducedMotion(motionQuery ? motionQuery.matches : false);
+  const reduced = motionQuery ? motionQuery.matches : false;
+  renderer.setReducedMotion(reduced);
+  haptics.setReducedMotion(reduced);
 }
 syncReducedMotion();
 if (motionQuery && motionQuery.addEventListener) {
@@ -143,6 +151,8 @@ if (motionQuery && motionQuery.addEventListener) {
 
 const input = createInput(els.playArea, {
   isModalOpen: () => activeModal !== null,
+  getActiveModal: () => activeModal,
+  onDismissModal: () => closeModal(),
   isGameActive: () => screen === 'game' && !paused && !activeModal && game && game.phase !== 'gameover',
   isPlungerReady: () => !!(game && game.phase === 'ready'),
   onUserGesture: () => audio.unlock(),
@@ -181,6 +191,12 @@ function syncSettingsUI() {
   const lang = settings.lang;
   els.btnSoundOn.classList.toggle('is-active', settings.sound);
   els.btnSoundOff.classList.toggle('is-active', !settings.sound);
+  if (els.settingsVibrationRow) {
+    const supported = haptics.isSupported();
+    els.settingsVibrationRow.classList.toggle('is-hidden', !supported);
+    els.btnVibrationOn.classList.toggle('is-active', settings.vibration);
+    els.btnVibrationOff.classList.toggle('is-active', !settings.vibration);
+  }
   els.btnLangEn.classList.toggle('is-active', lang === 'en');
   els.btnLangNl.classList.toggle('is-active', lang === 'nl');
   els.btnPauseSound.textContent = `${t(lang, 'settings.sound')}: ${t(
@@ -355,6 +371,9 @@ function applyTranslations() {
   els.settingsSoundLabel.textContent = t(lang, 'settings.sound');
   els.btnSoundOn.textContent = t(lang, 'settings.soundOn');
   els.btnSoundOff.textContent = t(lang, 'settings.soundOff');
+  els.settingsVibrationLabel.textContent = t(lang, 'settings.vibration');
+  els.btnVibrationOn.textContent = t(lang, 'settings.soundOn');
+  els.btnVibrationOff.textContent = t(lang, 'settings.soundOff');
   els.settingsLangLabel.textContent = t(lang, 'settings.language');
   els.btnLangEn.textContent = t(lang, 'settings.langEn');
   els.btnLangNl.textContent = t(lang, 'settings.langNl');
@@ -483,6 +502,20 @@ function showStoryToast(tableDef) {
   storyToastTimer = setTimeout(() => {
     hideStoryToast();
   }, 5100);
+}
+
+function showFinaleSummaryToast(ev) {
+  hideStoryToast();
+  const lang = settings.lang;
+  els.storyToastTitle.textContent = t(lang, ev.titleKey || 'hud.finale');
+  els.storyToastText.textContent = formatFinaleSummary(lang, ev.jackpots, ev.totalScore);
+  els.storyToast.classList.remove('is-hidden', 'is-fading');
+  storyFadeTimer = setTimeout(() => {
+    els.storyToast.classList.add('is-fading');
+  }, 4200);
+  storyToastTimer = setTimeout(() => {
+    hideStoryToast();
+  }, 4800);
 }
 
 function openModal(name, returnTo = null) {
@@ -622,8 +655,12 @@ function updateHud() {
     const prog = `${mh.progress}/${mh.target}`;
     const activeSec = mh.comboTimer !== null ? mh.comboTimer : mh.timer;
     badgeText = activeSec !== null ? `${prog} · ${Math.ceil(activeSec)} s` : prog;
-  } else if (mh.phase === 'finale' && mh.timer !== null) {
-    badgeText = `${Math.ceil(mh.timer)} s`;
+  } else if (mh.phase === 'finale') {
+    if (mh.timer !== null) {
+      badgeText = mh.progress > 0 ? `${mh.progress}× · ${Math.ceil(mh.timer)} s` : `${Math.ceil(mh.timer)} s`;
+    } else if (mh.target !== null) {
+      badgeText = `${mh.progress}/${mh.target}`;
+    }
   }
 
   if (titleText !== lastHudTitleText) {
@@ -724,6 +761,18 @@ els.btnSoundOff.addEventListener('click', () => {
   saveSettings(settings);
   syncSettingsUI();
 });
+els.btnVibrationOn.addEventListener('click', () => {
+  settings.vibration = true;
+  haptics.setEnabled(true);
+  saveSettings(settings);
+  syncSettingsUI();
+});
+els.btnVibrationOff.addEventListener('click', () => {
+  settings.vibration = false;
+  haptics.setEnabled(false);
+  saveSettings(settings);
+  syncSettingsUI();
+});
 els.btnLangEn.addEventListener('click', () => {
   settings.lang = 'en';
   saveSettings(settings);
@@ -762,8 +811,21 @@ function tick(ts) {
       const inp = input.readInput();
       const events = stepGame(game, inp, dt);
       audio.handleEvents(events);
+      haptics.handleEvents(events, {
+        paused,
+        inMenu: screen !== 'game',
+        phase: game.phase,
+      });
       renderer.processEvents(events, settings.lang);
       updateHud();
+
+      // Show calm Finale summary toast when Finale mode ends
+      for (let i = 0; i < events.length; i++) {
+        if (events[i].kind === 'finaleSummary') {
+          showFinaleSummaryToast(events[i]);
+          break;
+        }
+      }
 
       // Dismiss table-start story toast softly once the player launches
       if (storyToastTimer && events.some((ev) => ev.kind === 'launch')) {

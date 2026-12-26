@@ -46,7 +46,7 @@ export const DRAIN_Y = 986;
 
 export const BASE_GRAVITY = 1320;
 export const VMAX = 2400;
-export const OUT_GUIDE_X = 61;
+export const OUT_GUIDE_X = 63;
 export const OUTLANE_SAVER_Y = 780;
 
 export const SIDES = Object.freeze(['left', 'right']);
@@ -79,12 +79,13 @@ export function closestOnSeg(px, py, ax, ay, bx, by) {
 }
 
 /** Flipper segment geometry at angle `a` (left convention; mirrored for right). */
-export function flipperLine(side, a) {
-  const p = PIVOTS[side];
+export function flipperLine(side, a, spec = null) {
+  const p = spec && spec.pivots ? spec.pivots[side] : PIVOTS[side];
+  const len = spec && spec.len ? spec.len : FLIP_LEN;
   const dir = side === 'left' ? 1 : -1;
   return {
     p,
-    q: { x: p.x + dir * Math.cos(a) * FLIP_LEN, y: p.y + Math.sin(a) * FLIP_LEN },
+    q: { x: p.x + dir * Math.cos(a) * len, y: p.y + Math.sin(a) * len },
     r0: FLIP_R0,
     r1: FLIP_R1,
   };
@@ -174,7 +175,7 @@ export function computeSubsteps(balls, flippers, dt = STEP) {
   }
   const flipMove =
     (Math.abs(flippers.left.w) > 0 || Math.abs(flippers.right.w) > 0)
-      ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (FLIP_LEN + FLIP_R1)
+      ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (FLIP_LEN + 6 + FLIP_R1)
       : 0;
   const maxClosing = Math.min(maxBallV, VMAX * 1.05) + flipMove;
   return Math.max(2, Math.ceil((maxClosing * dt) / (R * SUB_SHARE)));
@@ -348,12 +349,13 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
   }
 
   // Flippers: tapered capsules using real contact normal, restitution, and surface velocity (omega x r, scale 1.0)
+  const fSpec = geo.flippers || null;
   ball.onFlipper = false;
   ball.onFlipperSide = null;
   for (let si = 0; si < SIDES.length; si++) {
     const side = SIDES[si];
     const f = world.flippers[side];
-    const L = flipperLine(side, f.a);
+    const L = flipperLine(side, f.a, fSpec);
     const c = closestOnSeg(ball.x, ball.y, L.p.x, L.p.y, L.q.x, L.q.y);
     const rr = L.r0 + (L.r1 - L.r0) * c.t;
     let dx = ball.x - c.x;
@@ -665,6 +667,9 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   world.time += STEP;
 
   // 1. Update flipper solenoid targets & angular velocity (angles integrated inside substeps so recoil takes effect)
+  const fSpec = world.geo.flippers || null;
+  const fUp = fSpec ? fSpec.up : FLIP_UP;
+  const fRest = fSpec ? fSpec.rest : FLIP_REST;
   for (let si = 0; si < SIDES.length; si++) {
     const side = SIDES[si];
     const f = world.flippers[side];
@@ -674,16 +679,16 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
     }
     f.up = want;
     if (want) {
-      if (f.a > FLIP_UP) {
+      if (f.a > fUp) {
         f.w = Math.max(-FLIP_OMEGA_UP, Math.min(0, f.w) - FLIP_ALPHA_UP * STEP);
       } else {
-        f.a = FLIP_UP;
+        f.a = fUp;
         f.w = 0;
       }
-    } else if (f.a < FLIP_REST) {
+    } else if (f.a < fRest) {
       f.w = Math.min(FLIP_OMEGA_DOWN, Math.max(0, f.w) + FLIP_ALPHA_DOWN * STEP);
     } else {
-      f.a = FLIP_REST;
+      f.a = fRest;
       f.w = 0;
     }
   }
@@ -693,8 +698,8 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
     for (let si = 0; si < SIDES.length; si++) {
       const f = world.flippers[SIDES[si]];
       if (f.w !== 0) {
-        f.a = Math.max(FLIP_UP, Math.min(FLIP_REST, f.a + f.w * STEP));
-        if (f.a <= FLIP_UP || f.a >= FLIP_REST) f.w = 0;
+        f.a = Math.max(fUp, Math.min(fRest, f.a + f.w * STEP));
+        if (f.a <= fUp || f.a >= fRest) f.w = 0;
       }
     }
     return events;
@@ -712,11 +717,11 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       const f = world.flippers[SIDES[si]];
       if (f.w !== 0) {
         const nextA = f.a + f.w * dt;
-        if (nextA <= FLIP_UP) {
-          f.a = FLIP_UP;
+        if (nextA <= fUp) {
+          f.a = fUp;
           f.w = 0;
-        } else if (nextA >= FLIP_REST) {
-          f.a = FLIP_REST;
+        } else if (nextA >= fRest) {
+          f.a = fRest;
           f.w = 0;
         } else {
           f.a = nextA;
@@ -810,7 +815,8 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       continue;
     }
 
-    // Outlane ball saver (always on in Calm mode, or earned per-side save feature in Classic)
+    // Outlane ball saver / kickback solenoid (always on in Calm mode, or earned per-side save feature in Classic)
+    // Pure initial kick impulse only — no mid-air forces after launch.
     if (
       (world.outlaneSaver || world.outlaneSaveLeft || world.outlaneSaveRight) &&
       !input.tilted &&
@@ -818,45 +824,26 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       b.vy > 0
     ) {
       const saveY = world.outlaneSaver ? OUTLANE_SAVER_Y : (world.outlaneSaveY ?? OUTLANE_SAVER_Y);
+      const outX = world.geo.outX ?? OUT_GUIDE_X;
       if (b.y > saveY) {
-        const inLeftOut = b.x < OUT_GUIDE_X;
-        const inRightOut = b.x > mirrorX(OUT_GUIDE_X) && b.x < LANE_X;
+        const inLeftOut = b.x < outX;
+        const inRightOut = b.x > mirrorX(outX) && b.x < LANE_X;
         if (inLeftOut && (world.outlaneSaver || world.outlaneSaveLeft)) {
           const earned = !world.outlaneSaver && world.outlaneSaveLeft;
           if (earned) world.outlaneSaveLeft = false;
-          // Kick strongly upward and angled inward toward the inlane/playfield so the ball escapes cleanly
-          b.vy = -Math.sqrt(2 * g * 920);
-          b.vx = 240;
+          // Pure solenoid kick straight up the outlane into the upper playfield / deflector (zero mid-air boost)
+          b.vy = -Math.min(VMAX * 0.92, Math.sqrt(2 * g * 1350));
+          b.vx = 18;
           b.y = saveY - 2;
-          b.outlaneKick = 1;
           events.push({ kind: 'outlaneSave', side: 'left', earned, x: b.x, y: b.y, ballId: b.id });
         } else if (inRightOut && (world.outlaneSaver || world.outlaneSaveRight)) {
           const earned = !world.outlaneSaver && world.outlaneSaveRight;
           if (earned) world.outlaneSaveRight = false;
-          b.vy = -Math.sqrt(2 * g * 920);
-          b.vx = -240;
+          b.vy = -Math.min(VMAX * 0.92, Math.sqrt(2 * g * 1350));
+          b.vx = -18;
           b.y = saveY - 2;
-          b.outlaneKick = -1;
           events.push({ kind: 'outlaneSave', side: 'right', earned, x: b.x, y: b.y, ballId: b.id });
         }
-      }
-    }
-
-    // As a kicked outlane ball clears the top of the outlane divider, ensure its inward deflection carries it
-    // cleanly into the inlane / playfield instead of dropping straight back into the same outlane.
-    if (b.outlaneKick && b.layer === 0) {
-      const outpost = world.geo.outpostY ?? 660;
-      if (b.y < outpost - R * 0.5) {
-        const dir = b.outlaneKick;
-        if (b.vx * dir < 330) {
-          b.vx = dir * 340;
-        }
-        if (b.vy > -1150) {
-          b.vy = -1180;
-        }
-        b.outlaneKick = 0;
-      } else if (b.vy >= 0) {
-        b.outlaneKick = 0;
       }
     }
 

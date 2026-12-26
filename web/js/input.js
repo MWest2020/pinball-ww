@@ -33,9 +33,18 @@ export function createInput(playArea, callbacks) {
 
   function onKeyDown(e) {
     if (callbacks.onUserGesture) callbacks.onUserGesture();
-    // While any modal is open (gameover/initials, pause, settings, help),
-    // never toggle pause or sound, never nudge, and never move flippers/plunger.
-    if (isModalOpen()) return;
+    // While any modal is open, never toggle sound, nudge, or move flippers/plunger.
+    // Escape and P close Pause, Settings, and Help via onDismissModal; gameover stays protected.
+    if (isModalOpen()) {
+      if (callbacks.getActiveModal && callbacks.onDismissModal) {
+        const mRes = handleModalKey(callbacks.getActiveModal(), e.code);
+        if (mRes.close) {
+          e.preventDefault();
+          callbacks.onDismissModal();
+        }
+      }
+      return;
+    }
     const code = e.code;
 
     if (code === 'Escape' || code === 'KeyP') {
@@ -241,6 +250,24 @@ export function createInput(playArea, callbacks) {
     clearAll,
     destroy,
   };
+}
+
+/**
+ * Pure key handler for dismissable modals (pause, settings, help).
+ * Escape and KeyP close Pause, Settings, and Help (resuming play from Pause).
+ * The end card ('gameover') is NEVER closed by Escape, P, or S.
+ */
+export function handleModalKey(activeModal, code) {
+  if (!activeModal || activeModal === 'gameover') {
+    return { close: false };
+  }
+  if (
+    (activeModal === 'pause' || activeModal === 'settings' || activeModal === 'help') &&
+    (code === 'Escape' || code === 'KeyP')
+  ) {
+    return { close: true };
+  }
+  return { close: false };
 }
 
 /**
