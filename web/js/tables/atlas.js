@@ -9,10 +9,10 @@ import { buildTableGeo, sampleCubic } from './common.js';
 import { STEP } from '../physics.js';
 
 function makeOrreryRampPts() {
-  // Entrance at [170, 404] (clean shot from right flipper OR aimed from the Telescope!),
-  // sweeps up and around the observatory dome to exit down the right wireform into right inlane [417, 682].
-  const up = sampleCubic([170, 404], [180, 255], [225, 132], [326, 146], 14);
-  const down = sampleCubic([326, 146], [428, 162], [430, 435], [417, 682], 16);
+  // Entrance at [194, 404] (clean shot from right flipper OR aimed from the Telescope!),
+  // sweeps up and around the observatory dome to exit down the right wireform into right inlane [418, 728].
+  const up = sampleCubic([194, 404], [200, 255], [232, 132], [326, 146], 14);
+  const down = sampleCubic([326, 146], [428, 162], [428, 445], [418, 728], 16);
   return [...up, ...down.slice(1)];
 }
 
@@ -78,9 +78,9 @@ export const ATLAS_TABLE = {
   mechanicKey: 'table.atlas.mechanic',
   coverImg: 'img/cover-atlas.webp',
   fieldImg: 'img/field-atlas.webp',
-  gravityMult: 1.07, // fastest table
-  bumperKick: 680,
-  slingKick: 820,
+  gravityMult: 1.06, // fastest table
+  bumperKick: 840,
+  slingKick: 950,
   palette: {
     bgTop: '#10142b',
     bgMid: '#1a2146',
@@ -108,23 +108,24 @@ export const ATLAS_TABLE = {
   },
   spec: {
     walls: [
-      { a: [106, 248], b: [106, 360], kind: 'guide', t: 5.5, e: 0.48 },
-      { a: [414, 248], b: [420, 324], kind: 'guide', t: 5.5, e: 0.48 },
+      { a: [136, 224], b: [142, 286], kind: 'guide', t: 5.5, e: 0.48 },
+      { a: [388, 232], b: [392, 296], kind: 'guide', t: 5.5, e: 0.48 },
     ],
     posts: [
-      [106, 248, 7],
-      [106, 360, 7],
-      [414, 248, 7],
-      [420, 324, 7],
-      [212, 404, 7.5],
+      [136, 224, 7],
+      [142, 286, 7],
+      [388, 232, 7],
+      [392, 296, 7],
+      [230, 404, 7.5],
     ],
     bumpers: [
-      { x: 242, y: 306, r: 24, kick: 680 },
-      { x: 338, y: 342, r: 24, kick: 680 },
+      { x: 256, y: 300, r: 24, kick: 840 },
+      { x: 332, y: 334, r: 24, kick: 840 },
     ],
     standTargets: [
-      { id: 'A1', bank: 'lens', a: [454, 336], b: [448, 372] },
-      { id: 'A2', bank: 'lens', a: [446, 380], b: [440, 416] },
+      // Flush along right wall below orbit exit so right orbit lane stays wide open
+      { id: 'A1', bank: 'lens', a: [474, 368], b: [471, 404] },
+      { id: 'A2', bank: 'lens', a: [470, 412], b: [467, 448] },
     ],
     dropTargets: [
       { id: 'T1', bank: 'astrolabe', a: [48, 492], b: [56, 526] },
@@ -218,7 +219,7 @@ export function stepAtlasTable(game, events, input) {
       game.addScore(ts.spinnerValue);
       events.push({ kind: 'spinnerTick', x: 67, y: 416 });
     }
-    ts.spinnerVel *= 1 - 2.3 * STEP;
+    ts.spinnerVel *= Math.exp(-2.3 * STEP);
     if (Math.abs(ts.spinnerVel) < 0.35) ts.spinnerVel = 0;
   }
 
@@ -242,11 +243,31 @@ export function stepAtlasTable(game, events, input) {
     ts.telescopeAngle = mid + Math.sin(ts.telescopePhase) * amp;
     ts.telescopeAutoTimer -= STEP;
 
-    // Fire when player presses either flipper (edge-triggered after brief 0.18s settle) or safety timer
+    // Fire when player presses either flipper (blocked while tilted!) or safety timer
     const readyToFire = sc.holdTime - ts.telescopeAutoTimer > 0.18;
-    const flipEdge = (input.left && !game.prevInput.left) || (input.right && !game.prevInput.right);
-    if ((readyToFire && flipEdge) || ts.telescopeAutoTimer <= 0) {
+    const flipEdge =
+      !game.tilted &&
+      ((input.left && !game.prevInput.left) || (input.right && !game.prevInput.right));
+    if (readyToFire && flipEdge) {
       fireTelescope(game, events);
+    } else if (ts.telescopeAutoTimer <= 0) {
+      if (game.tilted) {
+        // When tilted, gently drop the ball out without firing the telescope
+        const ball = game.world.balls.find((b) => b.id === ts.telescopeBallId);
+        ts.telescopeActive = false;
+        ts.telescopeBallId = null;
+        delete game.world.scoopBusy[sc.id];
+        if (ball) {
+          ball.scoopId = null;
+          ball.scoopCool = game.world.time + 1.0;
+          ball.x = sc.x - 16;
+          ball.y = sc.y + sc.r + 4;
+          ball.vx = -120;
+          ball.vy = 220;
+        }
+      } else {
+        fireTelescope(game, events);
+      }
     }
   }
 }

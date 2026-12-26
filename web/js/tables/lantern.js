@@ -7,10 +7,10 @@ import { buildTableGeo, sampleCubic } from './common.js';
 import { STEP } from '../physics.js';
 
 function makeBridgeRampPts() {
-  // Entrance at [170, 396] (clean shot from right flipper), arches smoothly up-left
-  // and glides down a raised wooden/brass bridge rail directly into the left inlane [91, 682].
-  const up = sampleCubic([170, 396], [166, 265], [148, 138], [104, 152], 14);
-  const down = sampleCubic([104, 152], [66, 168], [74, 435], [91, 682], 16);
+  // Entrance at [212, 396] (clean shot from right flipper, leaves left orbit wide open),
+  // arches smoothly up-left and glides down a raised bridge rail into the left inlane [90, 728].
+  const up = sampleCubic([212, 396], [194, 265], [160, 138], [104, 152], 14);
+  const down = sampleCubic([104, 152], [66, 168], [76, 445], [90, 728], 16);
   return [...up, ...down.slice(1)];
 }
 
@@ -22,8 +22,8 @@ export const LANTERN_TABLE = {
   coverImg: 'img/cover-lantern.webp',
   fieldImg: 'img/field-lantern.webp',
   gravityMult: 1.0,
-  bumperKick: 620,
-  slingKick: 760,
+  bumperKick: 760,
+  slingKick: 880,
   palette: {
     bgTop: '#0f1c33',
     bgMid: '#172b48',
@@ -52,20 +52,20 @@ export const LANTERN_TABLE = {
   spec: {
     // Gentle upper guide separating left ramp shoulder from outer orbit
     walls: [
-      { a: [106, 232], b: [106, 332], kind: 'guide', t: 5.5, e: 0.45 },
-      { a: [414, 248], b: [420, 355], kind: 'guide', t: 5.5, e: 0.45 },
+      { a: [104, 218], b: [100, 274], kind: 'guide', t: 5.5, e: 0.45 },
+      { a: [406, 224], b: [412, 286], kind: 'guide', t: 5.5, e: 0.45 },
     ],
     posts: [
-      [106, 232, 7.5],
-      [106, 332, 7.5],
-      [414, 248, 7.5],
-      [420, 355, 7.5],
-      [212, 396, 7.5], // right edge of ramp entrance
+      [104, 218, 7.5],
+      [100, 274, 7.5],
+      [406, 224, 7.5],
+      [412, 286, 7.5],
+      [244, 396, 7.5], // right edge of ramp entrance
     ],
     bumpers: [
-      { x: 258, y: 296, r: 24, kick: 620 },
-      { x: 348, y: 344, r: 24, kick: 620 },
-      { x: 264, y: 404, r: 22, kick: 600 },
+      { x: 256, y: 286, r: 24, kick: 760 },
+      { x: 326, y: 318, r: 24, kick: 760 },
+      { x: 290, y: 404, r: 22, kick: 740 },
     ],
     standTargets: [
       { id: 'L1', bank: 'river', a: [48, 492], b: [58, 536] },
@@ -194,14 +194,19 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
     if (dt.D1 && dt.D2 && dt.D3) {
       addScore(600);
       ts.dropResetTimer = 0.7;
-      // Drop-target bank of 3 lights the lock faster!
+      // Drop-target bank of 3 lights the lock faster (and arms a boosted lock at 2 lanterns)!
       if (!ts.multiball && ts.lanternsLit < 2) {
         ts.lanternsLit++;
         emitLabel('label.lanternLit', 600, 390, 540);
         game.frameEvents.push({ kind: 'chime', step: ts.lanternsLit });
-      } else {
+      } else if (!ts.multiball) {
         ts.lockBoosted = true;
         emitLabel('label.lockReady', 600, 390, 540);
+        game.frameEvents.push({ kind: 'chime', step: 3 });
+      } else {
+        ts.jackpotValue += 500;
+        emitLabel('label.jackpot', 600, 390, 540);
+        game.frameEvents.push({ kind: 'chime', step: 3 });
       }
     }
   } else if (ev.kind === 'scoop' && ev.id === 'lanternLock') {
@@ -213,15 +218,16 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
       addScore(350);
       game.frameEvents.push({ kind: 'chime', step: ts.lanternsLit });
       if (ts.lanternsLit >= 3) {
-        // Start 3-ball Festival Multiball!
+        // Start 3-ball Festival Multiball! Boosted lock starts jackpot higher + extra bonus.
+        const boost = ts.lockBoosted ? 500 : 0;
         ts.multiball = true;
-        ts.jackpotValue = 1000;
+        ts.jackpotValue = 1000 + boost;
         ts.multiballSaverLeft = 10.0; // ~10 s multiball ball saver
         ts.lockBoosted = false;
         const needed = Math.max(0, 3 - game.world.balls.length);
         game.queueMultiball(needed);
-        addScore(1000);
-        emitLabel('label.multiball', 1000, 254, 340);
+        addScore(1000 + boost);
+        emitLabel('label.multiball', 1000 + boost, 254, 340);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
         emitLabel('label.lanternLocked', 350, ev.x, ev.y - 26);

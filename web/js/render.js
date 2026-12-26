@@ -27,28 +27,106 @@ import { isBallSaverActive } from './game.js';
 import { CONSTELLATIONS } from './tables/index.js';
 import { t, formatScore } from './i18n.js';
 
-const FRAME_PAD = 14;
+// Tight cabinet bounds inside W x H so phone viewports fill cleanly without large empty bands
+const CAB_X0 = 10;
+const CAB_X1 = 550;
+const CAB_Y0 = 4;
+const CAB_Y1 = 998;
 
 /** Compute centered, letterboxed fit for table inside viewport CSS size (cw x ch). */
 export function fitTable(cw, ch) {
-  const tw = W + FRAME_PAD * 2;
-  const th = H + FRAME_PAD * 2;
-  const s = Math.max(0.1, Math.min(cw / tw, ch / th));
+  const padX = cw <= 500 ? 2 : 10;
+  const padY = cw <= 500 ? 3 : 10;
+  const cabW = CAB_X1 - CAB_X0;
+  const cabH = CAB_Y1 - CAB_Y0;
+  const s = Math.max(0.1, Math.min((cw - padX * 2) / cabW, (ch - padY * 2) / cabH));
   const w = W * s;
   const h = H * s;
+  const cxCab = (CAB_X0 + CAB_X1) * 0.5;
+  const cyCab = (CAB_Y0 + CAB_Y1) * 0.5;
   return {
     s,
     w,
     h,
-    x: (cw - w) * 0.5,
-    y: (ch - h) * 0.5,
+    x: cw * 0.5 - cxCab * s,
+    y: ch * 0.5 - cyCab * s,
   };
+}
+
+/** Pre-render a crisp steel ball sphere sprite once (no per-frame radial gradients). */
+function createBallSprite() {
+  const scale = 3;
+  const pad = 4;
+  const r = R * scale;
+  const size = Math.ceil((r + pad) * 2);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const grad = g.createRadialGradient(
+    cx - r * 0.34,
+    cy - r * 0.36,
+    r * 0.12,
+    cx,
+    cy,
+    r,
+  );
+  grad.addColorStop(0, '#fffdf8');
+  grad.addColorStop(0.32, '#dde3ec');
+  grad.addColorStop(0.75, '#8c99ad');
+  grad.addColorStop(1, '#4b5568');
+
+  g.beginPath();
+  g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.fillStyle = grad;
+  g.fill();
+
+  // Crisp fixed overhead specular highlight
+  g.beginPath();
+  g.arc(cx - r * 0.32, cy - r * 0.34, r * 0.24, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(255, 255, 255, 0.88)';
+  g.fill();
+
+  // Subtle rim outline for contrast on every table background
+  g.beginPath();
+  g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.strokeStyle = 'rgba(20, 26, 38, 0.42)';
+  g.lineWidth = scale;
+  g.stroke();
+
+  return { canvas: c, halfDraw: (size * 0.5) / scale };
+}
+
+/** Pre-render a soft radial glow sprite once (no per-frame radial gradients). */
+function createGlowSprite(innerColor, outerColor) {
+  const size = 96;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  const half = size * 0.5;
+  const grad = g.createRadialGradient(half, half, 4, half, half, half);
+  grad.addColorStop(0, innerColor);
+  grad.addColorStop(1, outerColor);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return c;
 }
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const staticCanvas = document.createElement('canvas');
-  const sctx = staticCanvas.getContext('2d');
+  const sctx = staticCanvas.getContext('2d', { alpha: false });
+  const rampCanvas = document.createElement('canvas');
+  const rctx = rampCanvas.getContext('2d');
+
+  // Pre-rendered sprites (built once, zero per-frame gradient allocations)
+  const ballSprite = createBallSprite();
+  const lanternGlowSprite = createGlowSprite('rgba(255, 224, 158, 0.62)', 'rgba(244, 181, 88, 0)');
+  const warmGlowSprite = createGlowSprite('rgba(255, 236, 188, 0.55)', 'rgba(255, 224, 158, 0)');
 
   // Image cache for playfield background textures (may be absent while art generates)
   const fieldImages = Object.create(null);
@@ -148,9 +226,9 @@ export function createRenderer(canvas) {
     sctx.translate(fit.x, fit.y);
     sctx.scale(fit.s, fit.s);
 
-    // Cabinet wooden/brass frame outside table
+    // Cabinet wooden/brass frame hugging outer table walls
     sctx.fillStyle = pal.wood;
-    roundRectPath(sctx, -10, -10, W + 20, H + 20, 26);
+    roundRectPath(sctx, CAB_X0, CAB_Y0, CAB_X1 - CAB_X0, CAB_Y1 - CAB_Y0, 24);
     sctx.fill();
     sctx.strokeStyle = pal.woodEdge;
     sctx.lineWidth = 3;
@@ -215,20 +293,20 @@ export function createRenderer(canvas) {
       sctx.stroke();
     }
 
-    // Lower apron cover
+    // Lower apron cover (matches open outlane drain slopes)
     sctx.fillStyle = pal.apron;
     sctx.beginPath();
     sctx.moveTo(XL, 850);
-    sctx.lineTo(136, 944);
-    sctx.lineTo(136, H);
+    sctx.lineTo(176, 980);
+    sctx.lineTo(176, H);
     sctx.lineTo(XL, H);
     sctx.closePath();
     sctx.fill();
 
     sctx.beginPath();
     sctx.moveTo(LANE_X, 850);
-    sctx.lineTo(mirrorX(136), 944);
-    sctx.lineTo(mirrorX(136), H);
+    sctx.lineTo(mirrorX(176), 980);
+    sctx.lineTo(mirrorX(176), H);
     sctx.lineTo(LANE_X, H);
     sctx.closePath();
     sctx.fill();
@@ -285,6 +363,47 @@ export function createRenderer(canvas) {
 
     sctx.restore(); // end playfield clip
     sctx.restore(); // end table transform
+
+    // Pre-render static raised ramps into a dedicated offscreen overlay layer (blitted above layer-0 balls)
+    rampCanvas.width = Math.round(cw * dpr);
+    rampCanvas.height = Math.round(ch * dpr);
+    rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rctx.clearRect(0, 0, cw, ch);
+    rctx.save();
+    rctx.translate(fit.x, fit.y);
+    rctx.scale(fit.s, fit.s);
+    rctx.lineCap = 'round';
+    rctx.lineJoin = 'round';
+    for (const ramp of geo.ramps) {
+      // Subtle translucent deck
+      rctx.beginPath();
+      for (let i = 0; i < ramp.pts.length; i++) {
+        const p = ramp.pts[i];
+        if (i === 0) rctx.moveTo(p[0], p[1]);
+        else rctx.lineTo(p[0], p[1]);
+      }
+      rctx.lineWidth = ramp.halfWidth * 1.92;
+      rctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+      rctx.stroke();
+
+      // Static raised wireform rails
+      for (const rail of [ramp.leftRail, ramp.rightRail]) {
+        rctx.beginPath();
+        for (let i = 0; i < rail.length; i++) {
+          const p = rail[i];
+          if (i === 0) rctx.moveTo(p[0], p[1]);
+          else rctx.lineTo(p[0], p[1]);
+        }
+        rctx.lineWidth = 4.2;
+        rctx.strokeStyle = pal.rail;
+        rctx.stroke();
+
+        rctx.lineWidth = 1.4;
+        rctx.strokeStyle = pal.wallHighlight;
+        rctx.stroke();
+      }
+    }
+    rctx.restore();
 
     cachedTableId = def.id;
     cachedW = cw;
@@ -427,77 +546,53 @@ export function createRenderer(canvas) {
       } else if (ev.kind === 'label') {
         const text = t(lang, ev.key);
         const pts = ev.points > 0 ? ` +${formatScore(ev.points, lang)}` : '';
+        const fullText = text + pts;
+        const important = !!ev.important;
+        ctx.font = important
+          ? '600 20px system-ui, -apple-system, sans-serif'
+          : '600 16px system-ui, -apple-system, sans-serif';
+        const pillW = ctx.measureText(fullText).width + 24;
         floatLabels.push({
-          text: text + pts,
+          text: fullText,
+          pillW,
           x: Math.max(96, Math.min(415, ev.x || XC)),
           y: Math.max(120, Math.min(780, ev.y || 360)),
           age: 0,
-          dur: ev.important ? 1.8 : 1.25,
-          important: !!ev.important,
+          dur: important ? 1.8 : 1.25,
+          important,
         });
         if (floatLabels.length > 6) floatLabels.shift();
       }
     }
   }
 
-  function drawRaisedRamps(g, game, time) {
+  function drawRaisedRampsLitOverlay(g, game, time) {
     const def = game.tableDef;
     const pal = def.palette;
     const ts = game.tableState;
     const rampLit =
       (def.id === 'lantern' && ts.multiball) ||
       (def.id === 'tide' && ts.highTide);
+    if (!rampLit) return;
 
+    const pulse = reducedMotion ? 0.65 : 0.55 + 0.35 * Math.sin(time * 6);
     for (const ramp of game.world.geo.ramps) {
-      // Translucent elevated deck
+      const p0 = ramp.pts[0];
+      g.globalAlpha = pulse * 0.7;
+      g.drawImage(warmGlowSprite, p0[0] - 34, p0[1] - 34, 68, 68);
       g.beginPath();
-      for (let i = 0; i < ramp.pts.length; i++) {
-        const p = ramp.pts[i];
-        if (i === 0) g.moveTo(p[0], p[1]);
-        else g.lineTo(p[0], p[1]);
-      }
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      g.lineWidth = ramp.halfWidth * 1.92;
-      g.strokeStyle = rampLit ? 'rgba(255, 224, 158, 0.24)' : 'rgba(255, 255, 255, 0.10)';
+      g.arc(p0[0], p0[1], ramp.halfWidth + 4, Math.PI, Math.PI * 2);
+      g.strokeStyle = pal.warmGlow;
+      g.globalAlpha = pulse;
+      g.lineWidth = 4;
       g.stroke();
-
-      // Left and right raised wireform rails
-      const pulse = rampLit ? 0.65 + 0.35 * Math.sin(time * 6) : 0;
-      const railColor = rampLit ? pal.railGlow : pal.rail;
-
-      for (const rail of [ramp.leftRail, ramp.rightRail]) {
-        g.beginPath();
-        for (let i = 0; i < rail.length; i++) {
-          const p = rail[i];
-          if (i === 0) g.moveTo(p[0], p[1]);
-          else g.lineTo(p[0], p[1]);
-        }
-        g.lineWidth = 4.2;
-        g.strokeStyle = railColor;
-        g.stroke();
-
-        g.lineWidth = 1.4;
-        g.strokeStyle = pal.wallHighlight;
-        g.stroke();
-      }
-
-      // Glowing arch gate at ramp entrance when lit for Jackpot / High Tide
-      if (rampLit) {
-        const p0 = ramp.pts[0];
-        g.beginPath();
-        g.arc(p0[0], p0[1], ramp.halfWidth + 4, Math.PI, Math.PI * 2);
-        g.strokeStyle = pal.warmGlow;
-        g.globalAlpha = reducedMotion ? 0.65 : pulse;
-        g.lineWidth = 4;
-        g.stroke();
-        g.globalAlpha = 1;
-      }
+      g.globalAlpha = 1;
     }
   }
 
   function drawSteelBall(g, b, elevated) {
-    const rad = elevated ? R * 1.07 : R;
+    const scale = elevated ? 1.07 : 1;
+    const rad = R * scale;
     const shadowOff = elevated ? 9 : 3.5;
 
     // Grounded contact shadow (further offset when elevated on a ramp!)
@@ -506,24 +601,9 @@ export function createRenderer(canvas) {
     g.fillStyle = elevated ? 'rgba(0, 0, 0, 0.30)' : 'rgba(0, 0, 0, 0.34)';
     g.fill();
 
-    // Base warm metallic sphere
-    const grad = g.createRadialGradient(
-      b.x - rad * 0.34,
-      b.y - rad * 0.36,
-      rad * 0.12,
-      b.x,
-      b.y,
-      rad,
-    );
-    grad.addColorStop(0, '#fffdf8');
-    grad.addColorStop(0.32, '#dde3ec');
-    grad.addColorStop(0.75, '#8c99ad');
-    grad.addColorStop(1, '#4b5568');
-
-    g.beginPath();
-    g.arc(b.x, b.y, rad, 0, Math.PI * 2);
-    g.fillStyle = grad;
-    g.fill();
+    // Blit pre-rendered metallic sphere sprite (zero per-frame gradient allocations)
+    const half = ballSprite.halfDraw * scale;
+    g.drawImage(ballSprite.canvas, b.x - half, b.y - half, half * 2, half * 2);
 
     // Subtle rolling reflection band driven by integrated ball spin (overhead highlight stays fixed!)
     const sx = Math.sin(b.spinX * 0.55) * rad * 0.36;
@@ -532,19 +612,6 @@ export function createRenderer(canvas) {
     g.arc(b.x + sx, b.y + sy, rad * 0.42, 0, Math.PI * 2);
     g.fillStyle = 'rgba(255, 255, 255, 0.18)';
     g.fill();
-
-    // Crisp fixed overhead specular highlight
-    g.beginPath();
-    g.arc(b.x - rad * 0.32, b.y - rad * 0.34, rad * 0.24, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255, 255, 255, 0.88)';
-    g.fill();
-
-    // Subtle rim outline for contrast on every table background
-    g.beginPath();
-    g.arc(b.x, b.y, rad, 0, Math.PI * 2);
-    g.strokeStyle = 'rgba(20, 26, 38, 0.42)';
-    g.lineWidth = 1;
-    g.stroke();
   }
 
   function drawFlipper(g, side, angle, pal) {
@@ -603,13 +670,7 @@ export function createRenderer(canvas) {
         const pos = def.lanterns[i];
         const lit = ts.multiball || i < ts.lanternsLit;
         if (lit) {
-          const glow = g.createRadialGradient(pos.x, pos.y, 4, pos.x, pos.y, 32);
-          glow.addColorStop(0, 'rgba(255, 224, 158, 0.58)');
-          glow.addColorStop(1, 'rgba(244, 181, 88, 0)');
-          g.fillStyle = glow;
-          g.beginPath();
-          g.arc(pos.x, pos.y, 32, 0, Math.PI * 2);
-          g.fill();
+          g.drawImage(lanternGlowSprite, pos.x - 32, pos.y - 32, 64, 64);
         }
         // Lantern oval body
         g.beginPath();
@@ -836,6 +897,12 @@ export function createRenderer(canvas) {
 
     // 5. Scoops / saucers
     for (const sc of geo.scoops) {
+      if (def.id === 'lantern' && !game.tableState.multiball && (game.tableState.lockBoosted || game.tableState.lanternsLit === 2)) {
+        const pulse = reducedMotion ? 0.65 : 0.45 + 0.35 * Math.sin(time * 6);
+        ctx.globalAlpha = pulse;
+        ctx.drawImage(lanternGlowSprite, sc.x - 34, sc.y - 34, 68, 68);
+        ctx.globalAlpha = 1;
+      }
       ctx.beginPath();
       ctx.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(5, 8, 18, 0.72)';
@@ -905,13 +972,11 @@ export function createRenderer(canvas) {
       const fl = bumperFlash[o.index] || 0;
       const rr = o.r + fl * 3.5;
 
-      // Subtle ambient halo when struck
+      // Subtle ambient halo when struck (uses pre-rendered glow sprite)
       if (fl > 0.02) {
-        ctx.beginPath();
-        ctx.arc(o.x, o.y, rr + 12 * fl, 0, Math.PI * 2);
-        ctx.fillStyle = pal.warmGlow;
-        ctx.globalAlpha = fl * (reducedMotion ? 0.25 : 0.42);
-        ctx.fill();
+        const haloR = rr + 14 * fl;
+        ctx.globalAlpha = fl * (reducedMotion ? 0.35 : 0.6);
+        ctx.drawImage(warmGlowSprite, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
         ctx.globalAlpha = 1;
       }
 
@@ -1000,8 +1065,12 @@ export function createRenderer(canvas) {
       if (b.layer === 0) drawSteelBall(ctx, b, false);
     }
 
-    // 13. Raised ramp rails (drawn ABOVE playfield & layer 0 balls!)
-    drawRaisedRamps(ctx, game, time);
+    // 13. Pre-rendered static raised ramp layer (1 drawImage call!) + lightweight lit highlight
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(rampCanvas, Math.round(sx * dpr), Math.round(sy * dpr));
+    ctx.restore();
+    drawRaisedRampsLitOverlay(ctx, game, time);
 
     // 14. Elevated ramp balls (layer === 1) drawn ON TOP of the raised ramp rails!
     for (let i = 0; i < game.world.balls.length; i++) {
@@ -1009,14 +1078,17 @@ export function createRenderer(canvas) {
       if (b.layer === 1) drawSteelBall(ctx, b, true);
     }
 
-    // 15. Subtle pull-to-launch hint while ball rests on plunger
+    // 15. Subtle pull-to-launch hint while ball rests on plunger (positioned clear of slingshots)
     if (game.phase === 'ready' && !game.pulling) {
-      const alpha = reducedMotion ? 0.72 : 0.5 + 0.3 * Math.sin(time * 3.2);
+      const alpha = reducedMotion ? 0.78 : 0.58 + 0.28 * Math.sin(time * 3.2);
       ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.65)';
+      roundRectPath(ctx, XC - 138, 622, 276, 26, 13);
+      ctx.fill();
       ctx.fillStyle = pal.warmGlow;
-      ctx.font = '500 15px system-ui, -apple-system, sans-serif';
+      ctx.font = '500 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.pullHint'), XC, 725);
+      ctx.fillText(t(lang, 'hud.pullHint'), XC, 640);
       ctx.globalAlpha = 1;
     }
 
@@ -1025,10 +1097,10 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '600 16px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.aim'), XC, 725);
+      ctx.fillText(t(lang, 'hud.aim'), XC, 640);
     }
 
-    // 16. Floating event labels (readable, gentle rise & fade)
+    // 16. Floating event labels (readable, gentle rise & fade, cached pill widths)
     ctx.textAlign = 'center';
     for (let i = floatLabels.length - 1; i >= 0; i--) {
       const lb = floatLabels[i];
@@ -1047,8 +1119,8 @@ export function createRenderer(canvas) {
         ? '600 20px system-ui, -apple-system, sans-serif'
         : '600 16px system-ui, -apple-system, sans-serif';
 
-      // Soft pill backing for effortless legibility
-      const w = ctx.measureText(lb.text).width + 24;
+      // Soft pill backing using pre-measured width (no per-frame measureText)
+      const w = lb.pillW;
       const h = lb.important ? 32 : 26;
       ctx.fillStyle = 'rgba(10, 14, 24, 0.72)';
       roundRectPath(ctx, lb.x - w * 0.5, ly - h * 0.68, w, h, h * 0.5);

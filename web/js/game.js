@@ -351,7 +351,8 @@ export function stepFixed(game, input = {}) {
       }
       placeBallOnPlunger(game.world.plungerBall, game.pull);
     } else if (game.pulling) {
-      const p = TAP_POWER + (1 - TAP_POWER) * game.pull;
+      // Short tap (< 0.08 pull) uses fixed medium TAP_POWER into top lanes; intentional pull uses raw pull
+      const p = game.pull < 0.08 ? TAP_POWER : game.pull;
       const b = game.world.plungerBall;
       game.pulling = false;
       game.pull = 0;

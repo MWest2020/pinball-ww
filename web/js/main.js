@@ -292,7 +292,15 @@ function applyTranslations() {
   updateHud();
 }
 
+function saveCalmBest() {
+  if (game && game.mode === 'calm' && game.score > calmBestSaved) {
+    calmBestSaved = game.score;
+    recordBestScore(game.tableId, 'calm', game.score);
+  }
+}
+
 function openModal(name, returnTo = null) {
+  if (name === 'pause') saveCalmBest();
   activeModal = name;
   modalReturnTo = returnTo;
   paused = screen === 'game';
@@ -322,11 +330,9 @@ function closeModal() {
 
 function showMenu() {
   closeModal();
+  saveCalmBest();
   screen = 'menu';
   paused = false;
-  if (game && game.mode === 'calm' && game.score > 0) {
-    recordBestScore(game.tableId, 'calm', game.score);
-  }
   game = null;
   els.gameScreen.classList.add('is-hidden');
   els.menuScreen.classList.remove('is-hidden');
@@ -336,10 +342,13 @@ function showMenu() {
 function resizePlayArea() {
   if (screen !== 'game') return;
   const rect = els.playArea.getBoundingClientRect();
-  renderer.resize(rect.width, rect.height);
+  if (rect.width > 0 && rect.height > 0) {
+    renderer.resize(rect.width, rect.height);
+  }
 }
 
 function startTable(tableId) {
+  saveCalmBest();
   closeModal();
   screen = 'game';
   paused = false;
@@ -468,6 +477,14 @@ els.btnSettingsClose.addEventListener('click', () => closeModal());
 els.btnHelpClose.addEventListener('click', () => closeModal());
 
 window.addEventListener('resize', resizePlayArea);
+window.addEventListener('pagehide', saveCalmBest);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveCalmBest();
+});
+if (typeof ResizeObserver !== 'undefined' && els.playArea) {
+  const playAreaObserver = new ResizeObserver(() => resizePlayArea());
+  playAreaObserver.observe(els.playArea);
+}
 
 // Main animation loop (fixed-step physics inside stepGame, smooth 60 fps canvas draw)
 let lastTs = 0;
@@ -486,9 +503,14 @@ function tick(ts) {
       renderer.processEvents(events, settings.lang);
       updateHud();
 
-      if (game.mode === 'calm' && game.score > calmBestSaved) {
-        calmBestSaved = game.score;
-        recordBestScore(game.tableId, 'calm', game.score);
+      // Save calm best score only on drain (plus pause/exit), never per frame
+      if (game.mode === 'calm') {
+        for (let i = 0; i < events.length; i++) {
+          if (events[i].kind === 'drain') {
+            saveCalmBest();
+            break;
+          }
+        }
       }
 
       if (game.phase === 'gameover') {

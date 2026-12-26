@@ -8,11 +8,11 @@ import { buildTableGeo, sampleCubic } from './common.js';
 import { STEP } from '../physics.js';
 
 function makeKelpRampPts() {
-  // Entrance on upper-right [356, 404] (clean shot from left flipper), curves smoothly up and
-  // across the upper garden over to the left wall, descending into the left inlane [91, 682].
-  const up = sampleCubic([356, 404], [380, 265], [346, 128], [238, 122], 14);
-  const across = sampleCubic([238, 122], [116, 118], [72, 232], [78, 415], 12);
-  const down = sampleCubic([78, 415], [82, 525], [88, 608], [91, 682], 10);
+  // Entrance on upper-right [328, 404] (clean shot from left flipper), curves smoothly up and
+  // across the upper garden over to the left wall, descending cleanly into the left inlane [90, 728].
+  const up = sampleCubic([328, 404], [358, 265], [338, 128], [238, 122], 14);
+  const across = sampleCubic([238, 122], [116, 118], [74, 232], [80, 435], 12);
+  const down = sampleCubic([80, 435], [84, 545], [88, 640], [90, 728], 10);
   return [...up, ...across.slice(1), ...down.slice(1)];
 }
 
@@ -24,8 +24,8 @@ export const TIDE_TABLE = {
   coverImg: 'img/cover-tide.webp',
   fieldImg: 'img/field-tide.webp',
   gravityMult: 0.94, // calmest, gentlest table
-  bumperKick: 520, // softer rounded coral bumpers
-  slingKick: 680,
+  bumperKick: 650, // softer rounded coral bumpers
+  slingKick: 790,
   palette: {
     bgTop: '#0d2b30',
     bgMid: '#154249',
@@ -53,20 +53,20 @@ export const TIDE_TABLE = {
   },
   spec: {
     walls: [
-      { a: [108, 240], b: [102, 344], kind: 'guide', t: 6, e: 0.42 },
-      { a: [406, 250], b: [416, 355], kind: 'guide', t: 6, e: 0.42 },
+      { a: [118, 232], b: [124, 304], kind: 'guide', t: 6, e: 0.42 },
+      { a: [404, 246], b: [410, 336], kind: 'guide', t: 6, e: 0.42 },
     ],
     posts: [
-      [108, 240, 8],
-      [102, 344, 8],
-      [406, 250, 8],
-      [416, 355, 8],
-      [312, 404, 8], // left mouth post for Kelp Ramp
+      [118, 232, 8],
+      [124, 304, 8],
+      [404, 246, 8],
+      [410, 336, 8],
+      [290, 404, 8], // left mouth post for Kelp Ramp
     ],
     bumpers: [
-      { x: 186, y: 332, r: 24, kick: 520 },
-      { x: 304, y: 306, r: 23, kick: 520 },
-      { x: 248, y: 422, r: 23, kick: 500 },
+      { x: 218, y: 336, r: 24, kick: 650 },
+      { x: 304, y: 298, r: 23, kick: 650 },
+      { x: 244, y: 422, r: 23, kick: 630 },
     ],
     standTargets: [
       { id: 'C1', bank: 'coral', a: [48, 470], b: [56, 506] },
@@ -85,8 +85,8 @@ export const TIDE_TABLE = {
         pts: makeKelpRampPts(),
         halfWidth: 23,
         apex: 0.4,
-        minSpeed: 300,
-        returnSpeed: 500,
+        minSpeed: 275,
+        returnSpeed: 520,
         exitVx: 0,
         exitVy: 310,
       },
@@ -114,14 +114,18 @@ export function createTideState() {
 export function stepTideTable(game, events) {
   const ts = game.tableState;
 
-  // Apply gentle horizontal flow field in the upper playfield
+  // Update horizontal flow field in place (no per-step object allocation)
   const cz = TIDE_TABLE.currentZone;
-  game.world.currentField = {
-    ax: ts.currentDir * cz.strength,
-    ay: 0,
-    yMin: cz.yMin,
-    yMax: cz.yMax,
-  };
+  if (!game.world.currentField) {
+    game.world.currentField = {
+      ax: ts.currentDir * cz.strength,
+      ay: 0,
+      yMin: cz.yMin,
+      yMax: cz.yMax,
+    };
+  } else {
+    game.world.currentField.ax = ts.currentDir * cz.strength;
+  }
 
   if (ts.dropResetTimer > 0) {
     ts.dropResetTimer -= STEP;

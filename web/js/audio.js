@@ -177,6 +177,16 @@ export function createAudio(initialEnabled = true) {
     tone(130, 0.035, 'sine', Math.max(0.04, g), 80);
   }
 
+  function playPost(v = 360) {
+    const g = Math.min(0.16, 0.06 + (v - 320) * 0.00012);
+    tone(210, 0.04, 'triangle', Math.max(0.05, g), 125);
+  }
+
+  function playClack() {
+    tone(1650, 0.025, 'triangle', 0.16, 980);
+    noiseBurst(0.018, 2200, 1200, 1.8, 0.12);
+  }
+
   function playDrain(calm = true) {
     if (calm) {
       tone(280, 0.28, 'sine', 0.16, 196);
@@ -257,6 +267,12 @@ export function createAudio(initialEnabled = true) {
           break;
         case 'wall':
           playWall(ev.v);
+          break;
+        case 'post':
+          playPost(ev.v);
+          break;
+        case 'clack':
+          playClack();
           break;
         case 'drain':
           playDrain(ev.calm);

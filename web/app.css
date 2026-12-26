@@ -368,10 +368,11 @@ body {
   position: relative;
   z-index: 4;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: max(8px, env(safe-area-inset-top)) 14px 8px;
+  gap: 8px;
+  padding: max(6px, env(safe-area-inset-top)) 12px 6px;
   background: linear-gradient(180deg, rgba(10, 16, 28, 0.86) 0%, rgba(10, 16, 28, 0.45) 100%);
   border-bottom: 1px solid rgba(255, 240, 210, 0.1);
 }
@@ -379,26 +380,30 @@ body {
 .hud__group {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .hud__score-box {
   display: flex;
   align-items: baseline;
-  gap: 7px;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hud__label {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--ink-soft);
 }
 
 .hud__score {
   font-variant-numeric: tabular-nums;
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   font-weight: 700;
   color: #fbf3e3;
 }
@@ -410,18 +415,24 @@ body {
 }
 
 .hud__pill {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 240, 210, 0.14);
   color: var(--ink-soft);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hud__pill--feature {
   color: #f6dfb1;
   border-color: rgba(244, 198, 122, 0.28);
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud__pause {
@@ -429,11 +440,40 @@ body {
   border: 1px solid var(--border);
   background: rgba(20, 30, 48, 0.78);
   color: var(--ink);
-  padding: 7px 13px;
+  padding: 6px 12px;
   border-radius: 999px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 400px) {
+  .hud {
+    gap: 5px;
+    padding: max(5px, env(safe-area-inset-top)) 8px 5px;
+  }
+  .hud__group {
+    gap: 5px;
+  }
+  .hud__score-box {
+    gap: 4px;
+  }
+  .hud__label {
+    font-size: 0.62rem;
+  }
+  .hud__score {
+    font-size: 1.02rem;
+  }
+  .hud__pill {
+    font-size: 0.68rem;
+    padding: 3px 7px;
+  }
+  .hud__pause {
+    font-size: 0.74rem;
+    padding: 5px 9px;
+  }
 }
 
 .hud__pause:hover,

@@ -70,7 +70,7 @@ export const STRINGS = Object.freeze({
 
     'help.title': 'How to play',
     'help.touchTitle': 'Touch',
-    'help.touchBody': 'Hold the left half of the screen for the left flipper, the right half for the right flipper, or both at once. While the ball waits in the shooter lane, hold or pull down on the right side and release to launch. In Classic mode, tap with two fingers to nudge.',
+    'help.touchBody': 'Hold the left half of the screen for the left flipper, the right half for the right flipper, or both at once. While the ball waits in the shooter lane, hold or pull down on the right side and release to launch. In Classic mode, swipe up with two fingers to nudge.',
     'help.keysTitle': 'Keyboard',
     'help.keysBody': 'Left flipper: Z, Left Shift or Left Arrow. Right flipper: /, Right Shift or Right Arrow. Plunger: Hold Enter or Down Arrow, then release. Nudge (Classic): Space. Pause: Esc or P. Sound: S.',
     'help.tipsTitle': 'Ball control',
@@ -178,7 +178,7 @@ export const STRINGS = Object.freeze({
 
     'help.title': 'Speluitleg',
     'help.touchTitle': 'Aanraken',
-    'help.touchBody': 'Houd de linkerhelft vast voor de linkerflipper, de rechterhelft voor de rechterflipper, of allebei tegelijk. Wacht de bal in de schietbaan, houd rechts vast of trek omlaag en laat los. In Klassiek: tik met twee vingers voor een zacht tikje.',
+    'help.touchBody': 'Houd de linkerhelft vast voor de linkerflipper, de rechterhelft voor de rechterflipper, of allebei tegelijk. Wacht de bal in de schietbaan, houd rechts vast of trek omlaag en laat los. In Klassiek: veeg met twee vingers omhoog voor een zacht tikje.',
     'help.keysTitle': 'Toetsenbord',
     'help.keysBody': 'Linkerflipper: Z, Linker Shift of Pijl links. Rechterflipper: /, Rechter Shift of Pijl rechts. Veer: houd Enter of Pijl omlaag vast en laat los. Tikje (Klassiek): Spatie. Pauze: Esc of P. Geluid: S.',
     'help.tipsTitle': 'Balcontrole',

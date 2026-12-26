@@ -102,8 +102,8 @@ export function buildRamp({
   // Entrance sensor line across the mouth at pts[0]
   const p0 = pts[0];
   const entry = {
-    x0: p0[0] - halfWidth - 10,
-    x1: p0[0] + halfWidth + 10,
+    x0: p0[0] - halfWidth,
+    x1: p0[0] + halfWidth,
     y: p0[1],
   };
 
@@ -159,24 +159,24 @@ export function buildTableGeo(spec) {
     });
   };
 
-  // 1. Outer left wall -> apron slope -> drain wall
+  // 1. Outer left wall -> open apron drain slope -> drain chute
   addSeg([XL, 850], [XL, ARCH.cy], 'wall');
-  addSeg([XL, 850], [136, 944], 'apron', { e: 0.35 });
-  addSeg([136, 944], [136, H + 40], 'apron', { e: 0.3 });
+  addSeg([XL, 850], [176, 980], 'apron', { e: 0.3 });
+  addSeg([176, 980], [176, H + 40], 'apron', { e: 0.25 });
 
-  // 2. Top arch (left wall over top to right shooter wall) — smooth hugging curve for clean orbits
-  const arch = archPoints(40);
+  // 2. Top arch (left wall over top to right shooter wall) — smooth hugging curve for clean orbits & skill shots
+  const arch = archPoints(64);
   for (let i = 0; i < arch.length - 1; i++) {
-    addSeg(arch[i], arch[i + 1], 'arch', { e: 0.12, mu: 0.002 });
+    addSeg(arch[i], arch[i + 1], 'arch', { e: 0.04, mu: 0.002 });
   }
 
   // 3. Outer right wall (shooter lane outer side)
   addSeg([XR, ARCH.cy], [XR, H + 40], 'wall');
 
-  // 4. Shooter lane inner divider (right wall of playfield) + right apron slope
+  // 4. Shooter lane inner divider (right wall of playfield) + open right apron drain slope
   addSeg([LANE_X, 236], [LANE_X, 850], 'wall');
-  addSeg([LANE_X, 850], [mirrorX(136), 944], 'apron', { e: 0.35 });
-  addSeg([mirrorX(136), 944], [mirrorX(136), H + 40], 'apron', { e: 0.3 });
+  addSeg([LANE_X, 850], [mirrorX(176), 980], 'apron', { e: 0.3 });
+  addSeg([mirrorX(176), 980], [mirrorX(176), H + 40], 'apron', { e: 0.25 });
   // Keep shooter lane separated all the way down behind right apron
   addSeg([LANE_X, 850], [LANE_X, H + 40], 'wall');
   // Rounded post at top of shooter divider
@@ -199,12 +199,12 @@ export function buildTableGeo(spec) {
   for (const side of ['left', 'right']) {
     const m = side === 'left' ? (p) => p : mirrorPt;
 
-    // Outlane divider post & inlane feed rail (forms clean cradle crook with raised flipper)
+    // Outlane divider post & inlane feed rail: feeds ball smoothly onto flipper at t~0.1 with >= 4 u gap to pivot (no wedge)
     const dTop = m([OUT_GUIDE_X, 690]);
-    const dMid = m([OUT_GUIDE_X, 800]);
-    const dEnd = m([136, 857]);
-    addSeg(dTop, dMid, 'guide', { t: 5, e: 0.48 });
-    addSeg(dMid, dEnd, 'inlane', { t: 5, e: 0.25, mu: 0.04 });
+    const dMid = m([OUT_GUIDE_X, 813]);
+    const dEnd = m([137, 850]);
+    addSeg(dTop, dMid, 'guide', { t: 5, e: 0.45 });
+    addSeg(dMid, dEnd, 'inlane', { t: 5, e: 0.14, mu: 0.03 });
     circles.push({ x: dTop[0], y: dTop[1], r: 8, e: 0.62, kind: 'post', id: `outpost-${side}` });
 
     // Slingshot triangle: passive sides a-b and b-c, active kicking face a-c
@@ -227,23 +227,20 @@ export function buildTableGeo(spec) {
     circles.push({ x: sa[0], y: sa[1], r: 6.5, e: 0.62, kind: 'post', id: `sling-top-${side}` });
     circles.push({ x: sc[0], y: sc[1], r: 6.5, e: 0.62, kind: 'post', id: `sling-bot-${side}` });
     slings.push({ side, a: sa, b: sb, c: sc });
-
-    // Guard under pivot down to apron so a drained ball can't hide under apron
-    const piv = PIVOTS[side];
-    addSeg([piv.x, piv.y + FLIP_R0 + 4], [m([136, 944])[0], 944], 'apron', { t: 5, e: 0.25 });
   }
 
   // 7. Top 3 rollover lane guides (shared skill shot & lane-change area)
   const lanes = [];
   for (let i = 0; i < LANE_GUIDES_X.length; i++) {
     const gx = LANE_GUIDES_X[i];
-    addSeg([gx, LANE_GUIDE_Y0], [gx, LANE_GUIDE_Y1], 'laneGuide', { t: 5, e: 0.45 });
-    circles.push({ x: gx, y: LANE_GUIDE_Y0, r: 5.5, e: 0.55, kind: 'post', id: `lane-top-${i}` });
-    circles.push({ x: gx, y: LANE_GUIDE_Y1, r: 5.5, e: 0.55, kind: 'post', id: `lane-bot-${i}` });
+    addSeg([gx, LANE_GUIDE_Y0], [gx, LANE_GUIDE_Y1], 'laneGuide', { t: 5, e: 0.35 });
+    circles.push({ x: gx, y: LANE_GUIDE_Y0, r: 5.5, e: 0.32, kind: 'post', id: `lane-top-${i}` });
+    circles.push({ x: gx, y: LANE_GUIDE_Y1, r: 5.5, e: 0.45, kind: 'post', id: `lane-bot-${i}` });
   }
   for (let i = 0; i < LANE_GUIDES_X.length - 1; i++) {
     lanes.push({
       index: i,
+      coolId: `lane-${i}`,
       x0: LANE_GUIDES_X[i] + 5,
       x1: LANE_GUIDES_X[i + 1] - 5,
       y: LANE_SENSOR_Y,
@@ -311,6 +308,11 @@ export function buildTableGeo(spec) {
   const rampsById = Object.create(null);
   for (const r of ramps) rampsById[r.id] = r;
 
+  const spinners = (spec.spinners || []).map((sp) => ({
+    ...sp,
+    coolId: `spinner-${sp.id}`,
+  }));
+
   return {
     segs,
     circles,
@@ -322,7 +324,7 @@ export function buildTableGeo(spec) {
     ramps,
     rampsById,
     scoops: spec.scoops || [],
-    spinners: spec.spinners || [],
+    spinners,
     arch,
   };
 }
