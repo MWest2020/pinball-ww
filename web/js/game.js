@@ -198,7 +198,6 @@ function applyMissionTransition(game, res) {
       y: 330,
       important: true,
     });
-    game.frameEvents.push({ kind: 'multiballStart' });
     game.frameEvents.push({ kind: 'finaleStart', cycle: res.cycle });
     // Calm, joyful celebration boost tailored to each table's signature!
     const ts = game.tableState;
@@ -211,9 +210,10 @@ function applyMissionTransition(game, res) {
       ts.highTide = true;
       ts.tideLevel = 3;
       ts.outlaneCurrentLit = true;
-      ts.outlaneCurrentTimer = Math.max(ts.outlaneCurrentTimer, 25.0);
+      ts.outlaneCurrentTimer = Math.max(ts.outlaneCurrentTimer, 8.0);
     } else if (game.tableId === 'atlas') {
       ts.cometGateLit = true;
+      ts.cometGateTimer = Math.max(ts.cometGateTimer || 0, 8.0);
       ts.telescopeJackpotTimer = Math.max(ts.telescopeJackpotTimer, 15.0);
     }
   } else if (res.type === 'finaleJackpot') {
@@ -304,6 +304,23 @@ function serveNextBall(game) {
   game.tilted = false;
   game.tiltHeat = 0;
   game.tiltWarnings = 0;
+  // Reset earned Classic outlane saves when serving a fresh ball
+  if (game.mode === 'classic' && game.tableState) {
+    if ('kickbackLit' in game.tableState) {
+      game.tableState.kickbackLit = false;
+      game.tableState.kickbackTimer = 0;
+    }
+    if ('outlaneCurrentLit' in game.tableState) {
+      game.tableState.outlaneCurrentLit = false;
+      game.tableState.outlaneCurrentTimer = 0;
+    }
+    if ('cometGateLit' in game.tableState) {
+      game.tableState.cometGateLit = false;
+      game.tableState.cometGateTimer = 0;
+    }
+    game.world.outlaneSaveLeft = false;
+    game.world.outlaneSaveRight = false;
+  }
   game.frameEvents.push({ kind: 'ballReady', ballNumber: game.ballNumber });
 }
 

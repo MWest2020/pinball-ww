@@ -47,7 +47,7 @@ export const DRAIN_Y = 986;
 export const BASE_GRAVITY = 1320;
 export const VMAX = 2400;
 export const OUT_GUIDE_X = 61;
-export const OUTLANE_SAVER_Y = 842;
+export const OUTLANE_SAVER_Y = 780;
 
 export const SIDES = Object.freeze(['left', 'right']);
 
@@ -824,19 +824,39 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
         if (inLeftOut && (world.outlaneSaver || world.outlaneSaveLeft)) {
           const earned = !world.outlaneSaver && world.outlaneSaveLeft;
           if (earned) world.outlaneSaveLeft = false;
-          // Kick straight up strongly enough to clear the outlane divider cleanly (no ping-pong loop)
-          b.vy = -Math.sqrt(2 * g * 860);
-          b.vx = 0;
+          // Kick strongly upward and angled inward toward the inlane/playfield so the ball escapes cleanly
+          b.vy = -Math.sqrt(2 * g * 920);
+          b.vx = 240;
           b.y = saveY - 2;
+          b.outlaneKick = 1;
           events.push({ kind: 'outlaneSave', side: 'left', earned, x: b.x, y: b.y, ballId: b.id });
         } else if (inRightOut && (world.outlaneSaver || world.outlaneSaveRight)) {
           const earned = !world.outlaneSaver && world.outlaneSaveRight;
           if (earned) world.outlaneSaveRight = false;
-          b.vy = -Math.sqrt(2 * g * 860);
-          b.vx = 0;
+          b.vy = -Math.sqrt(2 * g * 920);
+          b.vx = -240;
           b.y = saveY - 2;
+          b.outlaneKick = -1;
           events.push({ kind: 'outlaneSave', side: 'right', earned, x: b.x, y: b.y, ballId: b.id });
         }
+      }
+    }
+
+    // As a kicked outlane ball clears the top of the outlane divider, ensure its inward deflection carries it
+    // cleanly into the inlane / playfield instead of dropping straight back into the same outlane.
+    if (b.outlaneKick && b.layer === 0) {
+      const outpost = world.geo.outpostY ?? 660;
+      if (b.y < outpost - R * 0.5) {
+        const dir = b.outlaneKick;
+        if (b.vx * dir < 330) {
+          b.vx = dir * 340;
+        }
+        if (b.vy > -1150) {
+          b.vy = -1180;
+        }
+        b.outlaneKick = 0;
+      } else if (b.vy >= 0) {
+        b.outlaneKick = 0;
       }
     }
 

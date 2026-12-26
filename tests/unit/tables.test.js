@@ -392,12 +392,16 @@ test('Skill shot: real plunger launch hits lit top rollover lane and awards skil
   }
 });
 
-test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits every shot in >= 3 windows AND each flipper hits >= 2 major shots with >= 40 ms windows', () => {
+test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits every shot and every ramp id in >= 3 windows AND each flipper hits >= 2 major shots with >= 40 ms windows', () => {
   for (const tableId of ['lantern', 'tide', 'atlas']) {
     const sampleGeo = createGame(tableId, 'classic', { seed: 7 }).world.geo;
     const hasScoop = sampleGeo.scoops.length > 0;
+    const rampIds = sampleGeo.ramps.map((r) => r.id);
 
     const best = { ramp: 0, orbit: 0, scoop: 0 };
+    const bestByRamp = Object.create(null);
+    for (const rid of rampIds) bestByRamp[rid] = 0;
+
     for (const side of ['left', 'right']) {
       // Feed ball honestly from the inlane onto the raised flipper until settled in crook
       const g0 = createGame(tableId, 'classic', { seed: 7 });
@@ -416,6 +420,8 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits 
       const startY = b0.y;
 
       const wins400 = { ramp: new Set(), orbit: new Set(), scoop: new Set() };
+      const rampWins400 = Object.create(null);
+      for (const rid of rampIds) rampWins400[rid] = new Set();
       const msTotal = { ramp: 0, orbit: 0, scoop: 0 };
       for (let d = 0; d <= 550; d += 5) {
         const g = createGame(tableId, 'classic', { seed: 7 });
@@ -437,7 +443,10 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits 
           g.frameEvents = [];
           const ev = stepFixed(g, { [side]: i < 36 });
           for (const e of ev) {
-            if (e.kind === 'ramp') hitThisStep.ramp = true;
+            if (e.kind === 'ramp') {
+              hitThisStep.ramp = true;
+              if (d <= 400 && rampWins400[e.id]) rampWins400[e.id].add(bucket);
+            }
             if (e.kind === 'orbit') hitThisStep.orbit = true;
             if (e.kind === 'scoop') hitThisStep.scoop = true;
           }
@@ -453,6 +462,9 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits 
       best.ramp = Math.max(best.ramp, wins400.ramp.size);
       best.orbit = Math.max(best.orbit, wins400.orbit.size);
       best.scoop = Math.max(best.scoop, wins400.scoop.size);
+      for (const rid of rampIds) {
+        bestByRamp[rid] = Math.max(bestByRamp[rid], rampWins400[rid].size);
+      }
 
       const reachableMajors = ['ramp', 'orbit', 'scoop'].filter((k) => msTotal[k] >= 40);
       assert.ok(
@@ -462,6 +474,12 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits 
     }
 
     assert.ok(best.ramp >= 3, `${tableId}: ramp must be hit in >= 3 distinct 20 ms windows, got ${best.ramp}`);
+    for (const rid of rampIds) {
+      assert.ok(
+        bestByRamp[rid] >= 3,
+        `${tableId}/${rid}: ramp id must be hit from a cradle in >= 3 distinct 20 ms windows, got ${bestByRamp[rid]}`,
+      );
+    }
     assert.ok(best.orbit >= 3, `${tableId}: orbit must be hit in >= 3 distinct 20 ms windows, got ${best.orbit}`);
     if (hasScoop) {
       assert.ok(best.scoop >= 3, `${tableId}: scoop must be hit in >= 3 distinct 20 ms windows, got ${best.scoop}`);
@@ -620,8 +638,8 @@ test('Atlas upper-left orbit arc leaves >= 42 u clearance to lane-0 post and Tid
   assert.ok(maxX <= 34 && maxY <= 430, `Tide left cushion must stay recessed (<=34, <=430), got (${maxX}, ${maxY})`);
 });
 
-test('earned Classic outlane save features activate on all three tables and Tide current flips >= 1/min', () => {
-  // 1. Lantern left kickback lit by river targets
+test('earned Classic outlane save features activate only on completed bank/goal, one use per light, and leave outlane 20/20 times', () => {
+  // 1. Lantern kickback lit ONLY by completing the river targets bank (L1 + L2)
   {
     const g = createGame('lantern', 'classic', { seed: 1 });
     const b = g.world.balls[0];
@@ -629,23 +647,33 @@ test('earned Classic outlane save features activate on all three tables and Tide
     g.phase = 'playing';
     b.gate = true;
     assert.equal(g.tableState.kickbackLit, false);
-    const tg = g.world.geo.standTargets[0];
-    b.x = (tg.a[0] + tg.b[0]) * 0.5 + 22;
-    b.y = (tg.a[1] + tg.b[1]) * 0.5;
+    // Hitting only L1 must NOT light kickback
+    const tg0 = g.world.geo.standTargets[0];
+    b.x = (tg0.a[0] + tg0.b[0]) * 0.5 + 22;
+    b.y = (tg0.a[1] + tg0.b[1]) * 0.5;
     b.vx = -500;
     b.vy = 0;
     runSteps(g, 20);
-    assert.equal(g.tableState.kickbackLit, true, 'Lantern river target should light left kickback');
+    assert.equal(g.tableState.kickbackLit, false, 'Single river target must NOT light Lantern kickback');
+
+    // Completing the river targets bank (L2) lights kickback
+    const tg1 = g.world.geo.standTargets[1];
+    b.x = (tg1.a[0] + tg1.b[0]) * 0.5 + 22;
+    b.y = (tg1.a[1] + tg1.b[1]) * 0.5;
+    b.vx = -500;
+    b.vy = 0;
+    runSteps(g, 20);
+    assert.equal(g.tableState.kickbackLit, true, 'Completing Lantern river targets bank should light kickback');
     b.x = 43;
-    b.y = 820;
+    b.y = 760;
     b.vx = 0;
     b.vy = 350;
     const ev = runSteps(g, 30);
     assert.ok(ev.some((e) => e.kind === 'outlaneSave' && e.earned), 'Lit Lantern kickback should save left outlane ball');
-    assert.equal(g.tableState.kickbackLit, false, 'Lantern kickback should turn off after saving');
+    assert.equal(g.tableState.kickbackLit, false, 'Lantern kickback must turn off after one use');
   }
 
-  // 2. Tide outlane mouth current lit by 2nd orbit + current flips
+  // 2. Tide outlane mouth current lit ONLY by Current flip (lit lanes or 2nd orbit), one use per light
   {
     const g = createGame('tide', 'classic', { seed: 1 });
     const b = g.world.balls[0];
@@ -670,9 +698,10 @@ test('earned Classic outlane save features activate on all three tables and Tide
     b.vy = 320;
     const ev = runSteps(g, 30);
     assert.ok(ev.some((e) => e.kind === 'outlaneSave' && e.earned), 'Lit Tide outlane current should push back outlane ball');
+    assert.equal(g.tableState.outlaneCurrentLit, false, 'Tide outlane current must consume after one use');
   }
 
-  // 3. Atlas outlane comet gate lit by completing a constellation line
+  // 3. Atlas outlane comet gate lit by completing a constellation line, one use per light
   {
     const g = createGame('atlas', 'classic', { seed: 1 });
     const b = g.world.balls[0];
@@ -699,11 +728,62 @@ test('earned Classic outlane save features activate on all three tables and Tide
     b.vy = 320;
     const ev = runSteps(g, 30);
     assert.ok(ev.some((e) => e.kind === 'outlaneSave' && e.earned), 'Lit Atlas comet gate should save outlane ball');
-    assert.equal(g.tableState.cometGateLit, false, 'Atlas comet gate should consume after saving');
+    assert.equal(g.tableState.cometGateLit, false, 'Atlas comet gate should consume after one use');
+  }
+
+  // 4. Real-physics 20/20 outlane exit verification on all 3 tables, both sides
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    for (const side of ['left', 'right']) {
+      let escaped = 0;
+      for (let s = 1; s <= 20; s++) {
+        const g = createGame(tableId, 'classic', { seed: s });
+        const b = g.world.balls[0];
+        g.world.plungerBall = null;
+        g.phase = 'playing';
+        b.gate = true;
+        g.tableState.kickbackLit = true;
+        g.tableState.kickbackTimer = 60;
+        g.tableState.outlaneCurrentLit = true;
+        g.tableState.outlaneCurrentTimer = 60;
+        g.tableState.cometGateLit = true;
+        g.tableState.cometGateTimer = 60;
+        const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
+        b.x = side === 'left' ? 42 : mirrorX(42);
+        b.y = 700 + s * 3;
+        b.vx = 0;
+        b.vy = 250;
+        let saved = false;
+        let reOutlane = false;
+        let prevY = b.y;
+        for (let i = 0; i < Math.round(5 / STEP); i++) {
+          g.frameEvents = [];
+          g.ballSaverLeft = 0;
+          const ev = stepFixed(g, {});
+          if (ev.some((e) => e.kind === 'outlaneSave')) {
+            if (saved) reOutlane = true;
+            saved = true;
+          }
+          const bb = g.world.balls[0];
+          if (
+            bb &&
+            saved &&
+            prevY < 800 &&
+            bb.y >= 800 &&
+            (bb.x < ox + 2 || (bb.x > mirrorX(ox) - 2 && bb.x < LANE_X))
+          ) {
+            reOutlane = true;
+          }
+          if (bb) prevY = bb.y;
+          if (ev.some((e) => e.kind === 'drain')) break;
+        }
+        if (saved && !reOutlane) escaped++;
+      }
+      assert.equal(escaped, 20, `${tableId} ${side}: angled outlane kick must leave outlane 20/20 times, got ${escaped}/20`);
+    }
   }
 });
 
-test('classic outlane balance (40-50% outlane drains, median ball life >= 40 s), Tide current flips >= 1/min, and 5-min scoring balance within +-25%', () => {
+test('classic outlane balance (40-55% outlane drains PER TABLE, median ball life >= 40 s PER TABLE, save armed <= 30% PER TABLE), Tide current flips >= 1/min, and 5-min scoring balance within +-25%', () => {
   function makeBot() {
     const st = { left: 0, right: 0, cool: { left: 0, right: 0 } };
     return (g) => {
@@ -737,12 +817,14 @@ test('classic outlane balance (40-50% outlane drains, median ball life >= 40 s),
     };
   }
 
-  // 1. Classic outlane-drain ratio & median ball life across all 3 tables (15 seeds each, no launch saver)
-  let totalOutlane = 0;
-  let totalDrains = 0;
+  // 1. Classic per-table outlane-drain ratio (40-55%), median ball life (>= 40 s), and save armed (<= 30%)
   for (const tableId of ['lantern', 'tide', 'atlas']) {
+    let tableOutlane = 0;
+    let tableDrains = 0;
+    let armedSteps = 0;
+    let playSteps = 0;
     const lives = [];
-    for (let s = 1; s <= 15; s++) {
+    for (let s = 1; s <= 25; s++) {
       const g = createGame(tableId, 'classic', { seed: s });
       const bot = makeBot();
       const r = createRng(s * 13);
@@ -756,8 +838,11 @@ test('classic outlane balance (40-50% outlane drains, median ball life >= 40 s),
       const prevY = Object.create(null);
       for (let i = 0; i < Math.round(240 / STEP); i++) {
         g.frameEvents = [];
-        g.ballSaverLeft = 0;
         const ev = stepFixed(g, bot(g));
+        if (g.phase === 'playing') {
+          playSteps++;
+          if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
+        }
         for (const b of g.world.balls) {
           const py = prevY[b.id] ?? b.y;
           if (py < 800 && b.y >= 800 && b.layer === 0) {
@@ -770,8 +855,8 @@ test('classic outlane balance (40-50% outlane drains, median ball life >= 40 s),
         }
         if (ev.some((e) => e.kind === 'drain' && e.calm === false)) {
           drainedAt = i * STEP;
-          totalDrains++;
-          if (zone === 'outlane') totalOutlane++;
+          tableDrains++;
+          if (zone === 'outlane') tableOutlane++;
           break;
         }
       }
@@ -779,13 +864,18 @@ test('classic outlane balance (40-50% outlane drains, median ball life >= 40 s),
     }
     lives.sort((a, b) => a - b);
     const median = lives[lives.length >> 1];
+    const outlaneRatio = tableDrains > 0 ? tableOutlane / tableDrains : 0;
+    const armedRatio = playSteps > 0 ? armedSteps / playSteps : 0;
     assert.ok(median >= 40, `${tableId}: classic bot median ball life must be >= 40 s, got ${median.toFixed(1)} s`);
+    assert.ok(
+      outlaneRatio >= 0.40 && outlaneRatio <= 0.55,
+      `${tableId}: classic outlane-drain ratio must be 40-55%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
+    );
+    assert.ok(
+      armedRatio <= 0.30,
+      `${tableId}: classic earned save armed time must be <= 30%, got ${(armedRatio * 100).toFixed(1)}%`,
+    );
   }
-  const outlaneRatio = totalDrains > 0 ? totalOutlane / totalDrains : 0;
-  assert.ok(
-    outlaneRatio >= 0.35 && outlaneRatio <= 0.55,
-    `Expected balanced outlane-drain ratio (~40-50%), got ${(outlaneRatio * 100).toFixed(1)}% (${totalOutlane}/${totalDrains})`,
-  );
 
   // 2. 5-minute calm bot play scoring balance (within +-25% of mean) + Tide current flips >= 1/min
   const avgScores = {};

@@ -11,9 +11,9 @@ import { STEP, ARCH } from '../physics.js';
 
 function makeOrreryRampPts() {
   // Left-center hairpin Orrery Ramp (kept as Star Atlas's single hairpin):
-  // Enters at [206, 396] (clean shot from right flipper OR Telescope, leaves left orbit wide open),
+  // Enters at [200, 396] (cleanly clear of Telescope at (254, 526) AND leaves late-timing left orbit wide open!),
   // rises to [164, 188], turns on constant-radius R=42 arc, and returns to left inlane [92, 690].
-  const up = sampleCubic([206, 396], [192, 314], [164, 246], [164, 188], 10);
+  const up = sampleCubic([200, 396], [186, 314], [164, 246], [164, 188], 10);
   const arc = sampleArc(122, 188, 42, 0, -Math.PI, 14);
   const down = sampleCubic([80, 188], [82, 362], [88, 535], [92, 690], 12);
   return [...up, ...arc.slice(1), ...down.slice(1)];
@@ -21,9 +21,9 @@ function makeOrreryRampPts() {
 
 function makeCometRampPts() {
   // Short steep right-side Comet Ramp (distinct compact shape, ~6% of playfield):
-  // Enters at [326, 412] (clean shot from left flipper OR Telescope), climbs steeply up-right
-  // to [390, 280], hooks tightly over [432, 310], and zips briskly straight into the right inlane [418, 654].
-  const up = sampleCubic([326, 412], [344, 356], [364, 310], [390, 280], 9);
+  // Enters at [318, 412] (mid-timing shot from left flipper OR Telescope, leaving late-timing right orbit wide open!),
+  // climbs steeply up-right to [390, 280], hooks tightly over [432, 310], and zips briskly straight into the right inlane [418, 654].
+  const up = sampleCubic([318, 412], [340, 356], [364, 310], [390, 280], 9);
   const hook = sampleCubic([390, 280], [416, 258], [438, 280], [434, 332], 10);
   const down = sampleCubic([434, 332], [428, 444], [422, 550], [418, 654], 10);
   return [...up, ...hook.slice(1), ...down.slice(1)];
@@ -95,6 +95,11 @@ export const ATLAS_TABLE = {
   gravityMult: 1.06, // fastest table
   bumperKick: 850,
   slingKick: 980,
+  skillBands: Object.freeze([
+    Object.freeze([0.15, 0.36]), // lane 2 (right)
+    Object.freeze([0.37, 0.58]), // lane 1 (middle)
+    Object.freeze([0.59, 0.80]), // lane 0 (left)
+  ]),
   palette: {
     bgTop: '#10142b',
     bgMid: '#1a2146',
@@ -128,13 +133,17 @@ export const ATLAS_TABLE = {
       y1: 196,
       sensorY: 176,
     },
-    // Longer inlanes (gentle low-e outlane post) & steeper, taller slingshots
-    inlane: { topY: 622, midY: 812, endX: 137, endY: 850, curved: false, outX: 60, postE: 0.22 },
-    sling: { a: [114, 622], b: [114, 748], c: [158, 780], upTilt: 0.70, rounded: false },
-    // True LONG orbit lane: funnelled left entry + inner wall arc r ~ 200 concentric with top arch!
+    // Longer inlanes (honest 29.2 u outlane channel, divider 16 u above steep slingshot for 20/20 saves & balanced drains)
+    inlane: { topY: 618, midY: 812, endX: 137, endY: 850, curved: false, outX: 60.0, guideT: 2.8, postR: 3.8, postE: 0.20 },
+    sling: { a: [119, 634], b: [119, 748], c: [160, 780], upTilt: 0.76, rounded: false },
+    // True LONG orbit lane: funnelled left entry + inner wall arc r ~ 200 concentric with top arch + subtle outlane feed wedges
     walls: [
       { a: [110, 356], b: [80, 274], kind: 'guide', t: 5.5, e: 0.32, mu: 0.005 },
       { a: [434, 210], b: [426, 294], kind: 'guide', t: 5.5, e: 0.32, mu: 0.005 },
+      { a: [22, 524], b: [35.5, 560], kind: 'guide', t: 4, e: 0.28 },
+      { a: [35.5, 560], b: [22, 582], kind: 'guide', t: 4, e: 0.28 },
+      { a: [486, 524], b: [472.5, 560], kind: 'guide', t: 4, e: 0.28 },
+      { a: [472.5, 560], b: [486, 582], kind: 'guide', t: 4, e: 0.28 },
     ],
     curves: [
       // Left inner orbit arc r = 200 around ARCH(280, 274), stopping at 216 deg (118.2, 156.4) for >= 42 u clearance
@@ -157,10 +166,10 @@ export const ATLAS_TABLE = {
       { x: 218, y: 274, r: 22, kick: 850 },
       { x: 298, y: 288, r: 22, kick: 850 },
     ],
-    // Lens stand-up targets on right wall, cleanly above right outlane corridor (y <= 524)
+    // Lens stand-up targets on right wall, cleanly clear of right outlane kickback (y <= 500)
     standTargets: [
-      { id: 'A1', bank: 'lens', a: [468, 444], b: [474, 480] },
-      { id: 'A2', bank: 'lens', a: [470, 488], b: [476, 524] },
+      { id: 'A1', bank: 'lens', a: [468, 420], b: [474, 456] },
+      { id: 'A2', bank: 'lens', a: [470, 464], b: [476, 500] },
     ],
     // Astrolabe drop targets positioned HIGHER on the left wall
     dropTargets: [
@@ -168,13 +177,13 @@ export const ATLAS_TABLE = {
       { id: 'T2', bank: 'astrolabe', a: [38, 454], b: [32, 488] },
       { id: 'T3', bank: 'astrolabe', a: [36, 496], b: [30, 530] },
     ],
-    // Telescope scoop centered symmetrically so it is cleanly reachable from BOTH left and right flippers!
+    // Telescope scoop centered symmetrically (high enough to clear Orrery & Comet ramps while reachable from BOTH flippers!)
     scoops: [
       {
         id: 'telescope',
         x: 254,
-        y: 522,
-        r: 26,
+        y: 526,
+        r: 21,
         holdTime: 6.0, // waits for player flipper press; safety auto-fire after 6 s
         aimMin: -2.48, // sweeps across Orrery Ramp, upper observatory, and short steep Comet Ramp
         aimMax: -0.66,
@@ -189,9 +198,9 @@ export const ATLAS_TABLE = {
       {
         id: 'orreryRamp',
         pts: makeOrreryRampPts(),
-        halfWidth: 22,
+        halfWidth: 20,
         apex: 0.34,
-        minSpeed: 280,
+        minSpeed: 270,
         returnSpeed: 600,
         exitVx: 0,
         exitVy: 360,
@@ -199,7 +208,7 @@ export const ATLAS_TABLE = {
       {
         id: 'cometRamp',
         pts: makeCometRampPts(),
-        halfWidth: 23,
+        halfWidth: 21,
         apex: 0.38,
         minSpeed: 270,
         returnSpeed: 680, // faster short steep ramp feeding cleanly into right inlane!
@@ -234,6 +243,7 @@ export function createAtlasState() {
     lensLit: { A1: false, A2: false },
     dropResetTimer: 0,
     cometGateLit: false, // earned outlane "comet" gate lit by completing a constellation line
+    cometGateTimer: 0,
   };
 }
 
@@ -268,6 +278,10 @@ export function stepAtlasTable(game, events, input) {
 
   if (ts.telescopeJackpotTimer > 0) {
     ts.telescopeJackpotTimer = Math.max(0, ts.telescopeJackpotTimer - STEP);
+  }
+  if (ts.cometGateTimer > 0) {
+    ts.cometGateTimer = Math.max(0, ts.cometGateTimer - STEP);
+    if (ts.cometGateTimer === 0) ts.cometGateLit = false;
   }
 
   // Sync earned outlane comet gate to physics world (Classic mode; saves whichever outlane is entered first, once)
@@ -347,6 +361,7 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
     addScore(24);
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
     ts.cometGateLit = false;
+    ts.cometGateTimer = 0;
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
     addScore(120);
@@ -366,7 +381,8 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
     emitLabel('label.telescopeReady', 160, ev.x - 20, ev.y - 28);
   } else if (ev.kind === 'orbit') {
     ts.constellationLines++;
-    ts.cometGateLit = true; // completing a constellation line lights the outlane comet gate
+    ts.cometGateLit = true; // completing a constellation line lights the outlane comet gate briefly (one use)
+    ts.cometGateTimer = 3.2;
     if (ts.constellationLines >= 5) {
       // Constellation Complete -> Observatory Star Jackpot!
       const jackpot = ts.jackpotValue;

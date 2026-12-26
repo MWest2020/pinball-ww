@@ -1707,9 +1707,13 @@ export function createRenderer(canvas) {
         g.stroke();
       }
     } else if (def.id === 'tide') {
-      // Visible gentle Current flow field in the open upper basin (stronger & faster near top lanes!)
+      // Visible gentle Current flow field clipped strictly to the playfield arch path (never leaks into bezel!)
       const dir = ts.currentDir;
       const cz = def.currentZone;
+
+      g.save();
+      playfieldClipPath(g);
+      g.clip();
 
       // Visible flowing water current ribbons right below the top lanes (y 210..298)
       g.strokeStyle = pal.wallHighlight;
@@ -1740,8 +1744,8 @@ export function createRenderer(canvas) {
           const p = list[i];
           if (!reducedMotion) {
             p.x += dir * p.speed * dt;
-            if (p.x > 460) p.x = 40;
-            if (p.x < 40) p.x = 460;
+            if (p.x > LANE_X - 20) p.x = 40;
+            if (p.x < 40) p.x = LANE_X - 20;
           }
           g.moveTo(p.x + p.r, p.y);
           g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1766,6 +1770,7 @@ export function createRenderer(canvas) {
       drawChevron(g, XC, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
       drawChevron(g, XC + 32, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
       g.globalAlpha = 1;
+      g.restore();
 
       // Tide meter (3 pearl droplets harmoniously nestled at base of centre shell medallion)
       for (let i = 0; i < 3; i++) {
@@ -2074,7 +2079,67 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 1;
     }
 
-    // 11. Plunger spring rod in shooter lane
+    // 11. Plunger spring rod & fixed Skill-Shot Gauge beside the plunger
+    const gaugeX = 466;
+    const gaugeY = 886;
+    const gaugeW = 9;
+    const gaugeH = 96;
+    const bands = def.skillBands || [
+      [0.15, 0.31],
+      [0.32, 0.56],
+      [0.57, 0.80],
+    ];
+    // Recessed gauge track on the quiet right apron directly beside the plunger
+    roundRectPath(ctx, gaugeX - 1, gaugeY - 1, gaugeW + 2, gaugeH + 2, 4);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.76)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 240, 210, 0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // 3 fixed coloured skill-shot lane bands (bands[0]=lane 2, bands[1]=lane 1, bands[2]=lane 0)
+    const bandColors = ['#e88b58', '#6ec4b4', '#f4cb6a'];
+    for (let bi = 0; bi < bands.length; bi++) {
+      const [p0, p1] = bands[bi];
+      const by0 = gaugeY + p0 * gaugeH;
+      const bh = Math.max(4, (p1 - p0) * gaugeH);
+      const laneIdx = 2 - bi;
+      const isTarget = game.skillActive && game.skillLane === laneIdx;
+      ctx.fillStyle = bandColors[bi % bandColors.length];
+      ctx.globalAlpha = isTarget ? 0.95 : 0.48;
+      ctx.fillRect(gaugeX + 1, by0, gaugeW - 2, bh - 1);
+      if (isTarget) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#fff9e6';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(gaugeX + 0.5, by0, gaugeW - 1, bh - 1);
+      }
+    }
+    // Full-pull orbit zone subtle tick at bottom (0.82..1.0)
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = pal.wallHighlight;
+    ctx.fillRect(gaugeX + 2, gaugeY + 0.82 * gaugeH, gaugeW - 4, 0.16 * gaugeH);
+    ctx.globalAlpha = 1;
+
+    // Live needle following the plunger pull (0..1)
+    const needleY = gaugeY + Math.max(0, Math.min(1, game.pull)) * gaugeH;
+    ctx.fillStyle = '#fff7e0';
+    ctx.strokeStyle = 'rgba(10, 14, 24, 0.85)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(gaugeX - 6, needleY - 4);
+    ctx.lineTo(gaugeX + 2, needleY);
+    ctx.lineTo(gaugeX - 6, needleY + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(gaugeX, needleY);
+    ctx.lineTo(gaugeX + gaugeW + 2, needleY);
+    ctx.strokeStyle = '#fff7e0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
     const plY = PLUNGER_TOP + game.pull * PLUNGER_PULL;
     ctx.strokeStyle = pal.wallHighlight;
     ctx.lineWidth = 4;
@@ -2135,13 +2200,13 @@ export function createRenderer(canvas) {
       if (b.layer === 1) drawSteelBall(ctx, b, true);
     }
 
-    // 16. Subtle pull-to-launch hint while ball rests on plunger (clear of 5-rank ladder)
+    // 16. Subtle pull-to-launch hint positioned cleanly on the quiet lower apron (100% clear of slingshots & flippers)
     ensurePillCache(lang);
     if (game.phase === 'ready' && !game.pulling) {
-      const alpha = reducedMotion ? 0.8 : 0.58 + 0.28 * Math.sin(time * 3.2);
+      const alpha = reducedMotion ? 0.84 : 0.62 + 0.26 * Math.sin(time * 3.2);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
-      roundRectPath(ctx, XC - pullHintW * 0.5, 712, pullHintW, 24, 12);
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
+      roundRectPath(ctx, XC - pullHintW * 0.5, 946, pullHintW, 24, 12);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -2149,14 +2214,14 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '500 12px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(pullHintText, XC, 728);
+      ctx.fillText(pullHintText, XC, 962);
       ctx.globalAlpha = 1;
     }
 
     // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
     if (def.id === 'atlas' && game.tableState.telescopeActive) {
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
-      roundRectPath(ctx, XC - aimHintW * 0.5, 718, aimHintW, 26, 13);
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
+      roundRectPath(ctx, XC - aimHintW * 0.5, 944, aimHintW, 26, 13);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -2164,7 +2229,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '600 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(aimHintText, XC, 736);
+      ctx.fillText(aimHintText, XC, 962);
     }
 
     // 17. Floating event labels (readable, gentle rise & fade, cached pill widths)

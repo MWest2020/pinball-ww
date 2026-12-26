@@ -232,7 +232,7 @@ export function buildTableGeo(spec) {
     // Outlane divider post & inlane feed rail: narrow outlane (x~60-61, uniform t so zero pinch at dMid)
     // and low-e post (~0.34); feeds ball smoothly onto flipper at t~0.1 with >= 4 u gap to pivot
     const outX = inl.outX ?? OUT_GUIDE_X;
-    const guideT = inl.guideT ?? 3.5;
+    const guideT = inl.guideT ?? 3.0;
     const dTop = m([outX, inl.topY]);
     const dMid = m([outX, inl.midY]);
     const dEnd = m([inl.endX, inl.endY]);
@@ -415,6 +415,7 @@ export function buildTableGeo(spec) {
     scoops: spec.scoops || [],
     spinners,
     arch,
+    outpostY: inl.topY,
   };
 }
 

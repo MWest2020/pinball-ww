@@ -1,4 +1,5 @@
-// Pure per-table story, 5-rank mission progression, finale mode, and real-play hint timer (no DOM).
+// Pure per-table story, 5-rank mission progression, non-counting missions (timed combos & alternating shots),
+// finale mode, and real-play hint timer (no DOM).
 
 export const HINT_WAIT = 16.0; // seconds of real play time without progress before goal hint pulses brighter
 
@@ -18,6 +19,7 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 1,
         titleKey: 'mission.lantern.r1.title',
         goalKey: 'mission.lantern.r1.goal',
+        type: 'count',
         target: 3,
         reward: 800,
         classicDuration: 45,
@@ -28,9 +30,10 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 2,
         titleKey: 'mission.lantern.r2.title',
         goalKey: 'mission.lantern.r2.goal',
+        type: 'count',
         target: 2,
         reward: 1000,
-        classicDuration: 40,
+        classicDuration: 42,
         goalShots: Object.freeze(['bridgeRamp']),
         match: (ev) => ev.kind === 'ramp' && ev.id === 'bridgeRamp',
       }),
@@ -38,9 +41,11 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 3,
         titleKey: 'mission.lantern.r3.title',
         goalKey: 'mission.lantern.r3.goal',
+        type: 'combo',
+        comboWindow: 10, // non-counting timed combo: 2 orbits within 10 s!
         target: 2,
-        reward: 1200,
-        classicDuration: 38,
+        reward: 1300,
+        classicDuration: 45,
         goalShots: Object.freeze(['orbits']),
         match: (ev) => ev.kind === 'orbit',
       }),
@@ -48,9 +53,10 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 4,
         titleKey: 'mission.lantern.r4.title',
         goalKey: 'mission.lantern.r4.goal',
+        type: 'count',
         target: 3,
         reward: 1400,
-        classicDuration: 42,
+        classicDuration: 45,
         goalShots: Object.freeze(['dropTargets', 'lanes']),
         match: (ev) => ev.kind === 'dropTarget' || ev.kind === 'laneLit',
       }),
@@ -58,6 +64,7 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 5,
         titleKey: 'mission.lantern.r5.title',
         goalKey: 'mission.lantern.r5.goal',
+        type: 'count',
         target: 2,
         reward: 1600,
         classicDuration: 45,
@@ -69,7 +76,7 @@ export const TABLE_MISSIONS = Object.freeze({
       titleKey: 'mission.lantern.finale.title',
       goalKey: 'mission.lantern.finale.goal',
       jackpotBase: 3500,
-      classicDuration: 30,
+      classicDuration: 35,
       goalShots: Object.freeze(['bridgeRamp']),
       match: (ev) => ev.kind === 'ramp' && ev.id === 'bridgeRamp',
     }),
@@ -86,16 +93,18 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 1,
         titleKey: 'mission.tide.r1.title',
         goalKey: 'mission.tide.r1.goal',
+        type: 'count',
         target: 3,
         reward: 800,
         classicDuration: 45,
-        goalShots: Object.freeze(['standTargets', 'dropTargets']),
-        match: (ev) => ev.kind === 'target' || ev.kind === 'dropTarget',
+        goalShots: Object.freeze(['lanes']),
+        match: (ev) => ev.kind === 'laneLit',
       }),
       Object.freeze({
         rank: 2,
         titleKey: 'mission.tide.r2.title',
         goalKey: 'mission.tide.r2.goal',
+        type: 'count',
         target: 2,
         reward: 1000,
         classicDuration: 45,
@@ -106,9 +115,10 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 3,
         titleKey: 'mission.tide.r3.title',
         goalKey: 'mission.tide.r3.goal',
-        target: 2,
+        type: 'count',
+        target: 1,
         reward: 1200,
-        classicDuration: 40,
+        classicDuration: 52,
         goalShots: Object.freeze(['kelpRamp']),
         match: (ev) => ev.kind === 'ramp' && ev.id === 'kelpRamp',
       }),
@@ -116,21 +126,25 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 4,
         titleKey: 'mission.tide.r4.title',
         goalKey: 'mission.tide.r4.goal',
+        type: 'alternate',
+        distinctKey: (ev) => ev.side, // non-counting: left AND right orbits!
         target: 2,
         reward: 1400,
-        classicDuration: 38,
+        classicDuration: 45,
         goalShots: Object.freeze(['orbits']),
-        match: (ev) => ev.kind === 'orbit',
+        match: (ev) => ev.kind === 'orbit' && (ev.side === 'left' || ev.side === 'right'),
       }),
       Object.freeze({
         rank: 5,
         titleKey: 'mission.tide.r5.title',
         goalKey: 'mission.tide.r5.goal',
+        type: 'count',
         target: 2,
         reward: 1600,
         classicDuration: 45,
-        goalShots: Object.freeze(['kelpRamp', 'scoop']),
+        goalShots: Object.freeze(['standTargets', 'kelpRamp', 'scoop']),
         match: (ev) =>
+          (ev.kind === 'target' && ev.bank === 'coral') ||
           (ev.kind === 'ramp' && ev.id === 'kelpRamp') ||
           (ev.kind === 'scoop' && ev.id === 'tidePool'),
       }),
@@ -139,7 +153,7 @@ export const TABLE_MISSIONS = Object.freeze({
       titleKey: 'mission.tide.finale.title',
       goalKey: 'mission.tide.finale.goal',
       jackpotBase: 3500,
-      classicDuration: 30,
+      classicDuration: 35,
       goalShots: Object.freeze(['kelpRamp']),
       match: (ev) => ev.kind === 'ramp' && ev.id === 'kelpRamp',
     }),
@@ -156,39 +170,45 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 1,
         titleKey: 'mission.atlas.r1.title',
         goalKey: 'mission.atlas.r1.goal',
+        type: 'count',
         target: 3,
         reward: 800,
         classicDuration: 45,
-        goalShots: Object.freeze(['standTargets', 'dropTargets']),
-        match: (ev) => ev.kind === 'target' || ev.kind === 'dropTarget',
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'spinner' || ev.kind === 'orbit',
       }),
       Object.freeze({
         rank: 2,
         titleKey: 'mission.atlas.r2.title',
         goalKey: 'mission.atlas.r2.goal',
-        target: 2,
+        type: 'count',
+        target: 3,
         reward: 1000,
-        classicDuration: 40,
-        goalShots: Object.freeze(['orbits']),
-        match: (ev) => ev.kind === 'orbit',
+        classicDuration: 45,
+        goalShots: Object.freeze(['standTargets', 'dropTargets']),
+        match: (ev) => ev.kind === 'target' || ev.kind === 'dropTarget',
       }),
       Object.freeze({
         rank: 3,
         titleKey: 'mission.atlas.r3.title',
         goalKey: 'mission.atlas.r3.goal',
+        type: 'alternate',
+        distinctKey: (ev) => ev.id, // non-counting: shoot BOTH Orrery & Comet ramps!
         target: 2,
-        reward: 1200,
-        classicDuration: 40,
+        reward: 1300,
+        classicDuration: 48,
         goalShots: Object.freeze(['orreryRamp', 'cometRamp']),
-        match: (ev) => ev.kind === 'ramp',
+        match: (ev) => ev.kind === 'ramp' && (ev.id === 'orreryRamp' || ev.id === 'cometRamp'),
       }),
       Object.freeze({
         rank: 4,
         titleKey: 'mission.atlas.r4.title',
         goalKey: 'mission.atlas.r4.goal',
+        type: 'count',
+        ignoreStartFire: true, // do not count the telescope fire from the scoop visit that started rank 4
         target: 2,
         reward: 1400,
-        classicDuration: 45,
+        classicDuration: 48,
         goalShots: Object.freeze(['scoop']),
         match: (ev) => ev.kind === 'telescopeFire',
       }),
@@ -196,6 +216,7 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 5,
         titleKey: 'mission.atlas.r5.title',
         goalKey: 'mission.atlas.r5.goal',
+        type: 'count',
         target: 3,
         reward: 1600,
         classicDuration: 45,
@@ -207,7 +228,7 @@ export const TABLE_MISSIONS = Object.freeze({
       titleKey: 'mission.atlas.finale.title',
       goalKey: 'mission.atlas.finale.goal',
       jackpotBase: 3500,
-      classicDuration: 30,
+      classicDuration: 35,
       goalShots: Object.freeze(['orreryRamp', 'cometRamp']),
       match: (ev) => ev.kind === 'ramp',
     }),
@@ -232,6 +253,9 @@ export function createMissionState(tableId = 'lantern', mode = 'calm') {
     progress: 0,
     target: first.target,
     timer: cleanMode === 'classic' ? first.classicDuration : null,
+    comboTimer: null, // live countdown for timed-combo missions when progress > 0
+    hitKeys: [], // distinct shot keys collected in alternating-shot missions
+    skipStartFire: false, // prevents Atlas rank 4 from counting the telescope fire that started it
     finaleCompleted: 0,
     finaleJackpots: 0,
     playTime: 0,
@@ -250,10 +274,14 @@ export function getActiveGoalShots(ms) {
     return def.finale.goalShots;
   }
   const rank = def.ranks[ms.rankIndex] || def.ranks[0];
+  if (rank.type === 'alternate' && ms.hitKeys && ms.hitKeys.length > 0 && rank.goalShots.length > 1) {
+    const remaining = rank.goalShots.filter((tag) => !ms.hitKeys.includes(tag));
+    if (remaining.length > 0) return remaining;
+  }
   return rank.goalShots;
 }
 
-/** Return structured descriptor for the HUD mission pill. */
+/** Return structured descriptor for the two-line HUD mission strip. */
 export function getMissionHudInfo(ms) {
   const def = getMissionDef(ms.tableId);
   const rank = def.ranks[ms.rankIndex] || def.ranks[0];
@@ -268,6 +296,7 @@ export function getMissionHudInfo(ms) {
       progress: null,
       target: null,
       timer: null,
+      comboTimer: null,
     };
   }
   if (ms.phase === 'finale') {
@@ -280,6 +309,7 @@ export function getMissionHudInfo(ms) {
       progress: null,
       target: null,
       timer: ms.timer,
+      comboTimer: null,
     };
   }
   return {
@@ -291,11 +321,12 @@ export function getMissionHudInfo(ms) {
     progress: ms.progress,
     target: ms.target,
     timer: ms.timer,
+    comboTimer: ms.comboTimer,
   };
 }
 
 /**
- * Advance real-play hint timer and Classic mission countdown.
+ * Advance real-play hint timer, combo streak window, and Classic mission countdown.
  * Must be called ONLY when real play is active (not paused, not ready on plunger, not returning).
  */
 export function stepMissionTimers(ms, dt, isRealPlay) {
@@ -304,6 +335,15 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
   ms.hintTimer += dt;
   if (ms.hintTimer >= HINT_WAIT) {
     ms.hintActive = true;
+  }
+
+  // Timed combo window (resets only the combo streak if the follow-up shot takes too long)
+  if (ms.phase === 'active' && ms.comboTimer !== null && ms.comboTimer > 0) {
+    ms.comboTimer = Math.max(0, ms.comboTimer - dt);
+    if (ms.comboTimer === 0) {
+      ms.progress = 0;
+      ms.comboTimer = null;
+    }
   }
 
   // Calm mode has NO mission timers — missions simply wait.
@@ -316,15 +356,20 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
   if (ms.phase === 'active') {
     const rank = def.ranks[ms.rankIndex];
     ms.progress = 0;
+    ms.comboTimer = null;
+    ms.hitKeys = [];
     ms.timer = rank.classicDuration;
     return { type: 'missionReset', rank: rank.rank };
   }
   if (ms.phase === 'finale') {
-    ms.cycle++;
+    // Timing out of the Finale does NOT raise the cycle multiplier!
     ms.rankIndex = 0;
     ms.completedRanks = 0;
     ms.phase = 'active';
     ms.progress = 0;
+    ms.comboTimer = null;
+    ms.hitKeys = [];
+    ms.skipStartFire = false;
     ms.target = def.ranks[0].target;
     ms.timer = def.ranks[0].classicDuration;
     return { type: 'finaleEnd', nextCycle: ms.cycle };
@@ -337,8 +382,8 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
  * Returns null or a transition object:
  * - { type: 'missionProgress', rank, progress, target }
  * - { type: 'missionComplete', rank, reward, nextIsFinale }
- * - { type: 'missionStart', rank }
- * - { type: 'finaleStart', cycle }
+ * - { type: 'missionStart', rank, titleKey }
+ * - { type: 'finaleStart', cycle, titleKey }
  * - { type: 'finaleJackpot', jackpot, nextCycle }
  */
 export function handleMissionEvent(ms, ev) {
@@ -348,14 +393,44 @@ export function handleMissionEvent(ms, ev) {
 
   if (ms.phase === 'active') {
     const rank = def.ranks[ms.rankIndex];
-    if (!rank || !rank.match(ev)) return null;
+    if (!rank) return null;
+
+    // A fresh telescope scoop visit always clears any pending skipStartFire guard
+    if (rank.ignoreStartFire && ev.kind === 'scoop' && ev.id === def.modeStartScoop) {
+      ms.skipStartFire = false;
+      return null;
+    }
+
+    if (!rank.match(ev)) return null;
+
+    // Ignore the telescope fire from the same scoop visit that started Atlas rank 4
+    if (rank.ignoreStartFire && ms.skipStartFire && ev.kind === 'telescopeFire') {
+      ms.skipStartFire = false;
+      return null;
+    }
+
+    // Alternating / distinct-shot mission: ignore duplicate side or ramp id
+    if (rank.type === 'alternate' && typeof rank.distinctKey === 'function') {
+      const key = rank.distinctKey(ev);
+      if (!key || ms.hitKeys.includes(key)) return null;
+      ms.hitKeys.push(key);
+    }
+
     ms.progress++;
     ms.hintTimer = 0;
     ms.hintActive = false;
+
+    if (rank.type === 'combo' && rank.comboWindow > 0 && ms.progress < ms.target) {
+      ms.comboTimer = rank.comboWindow;
+    }
+
     if (ms.progress >= ms.target) {
       ms.completedRanks = Math.max(ms.completedRanks, rank.rank);
       ms.phase = 'readyStart';
       ms.timer = null;
+      ms.comboTimer = null;
+      ms.hitKeys = [];
+      ms.skipStartFire = false;
       const reward = Math.round(rank.reward * mult);
       return {
         type: 'missionComplete',
@@ -381,6 +456,9 @@ export function handleMissionEvent(ms, ev) {
       const next = def.ranks[ms.rankIndex];
       ms.phase = 'active';
       ms.progress = 0;
+      ms.comboTimer = null;
+      ms.hitKeys = [];
+      ms.skipStartFire = !!next.ignoreStartFire;
       ms.target = next.target;
       ms.timer = ms.mode === 'classic' ? next.classicDuration : null;
       return {
@@ -392,6 +470,9 @@ export function handleMissionEvent(ms, ev) {
     // After Rank 5 -> start the calm, joyful Finale mode!
     ms.phase = 'finale';
     ms.progress = 0;
+    ms.comboTimer = null;
+    ms.hitKeys = [];
+    ms.skipStartFire = false;
     ms.target = 1;
     ms.timer = ms.mode === 'classic' ? def.finale.classicDuration : null;
     return {
@@ -409,12 +490,15 @@ export function handleMissionEvent(ms, ev) {
     ms.finaleJackpots++;
     const jackpot = Math.round(def.finale.jackpotBase * mult);
 
-    // Restart ladder at higher cycle value!
+    // Restart ladder at higher cycle value ONLY when the Finale Jackpot is actually won!
     ms.cycle++;
     ms.rankIndex = 0;
     ms.completedRanks = 0;
     ms.phase = 'active';
     ms.progress = 0;
+    ms.comboTimer = null;
+    ms.hitKeys = [];
+    ms.skipStartFire = false;
     ms.target = def.ranks[0].target;
     ms.timer = ms.mode === 'classic' ? def.ranks[0].classicDuration : null;
     return {
