@@ -6,14 +6,19 @@ import {
   VMAX,
   FLIP_UP,
   FLIP_REST,
+  FLIP_R0,
   PIVOTS,
+  PULL_FULL,
   R,
+  mirrorX,
+  closestOnSeg,
   createRng,
   isOutside,
   stepPhysics,
   flipperLine,
 } from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
+import { createInput } from '../../web/js/input.js';
 
 test('no tunneling through walls or flippers at maximum speed across many random trials', () => {
   const rand = createRng(42);
@@ -191,19 +196,371 @@ test('aiming by contact point: base shot vs tip shot produce distinct angles and
     return { vx: b.vx, vy: b.vy, speed: Math.hypot(b.vx, b.vy), angle: Math.atan2(b.vy, b.vx) };
   }
 
-  const baseShot = shootFromT(0.24);
+  const baseShot = shootFromT(0.22);
   const tipShot = shootFromT(0.84);
 
-  assert.ok(baseShot.vy < -300, `Base shot should launch upward, got vy=${baseShot.vy}`);
-  assert.ok(tipShot.vy < -500, `Tip shot should launch strongly upward, got vy=${tipShot.vy}`);
   assert.ok(
-    tipShot.speed > baseShot.speed,
-    `Tip shot (${tipShot.speed.toFixed(0)}) should hit harder than base shot (${baseShot.speed.toFixed(0)})`,
+    baseShot.speed >= 700 && baseShot.speed <= 1350,
+    `Base shot speed should be ~900-1100 u/s, got ${baseShot.speed.toFixed(0)}`,
   );
   assert.ok(
-    Math.abs(tipShot.angle - baseShot.angle) > 0.14,
+    tipShot.speed >= 1550 && tipShot.speed <= 2200,
+    `Tip shot speed should be ~1800-1950 u/s, got ${tipShot.speed.toFixed(0)}`,
+  );
+  assert.ok(
+    tipShot.speed > baseShot.speed + 400,
+    `Tip shot (${tipShot.speed.toFixed(0)}) should hit substantially harder than base shot (${baseShot.speed.toFixed(0)})`,
+  );
+  assert.ok(
+    Math.abs(tipShot.angle - baseShot.angle) > 0.2,
     `Base angle (${baseShot.angle.toFixed(2)}) and tip angle (${tipShot.angle.toFixed(2)}) should differ clearly`,
   );
+});
+
+test('classic outlane drain: ball from (45, 700) and mirrored right outlane drains within 2 s', () => {
+  for (const x0 of [45, mirrorX(45)]) {
+    const game = createGame('lantern', 'classic', { seed: 5 });
+    const b = game.world.balls[0];
+    game.world.plungerBall = null;
+    game.phase = 'playing';
+    game.ballSaverLeft = 0;
+    b.gate = true;
+    b.x = x0;
+    b.y = 700;
+    b.vx = 0;
+    b.vy = 0;
+
+    let drainTime = null;
+    let autoNudges = 0;
+    const maxSteps = Math.round(2.0 / STEP);
+    for (let i = 1; i <= maxSteps; i++) {
+      game.frameEvents = [];
+      const ev = stepFixed(game, {});
+      if (ev.some((e) => e.kind === 'autoNudge')) autoNudges++;
+      if (ev.some((e) => e.kind === 'drain')) {
+        drainTime = i * STEP;
+        break;
+      }
+    }
+    assert.ok(
+      drainTime !== null && drainTime < 2.0,
+      `Outlane ball at x=${x0} must drain in classic within 2 s, got ${drainTime}`,
+    );
+    assert.equal(autoNudges, 0, 'Outlane drain must not need auto-nudge');
+  }
+});
+
+test('cradle-to-crook: ball on raised still flipper rolls to crook and rests in < 0.4 s', () => {
+  for (const side of ['left', 'right']) {
+    const game = createGame('lantern', 'classic', { seed: 9 });
+    const b = game.world.balls[0];
+    game.world.plungerBall = null;
+    game.phase = 'playing';
+    b.gate = true;
+    game.world.flippers[side].a = FLIP_UP;
+    game.world.flippers[side].up = true;
+
+    const L = flipperLine(side, FLIP_UP);
+    const t0 = 0.55;
+    const rr = L.r0 + (L.r1 - L.r0) * t0;
+    const dir = side === 'left' ? 1 : -1;
+    const nx = dir * Math.sin(FLIP_UP);
+    const ny = -Math.cos(FLIP_UP);
+    b.x = L.p.x + (L.q.x - L.p.x) * t0 + nx * (R + rr + 1);
+    b.y = L.p.y + (L.q.y - L.p.y) * t0 + ny * (R + rr + 1);
+    b.vx = 0;
+    b.vy = 0;
+
+    const inp = { left: side === 'left', right: side === 'right' };
+    let settledAt = null;
+    for (let i = 1; i <= Math.round(0.4 / STEP); i++) {
+      game.frameEvents = [];
+      stepFixed(game, inp);
+      const c = closestOnSeg(b.x, b.y, L.p.x, L.p.y, L.q.x, L.q.y);
+      const v = Math.hypot(b.vx, b.vy);
+      if (settledAt === null && c.t <= 0.25 && v < 15 && i > 10) {
+        settledAt = i * STEP;
+      }
+    }
+    const cEnd = closestOnSeg(b.x, b.y, L.p.x, L.p.y, L.q.x, L.q.y);
+    assert.ok(
+      settledAt !== null && settledAt < 0.4,
+      `${side}: expected ball to roll to crook and rest in < 0.4 s, settledAt=${settledAt}, end t=${cEnd.t.toFixed(2)} v=${Math.hypot(b.vx, b.vy).toFixed(1)}`,
+    );
+  }
+});
+
+test('soft tap: 2-step tap from cradle gives a soft pass < 600 u/s', () => {
+  const game = createGame('lantern', 'classic', { seed: 13 });
+  const b = game.world.balls[0];
+  game.world.plungerBall = null;
+  game.phase = 'playing';
+  b.gate = true;
+  game.world.flippers.left.a = FLIP_UP;
+  game.world.flippers.left.up = true;
+
+  // Feed from inlane onto raised flipper to cradle in crook
+  b.x = 92;
+  b.y = 770;
+  b.vx = 0;
+  b.vy = 200;
+  for (let i = 0; i < Math.round(1.0 / STEP); i++) {
+    game.frameEvents = [];
+    stepFixed(game, { left: true });
+  }
+  // Drop briefly then tap for 2 steps (8.3 ms)
+  for (let i = 0; i < Math.round(0.06 / STEP); i++) {
+    game.frameEvents = [];
+    stepFixed(game, {});
+  }
+  let peakV = 0;
+  for (let i = 0; i < 120; i++) {
+    game.frameEvents = [];
+    stepFixed(game, { left: i < 2 });
+    peakV = Math.max(peakV, Math.hypot(b.vx, b.vy));
+  }
+  assert.ok(peakV > 80 && peakV < 600, `2-step soft tap peak speed must be < 600 u/s, got ${peakV.toFixed(0)}`);
+});
+
+test('shot direction range across flipper and timing is >= 90 degrees', () => {
+  const angles = [];
+
+  // 1. Cradle-drop timing sweep on left flipper (0..520 ms)
+  const game0 = createGame('lantern', 'classic', { seed: 7 });
+  const b0 = game0.world.balls[0];
+  game0.world.plungerBall = null;
+  game0.phase = 'playing';
+  b0.gate = true;
+  game0.world.flippers.left.a = FLIP_UP;
+  game0.world.flippers.left.up = true;
+  b0.x = 92;
+  b0.y = 770;
+  b0.vx = 0;
+  b0.vy = 200;
+  for (let i = 0; i < Math.round(1.0 / STEP); i++) {
+    game0.frameEvents = [];
+    stepFixed(game0, { left: true });
+  }
+
+  for (let d = 0; d <= 520; d += 10) {
+    const g = createGame('lantern', 'classic', { seed: 7 });
+    const b = g.world.balls[0];
+    g.world.plungerBall = null;
+    g.phase = 'playing';
+    b.gate = true;
+    g.world.flippers.left.a = FLIP_UP;
+    g.world.flippers.left.up = true;
+    b.x = b0.x;
+    b.y = b0.y;
+    b.vx = 0;
+    b.vy = 0;
+    for (let i = 0; i < Math.round((d / 1000) / STEP); i++) {
+      g.frameEvents = [];
+      stepFixed(g, {});
+    }
+    let hit = false;
+    for (let i = 0; i < 20; i++) {
+      g.frameEvents = [];
+      const ev = stepFixed(g, { left: true });
+      if (ev.some((e) => e.kind === 'flipHit')) hit = true;
+    }
+    if (hit && b.vy < -100) angles.push((Math.atan2(b.vy, b.vx) * 180) / Math.PI);
+  }
+
+  // 2. Incoming falling balls across the left flipper (t = 0.25..0.90) with varied flip timing
+  const Lrest = flipperLine('left', FLIP_REST);
+  for (const tPos of [0.25, 0.5, 0.75, 0.92]) {
+    for (let flipDelay = 0; flipDelay <= 24; flipDelay += 4) {
+      const g = createGame('lantern', 'classic', { seed: 7 });
+      const b = g.world.balls[0];
+      g.world.plungerBall = null;
+      g.phase = 'playing';
+      b.gate = true;
+      b.x = Lrest.p.x + (Lrest.q.x - Lrest.p.x) * tPos;
+      b.y = Lrest.p.y - 36;
+      b.vx = 0;
+      b.vy = 320;
+      let hit = false;
+      for (let i = 0; i < 40; i++) {
+        g.frameEvents = [];
+        const ev = stepFixed(g, { left: i >= flipDelay && i < flipDelay + 24 });
+        if (ev.some((e) => e.kind === 'flipHit')) hit = true;
+      }
+      if (hit && b.vy < -100) angles.push((Math.atan2(b.vy, b.vx) * 180) / Math.PI);
+    }
+  }
+
+  assert.ok(angles.length >= 25, 'Should record many valid shots across flipper and timing');
+  const range = Math.max(...angles) - Math.min(...angles);
+  assert.ok(range >= 90, `Expected shot direction range >= 90 deg, got ${range.toFixed(1)} deg`);
+});
+
+test('inlane end leaves >= 4 u gap to pivot and rolls freely without wedging on flipper drop', () => {
+  const g = createGame('lantern', 'classic', { seed: 7 });
+  const inlane = g.world.geo.segs.find((s) => s.kind === 'inlane');
+  assert.ok(inlane, 'Expected left inlane segment');
+  const piv = PIVOTS.left;
+  const distToPivot = Math.hypot(inlane.b[0] - piv.x, inlane.b[1] - piv.y);
+  const gap = distToPivot - inlane.t - FLIP_R0;
+  assert.ok(gap >= 4, `Expected >= 4 u gap between inlane end and pivot, got ${gap.toFixed(2)}`);
+
+  // Cradle from inlane on raised flipper, then drop and verify ball rolls out smoothly
+  const b = g.world.balls[0];
+  g.world.plungerBall = null;
+  g.phase = 'playing';
+  b.gate = true;
+  g.world.flippers.left.a = FLIP_UP;
+  g.world.flippers.left.up = true;
+  b.x = 92;
+  b.y = 770;
+  b.vx = 0;
+  b.vy = 200;
+  for (let i = 0; i < Math.round(1.0 / STEP); i++) {
+    g.frameEvents = [];
+    stepFixed(g, { left: true });
+  }
+  for (let i = 0; i < Math.round(0.40 / STEP); i++) {
+    g.frameEvents = [];
+    stepFixed(g, {});
+  }
+  const L = flipperLine('left', FLIP_REST);
+  const c = closestOnSeg(b.x, b.y, L.p.x, L.p.y, L.q.x, L.q.y);
+  assert.ok(c.t > 0.40, `Expected ball to roll freely past t=0.40 within 400 ms of drop, got t=${c.t.toFixed(2)}`);
+});
+
+test('plunger pull bands hit top lanes 0/1/2, short tap lands in top lanes, and full pull orbits', () => {
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    function launchPull(pullFrac) {
+      const g = createGame(tableId, 'classic', { seed: 3 });
+      const steps = pullFrac === 0 ? 1 : Math.round((pullFrac * PULL_FULL) / STEP);
+      for (let i = 0; i < steps; i++) {
+        g.frameEvents = [];
+        stepFixed(g, { pull: true });
+      }
+      let firstLane = null;
+      let orbited = false;
+      for (let i = 0; i < Math.round(3.0 / STEP); i++) {
+        g.frameEvents = [];
+        const ev = stepFixed(g, {});
+        const b = g.world.balls[0];
+        if (!b) break;
+        const l = ev.find((e) => e.kind === 'lane');
+        if (l && firstLane === null) {
+          firstLane = l.index;
+          break;
+        }
+        if (b.x < 105 && b.y < 274 && firstLane === null) {
+          orbited = true;
+          break;
+        }
+      }
+      return { firstLane, orbited };
+    }
+
+    const tap = launchPull(0);
+    assert.ok(tap.firstLane !== null, `${tableId}: short tap should land in top lanes, got ${JSON.stringify(tap)}`);
+
+    const p3 = launchPull(0.3);
+    const p5 = launchPull(0.5);
+    const p7 = launchPull(0.7);
+    const hitLanes = new Set([p3.firstLane, p5.firstLane, p7.firstLane]);
+    assert.deepEqual(
+      hitLanes,
+      new Set([0, 1, 2]),
+      `${tableId}: pulls 0.3/0.5/0.7 should cover lanes 0,1,2, got ${p3.firstLane}/${p5.firstLane}/${p7.firstLane}`,
+    );
+
+    const full = launchPull(1.0);
+    assert.equal(full.orbited, true, `${tableId}: full pull should ride the arch into the left orbit`);
+    assert.equal(full.firstLane, null, `${tableId}: full pull should clear the top lanes into orbit`);
+  }
+});
+
+test('world.cool stays bounded across many balls without per-ball string key leaks', () => {
+  const g = createGame('lantern', 'calm', { seed: 19 });
+  for (let ballRun = 0; ballRun < 12; ballRun++) {
+    // Launch and run 1.5 s of active play
+    for (let i = 0; i < 60; i++) {
+      g.frameEvents = [];
+      stepFixed(g, { pull: true });
+    }
+    for (let i = 0; i < Math.round(1.5 / STEP); i++) {
+      g.frameEvents = [];
+      stepFixed(g, { left: i % 40 < 15, right: (i + 20) % 40 < 15 });
+    }
+    // Force drain to spawn a new ball id
+    const b = g.world.balls[0];
+    if (b) {
+      b.layer = 0;
+      b.scoopId = null;
+      b.x = 254;
+      b.y = 995;
+      b.vy = 400;
+      stepFixed(g, {});
+      for (let i = 0; i < Math.round(1.1 / STEP); i++) {
+        g.frameEvents = [];
+        stepFixed(g, {});
+      }
+    }
+  }
+  const coolKeys = Object.keys(g.world.cool);
+  assert.ok(coolKeys.length <= 2, `world.cool must remain bounded, got ${coolKeys.length} keys: ${coolKeys.join(',')}`);
+});
+
+test('touch nudge (B5): double-flip tap never nudges; two-finger upward swipe >= 40 px nudges', () => {
+  const listeners = Object.create(null);
+  const mockEl = {
+    addEventListener(type, fn) {
+      (listeners[type] ||= []).push(fn);
+    },
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 800 }),
+    setPointerCapture() {},
+  };
+  const emit = (type, ev) => {
+    for (const fn of listeners[type] || []) fn(ev);
+  };
+  const origWin = globalThis.window;
+  const origDoc = globalThis.document;
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { addEventListener() {}, removeEventListener() {}, hidden: false };
+  try {
+    let nudges = 0;
+    const ctrl = createInput(mockEl, {
+      isGameActive: () => true,
+      isPlungerReady: () => false,
+      onNudge: () => {
+        nudges++;
+      },
+    });
+
+    // 1. Rapid two-finger tap (double-flipping both flippers) -> 0 nudges
+    for (let k = 0; k < 5; k++) {
+      emit('pointerdown', { pointerId: 1, clientX: 80, clientY: 600 });
+      emit('pointerdown', { pointerId: 2, clientX: 310, clientY: 600 });
+      const inp = ctrl.readInput();
+      assert.equal(inp.left, true);
+      assert.equal(inp.right, true);
+      emit('pointerup', { pointerId: 1, clientX: 80, clientY: 595 });
+      emit('pointerup', { pointerId: 2, clientX: 310, clientY: 595 });
+    }
+    assert.equal(nudges, 0, 'Rapid double-flip taps must never trigger touch nudge');
+
+    // 2. Two-finger upward swipe >= 40 px -> exactly 1 nudge
+    emit('pointerdown', { pointerId: 10, clientX: 80, clientY: 600 });
+    emit('pointerdown', { pointerId: 11, clientX: 310, clientY: 600 });
+    emit('pointermove', { pointerId: 10, clientX: 80, clientY: 555 });
+    emit('pointermove', { pointerId: 11, clientX: 310, clientY: 550 });
+    emit('pointermove', { pointerId: 10, clientX: 80, clientY: 530 });
+    emit('pointerup', { pointerId: 10, clientX: 80, clientY: 530 });
+    emit('pointerup', { pointerId: 11, clientX: 310, clientY: 550 });
+    assert.equal(nudges, 1, 'Two-finger upward swipe >= 40 px should trigger 1 nudge');
+
+    ctrl.destroy();
+  } finally {
+    globalThis.window = origWin;
+    globalThis.document = origDoc;
+  }
 });
 
 test('post pass: tapping briefly from a cradle sends the ball across toward the other flipper', () => {

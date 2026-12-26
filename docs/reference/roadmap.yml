@@ -1,0 +1,32 @@
+# pinball-ww roadmap: read by the overview at westerweel.work/nu/. An item is done only with evidence.
+project: pinball-ww
+phase: prototype
+goal: A calm, beautiful, ad-free pinball for all ages (working name pinball-ww), pay once, a few very good tables with great ball feel, a calm and a classic mode; first a private web prototype, then store apps
+items:
+  - id: brief
+    title: Design brief (three tables with one signature mechanic each, calm and classic mode, ball feel targets)
+    status: done
+    evidence: "docs/brief.md, PR #1"
+  - id: prototype-r1
+    title: First playable prototype built by agy (three tables, modes, touch and keys, sound, nl/en, PWA shell)
+    status: done
+    evidence: "PR #1: 19 unit tests green on the agent host (CI blocked by the Actions budget, see MWest2020/luwte#2); reviews round 1 Opus 3/3/5, agy 5.5/4.5/5.5 (fun/feel/look)"
+  - id: preview
+    title: Private preview on Cloudflare Pages behind Access (Mark only)
+    status: done
+    evidence: "Pages project pinball-ww, Access app 'pinball-ww preview (private)'; pinball-ww.pages.dev answers 302 to cloudflareaccess.com (docs/how-to/preview.md)"
+  - id: feel-and-tables
+    title: Real flipper physics, distinct table layouts, look pass; both reviewers aiming at 8 on fun, feel and look (a goal, not a gate)
+    status: in_progress
+  - id: name
+    title: Final app name (agy's working title "Stillwater Pinball" is not decided)
+    status: todo
+    blocked_by: mark
+  - id: trailer
+    title: 20-30 s trailer made by Mark in Flow from the prompt pack
+    status: todo
+    blocked_by: mark
+  - id: stores
+    title: Store builds (Android first), pay once, no ads
+    status: todo
+    blocked_by: feel-and-tables

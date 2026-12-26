@@ -27,21 +27,24 @@ export const PIVOTS = Object.freeze({
   right: Object.freeze({ x: 2 * XC - 146, y: PIVOT_Y }),
 });
 export const FLIP_LEN = 88;
-export const FLIP_R0 = 11;
+export const FLIP_R0 = 9.5;
 export const FLIP_R1 = 6;
-export const FLIP_REST = 0.48; // radians, pointing down-inward
-export const FLIP_UP = -0.44; // radians, pointing up-inward
-export const FLIP_OMEGA_UP = 38; // full stroke ~0.92 rad in ~0.024 s (~1/41 s)
-export const FLIP_OMEGA_DOWN = 24;
+export const FLIP_REST = 0.54; // radians (~31 deg), pointing down-inward
+export const FLIP_UP = -0.40; // radians (~-23 deg), pointing up-inward
+export const FLIP_OMEGA_UP = 20.5; // peak upward angular velocity (rad/s)
+export const FLIP_ALPHA_UP = 4000; // solenoid angular acceleration (rad/s^2)
+export const FLIP_OMEGA_DOWN = 32;
+export const FLIP_ALPHA_DOWN = 3600;
+export const FLIP_E = 0.36; // restitution on active upward flip
 
 export const PLUNGER_TOP = 942;
 export const PLUNGER_PULL = 42;
 export const PULL_FULL = 0.85; // seconds to pull plunger all the way
-export const TAP_POWER = 0.56; // quick tap launches with medium strength that reaches the playfield
+export const TAP_POWER = 0.50; // quick tap launches with medium strength into top lanes
 export const DRAIN_Y = 986;
 
-export const BASE_GRAVITY = 980;
-export const VMAX = 2150;
+export const BASE_GRAVITY = 1320;
+export const VMAX = 2400;
 export const OUT_GUIDE_X = 68;
 export const OUTLANE_SAVER_Y = 842;
 
@@ -89,10 +92,8 @@ export function flipperLine(side, a) {
 /** Plunger launch speed for pull power p in [0, 1] and effective gravity g. */
 export function launchSpeed(p, g = BASE_GRAVITY) {
   const q = Math.max(0, Math.min(1, p));
-  // Effective rise height: TAP_POWER (~0.56) easily clears top arch (~980 units), full pull zips into top orbit
-  const lo = 960;
-  const hi = 1320;
-  const rise = lo + (hi - lo) * q;
+  // Tuned so pulls ~0.3/0.5/0.7 land cleanly in top lanes 2/1/0 and full pull (1.0) makes the orbit
+  const rise = 882 + 122 * q + 56 * Math.pow(q, 7);
   return Math.sqrt(2 * g * rise);
 }
 
@@ -120,6 +121,7 @@ export function createBall(x = LANE_CX, y = PLUNGER_TOP - R, vx = 0, vy = 0) {
     scoopCool: 0,
     spinX: 0, // visual roll phase
     spinY: 0,
+    cool: Object.create(null), // per-ball cooldown timestamps (bounded, GC'd with ball)
   };
 }
 
@@ -141,6 +143,7 @@ export function placeBallOnPlunger(ball, pull = 0) {
   ball.ridingLaunch = false;
   ball.scoopId = null;
   ball.scoopTimer = 0;
+  ball.cool = Object.create(null);
 }
 
 /** Check if a playfield ball is outside valid bounds. */
@@ -188,13 +191,27 @@ export function resolveContact(ball, nx, ny, pen, e, vcx = 0, vcy = 0, mu = 0.02
   if (vn >= 0) return 0;
   // Eliminate micro-bounce chatter when resting gently
   const effE = -vn < 42 ? 0 : e;
-  ball.vx -= (1 + effE) * vn * nx;
-  ball.vy -= (1 + effE) * vn * ny;
+  const jn = -(1 + effE) * vn;
+  ball.vx += jn * nx;
+  ball.vy += jn * ny;
+  // dt-invariant Coulomb tangential friction: impulse bounded by mu * jn
   const tx = rvx - vn * nx;
   const ty = rvy - vn * ny;
-  ball.vx -= tx * mu;
-  ball.vy -= ty * mu;
+  const vt = Math.hypot(tx, ty);
+  if (vt > 1e-6 && mu > 0) {
+    const jt = Math.min(vt, mu * jn);
+    const invVt = jt / vt;
+    ball.vx -= tx * invVt;
+    ball.vy -= ty * invVt;
+  }
   return -vn;
+}
+
+/** Check and update a per-ball cooldown timestamp without allocating keys or closures. */
+function isCoolReady(cool, id, t, gap) {
+  if ((cool[id] || 0) > t) return false;
+  cool[id] = t + gap;
+  return true;
 }
 
 /** Give a ball at least `kick` speed along normal (nx, ny). */
@@ -243,13 +260,7 @@ export function projectOnRamp(ramp, x, y) {
 function collidePlayfieldBall(ball, world, events, rand) {
   const t = world.time;
   const geo = world.geo;
-  const cool = world.cool;
-  const ready = (id, gap) => {
-    const key = `${id}:${ball.id}`;
-    if ((cool[key] || 0) > t) return false;
-    cool[key] = t + gap;
-    return true;
-  };
+  const cool = ball.cool;
 
   // Static walls + one-way shooter gate (when closed for this ball)
   const segs = geo.segs;
@@ -277,7 +288,7 @@ function collidePlayfieldBall(ball, world, events, rand) {
     const vin = resolveContact(ball, dx, dy, reach - d, s.e, 0, 0, s.mu ?? 0.02);
 
     if (s.kind === 'kicker') {
-      if (vin > 55 && dx * s.kick[0] + dy * s.kick[1] > 0.45 && ready(s.id, 0.14)) {
+      if (vin > 55 && dx * s.kick[0] + dy * s.kick[1] > 0.45 && isCoolReady(cool, s.id, t, 0.14)) {
         const turn = (rand() * 2 - 1) * 0.14;
         const cs = Math.cos(turn);
         const sn = Math.sin(turn);
@@ -289,15 +300,15 @@ function collidePlayfieldBall(ball, world, events, rand) {
         events.push({ kind: 'sling', side: s.side, x: c.x, y: c.y, ballId: ball.id });
       }
     } else if (s.kind === 'standTarget') {
-      if (vin > 35 && ready(s.id, 0.18)) {
+      if (vin > 35 && isCoolReady(cool, s.id, t, 0.18)) {
         events.push({ kind: 'target', id: s.targetId, bank: s.bank, x: c.x, y: c.y, ballId: ball.id });
       }
     } else if (s.kind === 'dropTarget') {
-      if (vin > 35 && !world.dropTargets[s.targetId] && ready(s.id, 0.15)) {
+      if (vin > 35 && !world.dropTargets[s.targetId] && isCoolReady(cool, s.id, t, 0.15)) {
         world.dropTargets[s.targetId] = true;
         events.push({ kind: 'dropTarget', id: s.targetId, bank: s.bank, x: c.x, y: c.y, ballId: ball.id });
       }
-    } else if (vin > 360 && ready('wall', 0.1)) {
+    } else if (vin > 360 && isCoolReady(cool, 'wall', t, 0.1)) {
       events.push({ kind: 'wall', v: vin, x: c.x, y: c.y, ballId: ball.id });
     }
   }
@@ -318,7 +329,7 @@ function collidePlayfieldBall(ball, world, events, rand) {
       dy /= d;
     }
     const vin = resolveContact(ball, dx, dy, reach - d, o.e, 0, 0, 0.015);
-    if (o.kind === 'bumper' && ready(o.id, 0.1)) {
+    if (o.kind === 'bumper' && isCoolReady(cool, o.id, t, 0.1)) {
       const turn = (rand() * 2 - 1) * 0.26;
       const cs = Math.cos(turn);
       const sn = Math.sin(turn);
@@ -327,12 +338,12 @@ function collidePlayfieldBall(ball, world, events, rand) {
       const kick = o.kick ?? world.bumperKick;
       kickOut(ball, kx, ky, kick);
       events.push({ kind: 'bumper', id: o.id, index: o.index, x: o.x, y: o.y, ballId: ball.id });
-    } else if (o.kind === 'post' && vin > 320 && ready(o.id, 0.12)) {
+    } else if (o.kind === 'post' && vin > 320 && isCoolReady(cool, o.id, t, 0.12)) {
       events.push({ kind: 'post', x: o.x, y: o.y, v: vin, ballId: ball.id });
     }
   }
 
-  // Flippers: tapered capsules with realistic cradle, dead-catch, post-pass, and contact-point aim
+  // Flippers: tapered capsules using real contact normal, restitution, and surface velocity (omega x r, scale 1.0)
   ball.onFlipper = false;
   ball.onFlipperSide = null;
   for (let si = 0; si < SIDES.length; si++) {
@@ -365,48 +376,30 @@ function collidePlayfieldBall(ball, world, events, rand) {
     const raised = f.a < -0.15;
 
     if (still) {
-      // Cradle (raised still flipper): very low bounce & catch friction so ball comes cleanly to rest in crook
-      // Dead-flipper catch (lowered still flipper): low restitution absorbs bounce, low roll friction lets ball roll smoothly to tip
-      const e = raised ? 0.06 : 0.14;
-      const mu = raised ? 0.14 : 0.02;
+      // Raised still flipper (cradle): low restitution (~0.1), low rolling friction (~0.05) -> rolls to crook and rests
+      // Lowered still flipper (live/dead catch): low restitution absorbs incoming energy
+      const e = raised ? 0.1 : 0.12;
+      const mu = raised ? 0.05 : 0.03;
       resolveContact(ball, dx, dy, reach - d, e, 0, 0, mu);
-      // Extra settling damping when gently nestled on a raised still flipper
-      if (raised && Math.hypot(ball.vx, ball.vy) < 95) {
-        ball.vx *= 0.92;
-        ball.vy *= 0.92;
-      }
     } else if (swingingUp) {
-      // Active upward flip: surface velocity proportional to contact radius (tip hits harder than base),
-      // with authentic contact-point aiming across the full playfield:
-      // near base -> steep shot up the far side; near tip -> crisp shot across to the opposite side.
-      const rx = c.x - L.p.x;
-      const ry = c.y - L.p.y;
-      const rDist = Math.hypot(rx, ry);
-      const effScale = 0.56;
-      const baseBoost = 30 / Math.max(26, rDist + 12);
-      const scale = effScale * (1 + baseBoost * 0.6);
-      const vcx = -om * ry * scale;
-      const vcy = om * rx * scale;
+      // Active upward flip: true surface velocity omega x r at the contact point (scale 1.0)
+      const rx = c.x + dx * rr - L.p.x;
+      const ry = c.y + dy * rr - L.p.y;
+      const vcx = -om * ry;
+      const vcy = om * rx;
 
-      const hit = resolveContact(ball, dx, dy, reach - d, 0.42, vcx, vcy, 0.02);
-
-      // Apply aim fan once per flip stroke on solid upward contact (never sticky at end-of-stroke)
-      if (dy < -0.25 && hit > 110 && ready(`flipHit-${side}`, 0.11)) {
-        const dir = side === 'left' ? 1 : -1;
-        const speed = Math.min(VMAX, Math.max(Math.hypot(ball.vx, ball.vy), 1240 + c.t * 820));
-        // Map contact point c.t in [0.14..0.92] smoothly from far-side steep (+0.48 rad) to across (-0.36 rad)
-        const baseAng = -Math.PI * 0.5 + dir * (0.48 - (c.t - 0.14) * 1.08);
-        ball.vx = Math.cos(baseAng) * speed;
-        ball.vy = Math.sin(baseAng) * speed;
+      const hit = resolveContact(ball, dx, dy, reach - d, FLIP_E, vcx, vcy, 0.04);
+      const flipKey = side === 'left' ? 'flipHit-left' : 'flipHit-right';
+      if (hit > 110 && isCoolReady(cool, flipKey, t, 0.11)) {
         events.push({ kind: 'flipHit', side, t: c.t, x: c.x, y: c.y, ballId: ball.id });
       }
     } else {
-      // Flipper returning down
-      const rx = c.x - L.p.x;
-      const ry = c.y - L.p.y;
-      const vcx = -om * ry * 0.35;
-      const vcy = om * rx * 0.35;
-      resolveContact(ball, dx, dy, reach - d, 0.18, vcx, vcy, 0.05);
+      // Flipper returning down: true surface velocity omega x r (scale 1.0)
+      const rx = c.x + dx * rr - L.p.x;
+      const ry = c.y + dy * rr - L.p.y;
+      const vcx = -om * ry;
+      const vcy = om * rx;
+      resolveContact(ball, dx, dy, reach - d, 0.12, vcx, vcy, 0.04);
     }
   }
 }
@@ -492,10 +485,11 @@ function checkSensors(ball, px, py, world, events, dt) {
         ball.vx += proj.tx * 780 * dt;
         ball.vy += proj.ty * 780 * dt;
       }
-    } else if (proj.prog > 0.12 && forwardSpeed > 110) {
-      // Smooth guide rail assist over upper curve so solid shots crest cleanly
-      ball.vx += proj.tx * 240 * dt;
-      ball.vy += proj.ty * 240 * dt;
+    } else if (proj.prog > 0.08 && forwardSpeed > 90) {
+      // Smooth guide rail assist over upper curve scaled to table gravity so solid shots crest cleanly
+      const assist = world.gravity * 0.30;
+      ball.vx += proj.tx * assist * dt;
+      ball.vy += proj.ty * assist * dt;
     }
 
     // Exit at the end of the wireform rail into the inlane
@@ -528,23 +522,25 @@ function checkSensors(ball, px, py, world, events, dt) {
       if (ball.x >= ent.x0 && ball.x <= ent.x1) {
         const speed = Math.hypot(ball.vx, ball.vy);
         if (speed >= ramp.minSpeed) {
-          ball.layer = 1;
-          ball.rampId = ramp.id;
-          ball.rampProg = 0.04;
-          ball.rampScored = false;
-          // Align velocity smoothly into ramp mouth direction
           const p0 = ramp.pts[0];
           const p1 = ramp.pts[1];
           const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
           const ux = (p1[0] - p0[0]) / len;
           const uy = (p1[1] - p0[1]) / len;
-          const enterSpeed = Math.max(speed, ramp.minSpeed + 140);
-          ball.x = p0[0] + ux * 8;
-          ball.y = p0[1] + uy * 8;
-          ball.vx = ux * enterSpeed;
-          ball.vy = uy * enterSpeed;
-          events.push({ kind: 'rampEnter', id: ramp.id, x: ball.x, y: ball.y, ballId: ball.id });
-          return;
+          // Require ball trajectory reasonably aligned with ramp mouth (no grazing teleports)
+          const align = (ball.vx * ux + ball.vy * uy) / speed;
+          if (align >= 0.72) {
+            ball.layer = 1;
+            ball.rampId = ramp.id;
+            ball.rampProg = 0.04;
+            ball.rampScored = false;
+            const maxOff = Math.max(0, ramp.halfWidth - R - 2);
+            const off = Math.max(-maxOff, Math.min(maxOff, ball.x - p0[0]));
+            ball.x = p0[0] + off;
+            ball.y = p0[1] + uy * 4;
+            events.push({ kind: 'rampEnter', id: ramp.id, x: ball.x, y: ball.y, ballId: ball.id });
+            return;
+          }
         }
       }
     }
@@ -571,13 +567,12 @@ function checkSensors(ball, px, py, world, events, dt) {
   }
 
   // 4. Top rollover lanes
+  const cool = ball.cool;
   for (let i = 0; i < geo.lanes.length; i++) {
     const lane = geo.lanes[i];
     if ((py - lane.y) * (ball.y - lane.y) <= 0 && py !== ball.y) {
       if (ball.x > lane.x0 && ball.x < lane.x1) {
-        const key = `lane-${lane.index}:${ball.id}`;
-        if ((world.cool[key] || 0) <= t) {
-          world.cool[key] = t + 0.35;
+        if (isCoolReady(cool, lane.coolId, t, 0.35)) {
           events.push({
             kind: 'lane',
             index: lane.index,
@@ -597,9 +592,7 @@ function checkSensors(ball, px, py, world, events, dt) {
     const sp = geo.spinners[i];
     if ((py - sp.y) * (ball.y - sp.y) <= 0 && py !== ball.y) {
       if (ball.x >= sp.x0 && ball.x <= sp.x1) {
-        const key = `spinner-${sp.id}:${ball.id}`;
-        if ((world.cool[key] || 0) <= t) {
-          world.cool[key] = t + 0.16;
+        if (isCoolReady(cool, sp.coolId, t, 0.16)) {
           events.push({
             kind: 'spinner',
             id: sp.id,
@@ -637,9 +630,7 @@ function checkSensors(ball, px, py, world, events, dt) {
       (side === 'right' && ball.x < ARCH.cx - 115 && ball.vy > -120);
     if (crossed) {
       ball.orbit = null;
-      const key = `orbit:${ball.id}`;
-      if ((world.cool[key] || 0) <= t) {
-        world.cool[key] = t + 0.7;
+      if (isCoolReady(cool, 'orbit', t, 0.7)) {
         events.push({ kind: 'orbit', side, x: ball.x, y: ball.y, ballId: ball.id });
       }
     }
@@ -655,7 +646,7 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   const events = [];
   world.time += STEP;
 
-  // 1. Update flippers
+  // 1. Update flippers (solenoid angular acceleration so short taps give soft passes and full flips snap crisply)
   const fromA = { left: world.flippers.left.a, right: world.flippers.right.a };
   for (let si = 0; si < SIDES.length; si++) {
     const side = SIDES[si];
@@ -665,12 +656,25 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       events.push({ kind: 'flip', side });
     }
     f.up = want;
-    const target = want ? FLIP_UP : FLIP_REST;
-    const omega = want ? FLIP_OMEGA_UP : FLIP_OMEGA_DOWN;
-    const da = omega * STEP;
-    if (target < f.a) f.a = Math.max(target, f.a - da);
-    else f.a = Math.min(target, f.a + da);
-    f.w = (f.a - fromA[side]) / STEP;
+    if (want) {
+      if (f.a > FLIP_UP) {
+        const nextW = Math.max(-FLIP_OMEGA_UP, Math.min(0, f.w) - FLIP_ALPHA_UP * STEP);
+        const nextA = Math.max(FLIP_UP, f.a + nextW * STEP);
+        f.w = (nextA - f.a) / STEP;
+        f.a = nextA;
+      } else {
+        f.a = FLIP_UP;
+        f.w = 0;
+      }
+    } else if (f.a < FLIP_REST) {
+      const nextW = Math.min(FLIP_OMEGA_DOWN, Math.max(0, f.w) + FLIP_ALPHA_DOWN * STEP);
+      const nextA = Math.min(FLIP_REST, f.a + nextW * STEP);
+      f.w = (nextA - f.a) / STEP;
+      f.a = nextA;
+    } else {
+      f.a = FLIP_REST;
+      f.w = 0;
+    }
   }
 
   const balls = world.balls;
@@ -701,16 +705,22 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       const gEff = b.layer === 1 ? g * 0.62 : g;
       b.vy += gEff * dt;
 
-      // Optional flow-field current (Tide Garden upper playfield)
+      // Optional flow-field current (Tide Garden upper playfield; supports stronger flow near lanes)
       if (flow && b.layer === 0 && b.y >= flow.yMin && b.y <= flow.yMax && b.x < LANE_X - 10) {
-        b.vx += flow.ax * dt;
+        let ax = flow.ax;
+        if (flow.axTop !== undefined && flow.axBot !== undefined) {
+          const u = (b.y - flow.yMin) / Math.max(1, flow.yMax - flow.yMin);
+          ax = flow.axTop + (flow.axBot - flow.axTop) * u;
+        }
+        b.vx += ax * dt;
         b.vy += flow.ay * dt;
       }
 
-      // Subtle rolling/air drag
+      // Subtle dt-invariant rolling/air drag
       const drag = b.layer === 1 ? 0.015 : 0.032;
-      b.vx *= 1 - drag * dt;
-      b.vy *= 1 - drag * dt;
+      const damp = Math.exp(-drag * dt);
+      b.vx *= damp;
+      b.vy *= damp;
 
       b.x += b.vx * dt;
       b.y += b.vy * dt;

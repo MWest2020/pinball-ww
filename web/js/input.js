@@ -1,6 +1,6 @@
 // Pointer (touch + mouse) and keyboard input controller.
 // Whole screen is the touch zone: left half -> left flipper, right half -> right flipper,
-// two fingers -> both (and quick two-finger tap -> nudge in Classic mode).
+// two fingers -> both (and two-finger upward swipe >= 40 px -> nudge in Classic mode).
 // Right half while ball is on plunger -> hold or drag down to pull, release to launch.
 // pointercancel only lets go (never triggers a launch or nudge).
 
@@ -11,10 +11,9 @@ export function createInput(playArea, callbacks) {
     pull: new Set(),
   };
 
-  // Active pointers: pointerId -> { side, startY, curY, downAt, mode: 'flip'|'plunger' }
+  // Active pointers: pointerId -> { side, startX, startY, curY, downAt, mode: 'flip'|'plunger', dragged }
   const pointers = new Map();
-  let twoFingerStart = 0;
-  let twoFingerMoved = false;
+  let twoFingerNudgeFired = false;
 
   const LEFT_CODES = new Set(['KeyZ', 'ShiftLeft', 'ArrowLeft']);
   const RIGHT_CODES = new Set(['Slash', 'ShiftRight', 'ArrowRight']);
@@ -97,15 +96,11 @@ export function createInput(playArea, callbacks) {
       curY: e.clientY,
       downAt: now,
       mode: plunger ? 'plunger' : 'flip',
+      dragged: false,
     });
 
-    // Track simultaneous two-finger tap for Classic touch nudge
-    if (pointers.size === 2 && !plunger) {
-      const vals = [...pointers.values()];
-      if (Math.abs(vals[0].downAt - vals[1].downAt) < 140) {
-        twoFingerStart = now;
-        twoFingerMoved = false;
-      }
+    if (pointers.size === 2) {
+      twoFingerNudgeFired = false;
     }
   }
 
@@ -113,28 +108,32 @@ export function createInput(playArea, callbacks) {
     const p = pointers.get(e.pointerId);
     if (!p) return;
     p.curY = e.clientY;
-    if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 22) {
-      twoFingerMoved = true;
+    if (p.mode === 'plunger' && p.curY - p.startY > 10) {
+      p.dragged = true;
+    }
+
+    // Classic touch nudge: deliberate two-finger upward swipe >= 40 px (never triggered by double-flip taps)
+    if (pointers.size === 2 && !twoFingerNudgeFired) {
+      let allSwipeUp = true;
+      for (const ptr of pointers.values()) {
+        if (ptr.mode === 'plunger' || ptr.startY - ptr.curY < 40) {
+          allSwipeUp = false;
+          break;
+        }
+      }
+      if (allSwipeUp) {
+        twoFingerNudgeFired = true;
+        if (callbacks.onNudge) callbacks.onNudge(0);
+      }
     }
   }
 
   function onPointerUp(e) {
     const p = pointers.get(e.pointerId);
     if (!p) return;
-    const now = performance.now();
     pointers.delete(e.pointerId);
-
-    // Quick two-finger tap (both fingers down together & released within 220 ms) -> gentle nudge
-    if (
-      twoFingerStart > 0 &&
-      pointers.size === 0 &&
-      !twoFingerMoved &&
-      now - twoFingerStart < 230
-    ) {
-      twoFingerStart = 0;
-      if (callbacks.onNudge) callbacks.onNudge(0);
-    } else if (pointers.size === 0) {
-      twoFingerStart = 0;
+    if (pointers.size < 2) {
+      twoFingerNudgeFired = false;
     }
   }
 
@@ -145,7 +144,9 @@ export function createInput(playArea, callbacks) {
       callbacks.onCancelPlunger();
     }
     pointers.delete(e.pointerId);
-    twoFingerStart = 0;
+    if (pointers.size < 2) {
+      twoFingerNudgeFired = false;
+    }
   }
 
   function onBlur() {
@@ -164,7 +165,7 @@ export function createInput(playArea, callbacks) {
     keys.right.clear();
     keys.pull.clear();
     pointers.clear();
-    twoFingerStart = 0;
+    twoFingerNudgeFired = false;
   }
 
   function readInput() {
@@ -177,7 +178,7 @@ export function createInput(playArea, callbacks) {
       if (p.mode === 'plunger') {
         pull = true;
         const dy = Math.max(0, p.curY - p.startY);
-        if (dy > 10) {
+        if (p.dragged || dy > 10) {
           pullAmount = Math.min(1, dy / 140);
         }
       } else if (p.side === 'left') {
