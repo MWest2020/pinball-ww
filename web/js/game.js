@@ -226,7 +226,7 @@ function applyMissionTransition(game, res) {
       ts.cometGateTimer = Math.max(ts.cometGateTimer || 0, 8.0);
       ts.telescopeJackpotTimer = Math.max(ts.telescopeJackpotTimer, 15.0);
     } else if (game.tableId === 'alice') {
-      // "The Trial" finale: 2-ball with ~10 s multiball saver (like Lantern), safe size reset (spares Garden alcove balls)
+      // "The Trial" finale: 2-ball with ~10 s saver (keeps rabbitMultiball off so banked locks & mushroom scoring stay separate), safe size reset
       ts.multiball = true;
       ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
       resetAliceSizes(game, true);
@@ -274,6 +274,15 @@ function applyMissionTransition(game, res) {
   } else if (res.type === 'missionReset') {
     game.frameEvents.push({ kind: res.type });
   }
+}
+
+/** Return the finaleSummary event to display as a toast, or null (suppressed on gameover). */
+export function findFinaleSummaryForToast(phase, events) {
+  if (phase === 'gameover' || !events) return null;
+  for (let i = 0; i < events.length; i++) {
+    if (events[i] && events[i].kind === 'finaleSummary') return events[i];
+  }
+  return null;
 }
 
 /** Whether the ball saver (launch saver or multiball saver) is currently active. */

@@ -879,7 +879,7 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
   for (let i = 0; i < 3; i++) {
     const px = 132 + i * 26;
     const py = 432;
-    const lit = ts.multiball || i < ts.locks;
+    const lit = ts.rabbitMultiball || i < ts.locks;
     if (lit) {
       g.globalAlpha = 0.45;
       g.drawImage(sprites.warm, px - 14, py - 14, 28, 28);

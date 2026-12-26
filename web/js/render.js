@@ -1300,7 +1300,7 @@ export function createRenderer(canvas) {
         (def.id === 'lantern' && ts.multiball) ||
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
-        (def.id === 'alice' && ts.multiball);
+        (def.id === 'alice' && ts.rabbitMultiball);
       if (rampActive) {
         const p0 = ramp.pts[0];
         drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, glowSpr, pulseAlt, pal.bumperB);
@@ -1760,7 +1760,7 @@ export function createRenderer(canvas) {
         (def.id === 'lantern' && ts.multiball) ||
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
-        (def.id === 'alice' && ts.multiball);
+        (def.id === 'alice' && ts.rabbitMultiball);
       if (!rampLit) continue;
       const p0 = ramp.pts[0];
       g.globalAlpha = pulse * 0.72;

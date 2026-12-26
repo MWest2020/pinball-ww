@@ -1,7 +1,7 @@
 // Application boot, screens, HUD, rAF loop, storage, service worker, and ?test hook.
 
 import { TABLE_LIST } from './tables/index.js';
-import { createGame, stepGame, triggerNudge, getGameSnapshot } from './game.js';
+import { createGame, stepGame, triggerNudge, getGameSnapshot, findFinaleSummaryForToast } from './game.js';
 import { getMissionDef, getMissionHudInfo, formatMissionBadge } from './missions.js';
 import { createRenderer } from './render.js';
 import { createInput, handleInitialsKey } from './input.js';
@@ -607,6 +607,7 @@ function startTable(tableId) {
 }
 
 function showGameOver() {
+  hideStoryToast();
   const lang = settings.lang;
   const currentList = getTopScores(game.tableId, game.mode);
   const prevBest = getBestScore(game.tableId, game.mode);
@@ -812,12 +813,10 @@ function tick(ts) {
       renderer.processEvents(events, settings.lang);
       updateHud();
 
-      // Show calm Finale summary toast when Finale mode ends
-      for (let i = 0; i < events.length; i++) {
-        if (events[i].kind === 'finaleSummary') {
-          showFinaleSummaryToast(events[i]);
-          break;
-        }
+      // Show calm Finale summary toast when Finale mode ends (never alongside Classic game-over modal)
+      const finSummary = findFinaleSummaryForToast(game.phase, events);
+      if (finSummary) {
+        showFinaleSummaryToast(finSummary);
       }
 
       // Dismiss table-start story toast softly once the player launches

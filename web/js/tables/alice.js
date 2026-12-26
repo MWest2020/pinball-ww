@@ -276,7 +276,8 @@ export function createAliceState() {
     rabbitHopTimer: RABBIT_HOP_PERIOD,
     lockLit: false,
     locks: 0, // 0..3
-    multiball: false,
+    multiball: false, // true during either Rabbit-Hole 3-ball or Trial 2-ball (used by 10 s saver)
+    rabbitMultiball: false, // true ONLY during Rabbit-Hole 3-lock multiball (Tarts/Super Jackpot & lock reset)
     multiballSaverLeft: 0,
     jackpotValue: 900,
     jackpotsScored: 0,
@@ -326,7 +327,12 @@ export function isLittleDoorLit(game) {
  * Never grows or snaps a ball that is currently inside the Garden alcove behind the Little Door. */
 export function resetBallSize(ball, immediate = false) {
   if (!ball) return;
-  if (ball.layer === 0 && !ball.scoopId && isInsideGardenAlcove(ball)) {
+  if (
+    ball.layer === 0 &&
+    !ball.scoopId &&
+    (ball.r || R_NORMAL) <= R_NORMAL - 0.5 &&
+    isInsideGardenAlcove(ball)
+  ) {
     ball.targetR = R_SHRUNK;
     ball.kickScale = 1.15;
     ball.rSpeed = Math.max(ball.rSpeed || 12, 12);
@@ -401,11 +407,16 @@ export function stepAliceTable(game, events) {
   game.world.outlaneSaveLeft = saveActive;
   game.world.outlaneSaveRight = saveActive;
 
-  // 2. Any ball inside the Garden alcove ALWAYS targets r=10 until it is out + gentle exit nudge if stalled
+  // 2. Any already-shrunk ball inside the Garden alcove ALWAYS targets r=10 until it is out + gentle exit nudge if stalled
   let anyInGarden = false;
   for (let i = 0; i < game.world.balls.length; i++) {
     const b = game.world.balls[i];
-    if (b.layer === 0 && !b.scoopId && isInsideGardenAlcove(b)) {
+    if (
+      b.layer === 0 &&
+      !b.scoopId &&
+      (b.r || R_NORMAL) <= R_NORMAL - 0.5 &&
+      isInsideGardenAlcove(b)
+    ) {
       anyInGarden = true;
       b.targetR = R_SHRUNK;
       b.kickScale = 1.15;
@@ -419,7 +430,7 @@ export function stepAliceTable(game, events) {
       }
     } else if (b.alcoveHeld) {
       b.alcoveHeld = false;
-      if (ts.sizeMode === 'normal') {
+      if (ts.sizeMode !== 'shrunk') {
         resetBallSize(b, false);
       }
     }
@@ -454,22 +465,27 @@ export function stepAliceTable(game, events) {
 
   // Sync Rank 2 ("Drink Me") with the live shrink state & timer:
   // If Rank 2 starts while the ball is ALREADY shrunk, advance immediately to step 1 (Little Door);
-  // keep Classic comboTimer locked to ts.sizeTimer, and reset if shrink expires.
+  // keep Classic comboTimer locked to ts.sizeTimer (hiding seconds while held in the garden), and reset if shrink expires.
+  if (game.missions) game.missions.timerHeld = false;
   if (
     isRealPlay &&
     game.missions &&
     game.missions.phase === 'active' &&
     game.missions.rankIndex === 1
   ) {
+    const heldInGarden = anyInGarden && ts.sizeMode === 'shrunk';
     if (game.missions.progress === 0 && ts.sizeMode === 'shrunk' && ts.sizeTimer > 2.0 && isLittleDoorLit(game)) {
       game.missions.progress = 1;
-      game.missions.comboTimer = game.mode === 'classic' ? ts.sizeTimer : null;
+      game.missions.timerHeld = heldInGarden;
+      game.missions.comboTimer = heldInGarden ? null : (game.mode === 'classic' ? ts.sizeTimer : null);
     } else if (game.missions.progress === 1) {
       if (ts.sizeMode === 'shrunk' && ts.sizeTimer > 0) {
-        game.missions.comboTimer = game.mode === 'classic' ? ts.sizeTimer : null;
+        game.missions.timerHeld = heldInGarden;
+        game.missions.comboTimer = heldInGarden ? null : (game.mode === 'classic' ? ts.sizeTimer : null);
       } else if (!isLittleDoorLit(game)) {
         game.missions.progress = 0;
         game.missions.comboTimer = null;
+        game.missions.timerHeld = false;
       }
     }
   }
@@ -517,12 +533,15 @@ export function stepAliceTable(game, events) {
   if (ts.multiballSaverLeft > 0) {
     ts.multiballSaverLeft = Math.max(0, ts.multiballSaverLeft - STEP);
   }
-  if (ts.multiball && game.world.balls.length <= 1 && game.pendingLaunches === 0) {
+  if ((ts.multiball || ts.rabbitMultiball) && game.world.balls.length <= 1 && game.pendingLaunches === 0) {
     ts.multiball = false;
-    ts.locks = 0;
-    ts.multiballJackpotsSinceSuper = 0;
-    ts.superJackpotLit = false;
-    ts.jackpotValue = 900;
+    if (ts.rabbitMultiball) {
+      ts.rabbitMultiball = false;
+      ts.locks = 0;
+      ts.multiballJackpotsSinceSuper = 0;
+      ts.superJackpotLit = false;
+      ts.jackpotValue = 900;
+    }
   }
 
   // 7. Reset Card Guard drop target bank after brief pause (defer if any ball overlaps a guard)
@@ -631,7 +650,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     emitLabel('label.hatterScoop', pts, ev.x + 20, ev.y - 24);
     game.frameEvents.push({ kind: 'teaClink' });
   } else if (ev.kind === 'scoop' && ev.id === 'rabbitHole') {
-    if (ts.multiball) {
+    if (ts.rabbitMultiball) {
       if (ts.superJackpotLit) {
         const superPts = scoreHit(ts.jackpotValue * 2);
         ts.superJackpotsScored++;
@@ -655,6 +674,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'chime', step: ts.locks });
       if (ts.locks >= 3) {
         ts.multiball = true;
+        ts.rabbitMultiball = true;
         ts.multiballSaverLeft = 10.0;
         ts.jackpotValue = 900;
         ts.multiballJackpotsSinceSuper = 0;
@@ -673,7 +693,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.rabbitHole', pts, ev.x + 26, ev.y - 24);
     }
   } else if (ev.kind === 'ramp' && ev.id === 'mushroomShrink') {
-    if (ts.multiball) {
+    if (ts.rabbitMultiball) {
       const jp = scoreHit(ts.jackpotValue);
       ts.jackpotsScored++;
       ts.multiballJackpotsSinceSuper++;
@@ -697,7 +717,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'teaClink' });
     }
   } else if (ev.kind === 'ramp' && ev.id === 'mushroomGrow') {
-    if (ts.multiball) {
+    if (ts.rabbitMultiball) {
       const jp = scoreHit(ts.jackpotValue);
       ts.jackpotsScored++;
       ts.multiballJackpotsSinceSuper++;

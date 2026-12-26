@@ -392,6 +392,7 @@ export function createMissionState(tableId = 'lantern', mode = 'calm') {
     target: first.target,
     timer: cleanMode === 'classic' ? first.classicDuration : null,
     comboTimer: null, // live countdown for timed-combo missions when progress > 0
+    timerHeld: false, // suppresses badge seconds while timer is paused (e.g. ball held in Alice garden)
     hitKeys: [], // distinct shot keys collected in alternating-shot missions
     skipStartFire: false, // prevents Atlas rank 4 from counting the telescope fire that started it
     finaleCompleted: 0,
@@ -469,6 +470,7 @@ export function getMissionHudInfo(ms) {
     target: ms.target,
     timer: ms.timer,
     comboTimer: ms.comboTimer,
+    timerHeld: !!ms.timerHeld,
   };
 }
 
@@ -477,6 +479,7 @@ export function formatMissionBadge(mh) {
   if (!mh) return '';
   if (mh.phase === 'active') {
     const prog = `${mh.progress}/${mh.target}`;
+    if (mh.timerHeld) return prog;
     const activeSec = mh.comboTimer !== null ? mh.comboTimer : mh.timer;
     return activeSec !== null ? `${prog} · ${Math.ceil(activeSec)} s` : prog;
   }
@@ -520,6 +523,7 @@ export function endFinale(ms) {
   ms.phase = 'active';
   ms.progress = 0;
   ms.comboTimer = null;
+  ms.timerHeld = false;
   ms.hitKeys = [];
   ms.skipStartFire = false;
   ms.finaleRunJackpots = 0;
@@ -565,6 +569,7 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
     const rank = def.ranks[ms.rankIndex];
     ms.progress = 0;
     ms.comboTimer = null;
+    ms.timerHeld = false;
     ms.hitKeys = [];
     ms.timer = rank.classicDuration;
     return { type: 'missionReset', rank: rank.rank };
