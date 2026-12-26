@@ -49,6 +49,21 @@ const TABLE_VOICES = Object.freeze({
     dropFreq: 470,
     fanfare: [493.88, 659.25, 830.61, 987.77, 1318.51],
   }),
+  alice: Object.freeze({
+    lpFreq: 4100,
+    chimeNotes: [698.46, 783.99, 880.0, 1046.5, 1174.66, 1396.91], // gentle F major music-box / celesta
+    chimeType: 'sine',
+    chimeHarmonic: 2.0,
+    bumperBase: 220,
+    bumperStep: 28,
+    bumperType: 'sine',
+    bumperOver: 'triangle',
+    slingFreq: 256,
+    targetFreq: 880,
+    targetType: 'sine',
+    dropFreq: 523,
+    fanfare: [523.25, 698.46, 880.0, 1046.5, 1396.91],
+  }),
 });
 
 export function createAudio(initialEnabled = true) {
@@ -184,11 +199,53 @@ export function createAudio(initialEnabled = true) {
       // Crisp antique brass bell bumper
       tone(base, 0.13, 'triangle', 0.34, base * 0.64);
       tone(base * 2.75, 0.11, 'sine', 0.18, base * 2.68);
+    } else if (currentTable === 'alice') {
+      // Delicate music-box / celesta bell thump
+      tone(base, 0.12, 'sine', 0.30, base * 0.72);
+      tone(base * 3.0, 0.16, 'sine', 0.16, base * 2.98);
     } else {
       // Warm wooden lantern drum thump
       tone(base, 0.13, v.bumperType, 0.40, base * 0.52);
       tone(base * 2.02, 0.075, v.bumperOver, 0.16, base * 1.4);
     }
+  }
+
+  // Soft pocket-watch tick on hitting the White Rabbit
+  function playRabbitTick() {
+    tone(1480, 0.022, 'triangle', 0.16, 1180);
+    tone(1180, 0.024, 'triangle', 0.14, 920, 0.075);
+  }
+
+  // Gentle rising music-box glissando when shrinking at the mushroom's left side
+  function playSizeShrink() {
+    const notes = [698.46, 783.99, 880.0, 1046.5, 1174.66];
+    notes.forEach((f, i) => {
+      tone(f, 0.16, 'sine', 0.16, null, i * 0.045);
+      tone(f * 2.0, 0.10, 'sine', 0.06, null, i * 0.045);
+    });
+  }
+
+  // Warm falling celesta glissando when growing at the mushroom's right side
+  function playSizeGrow() {
+    const notes = [880.0, 783.99, 698.46, 587.33, 523.25];
+    notes.forEach((f, i) => {
+      tone(f, 0.19, 'sine', 0.17, null, i * 0.05);
+      tone(f * 1.5, 0.12, 'triangle', 0.06, null, i * 0.05);
+    });
+  }
+
+  // Delicate porcelain teacup clink on tea-party / Hatter's Scoop shots
+  function playTeaClink() {
+    tone(1760, 0.14, 'sine', 0.15, 1745);
+    tone(2637, 0.09, 'sine', 0.09, 2610, 0.008);
+  }
+
+  // Soft storybook arpeggio on entering the Garden through the Little Door
+  function playGarden() {
+    const notes = [698.46, 880.0, 1046.5, 1396.91];
+    notes.forEach((f, i) => {
+      tone(f, 0.32, 'sine', 0.18, null, i * 0.055);
+    });
   }
 
   function playSling() {
@@ -376,6 +433,21 @@ export function createAudio(initialEnabled = true) {
         case 'tiltWarning':
         case 'tilt':
           playTilt();
+          break;
+        case 'rabbitTick':
+          playRabbitTick();
+          break;
+        case 'sizeShrink':
+          playSizeShrink();
+          break;
+        case 'sizeGrow':
+          playSizeGrow();
+          break;
+        case 'teaClink':
+          playTeaClink();
+          break;
+        case 'garden':
+          playGarden();
           break;
         default:
           break;

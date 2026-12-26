@@ -508,7 +508,10 @@ function showFinaleSummaryToast(ev) {
   hideStoryToast();
   const lang = settings.lang;
   els.storyToastTitle.textContent = t(lang, ev.titleKey || 'hud.finale');
-  els.storyToastText.textContent = formatFinaleSummary(lang, ev.jackpots, ev.totalScore);
+  els.storyToastText.textContent = formatFinaleSummary(lang, ev.jackpots, ev.totalScore, {
+    summaryKey: ev.summaryKey,
+    summaryKeyOne: ev.summaryKeyOne,
+  });
   els.storyToast.classList.remove('is-hidden', 'is-fading');
   storyFadeTimer = setTimeout(() => {
     els.storyToast.classList.add('is-fading');

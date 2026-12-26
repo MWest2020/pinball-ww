@@ -224,6 +224,17 @@ function applyMissionTransition(game, res) {
       ts.cometGateLit = true;
       ts.cometGateTimer = Math.max(ts.cometGateTimer || 0, 8.0);
       ts.telescopeJackpotTimer = Math.max(ts.telescopeJackpotTimer, 15.0);
+    } else if (game.tableId === 'alice') {
+      // "The Trial" finale: 2-ball, reset sizes to 14 on multiball start, jackpots on both mushroom ramps
+      ts.sizeMode = 'normal';
+      ts.sizeTimer = 0;
+      for (let i = 0; i < game.world.balls.length; i++) {
+        game.world.balls[i].r = R;
+        game.world.balls[i].targetR = R;
+        game.world.balls[i].kickScale = 1;
+      }
+      const needed = Math.max(0, 2 - game.world.balls.length);
+      if (needed > 0) game.queueMultiball(needed);
     }
   } else if (res.type === 'finaleJackpot') {
     game.addScore(res.jackpot);
@@ -247,7 +258,8 @@ function applyMissionTransition(game, res) {
       applyMissionTransition(game, res.ended);
     }
   } else if (res.type === 'finaleEnd') {
-    const titleKey = getMissionDef(game.tableId).finale.titleKey;
+    const finDef = getMissionDef(game.tableId).finale;
+    const titleKey = finDef.titleKey;
     game.frameEvents.push({
       kind: 'finaleEnd',
       jackpots: res.jackpots ?? 0,
@@ -257,6 +269,8 @@ function applyMissionTransition(game, res) {
     game.frameEvents.push({
       kind: 'finaleSummary',
       titleKey,
+      summaryKey: finDef.summaryKey || null,
+      summaryKeyOne: finDef.summaryKeyOne || null,
       jackpots: res.jackpots ?? 0,
       totalScore: res.totalScore ?? 0,
       nextCycle: res.nextCycle,
@@ -336,7 +350,11 @@ function serveNextBall(game) {
   game.tilted = false;
   game.tiltHeat = 0;
   game.tiltWarnings = 0;
-  // Reset earned Classic outlane saves when serving a fresh ball
+  // Reset earned Classic outlane saves & Alice ball-size state when serving a fresh ball
+  if (game.tableState && 'sizeMode' in game.tableState) {
+    game.tableState.sizeMode = 'normal';
+    game.tableState.sizeTimer = 0;
+  }
   if (game.mode === 'classic' && game.tableState) {
     if ('kickbackLit' in game.tableState) {
       game.tableState.kickbackLit = false;
@@ -349,6 +367,10 @@ function serveNextBall(game) {
     if ('cometGateLit' in game.tableState) {
       game.tableState.cometGateLit = false;
       game.tableState.cometGateTimer = 0;
+    }
+    if ('cardSaveLit' in game.tableState) {
+      game.tableState.cardSaveLit = false;
+      game.tableState.cardSaveTimer = 0;
     }
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
@@ -393,7 +415,11 @@ function handleBallDrain(game, ballId) {
     return;
   }
 
-  // Last ball drained!
+  // Last ball drained! Reset Alice size state immediately on drain.
+  if (game.tableState && 'sizeMode' in game.tableState) {
+    game.tableState.sizeMode = 'normal';
+    game.tableState.sizeTimer = 0;
+  }
   if (game.mode === 'calm') {
     // During Calm Finale, honour the short finale ball saver; once expired, draining ends the Finale.
     if (game.missions && game.missions.phase === 'finale') {
@@ -701,6 +727,7 @@ export function getGameSnapshot(game) {
       y: Math.round(b.y * 10) / 10,
       vx: Math.round(b.vx),
       vy: Math.round(b.vy),
+      r: Math.round((b.r || R) * 10) / 10,
       layer: b.layer,
       rampId: b.rampId,
       scoopId: b.scoopId,

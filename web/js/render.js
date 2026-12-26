@@ -24,6 +24,16 @@ import {
 import { isBallSaverActive, RETURN_PAUSE } from './game.js';
 import { getActiveGoalShots } from './missions.js';
 import { CONSTELLATIONS } from './tables/index.js';
+import { LITTLE_DOOR } from './tables/alice.js';
+import {
+  drawAliceCabinetFrame,
+  drawAliceStaticBackdrop,
+  drawAliceCentreArt,
+  drawAliceStaticFeatures,
+  drawAliceRampsOverlay,
+  drawAliceBumperBody,
+  drawAliceDynamic,
+} from './tables/alice-draw.js';
 import { t, formatScore } from './i18n.js';
 
 // Tight cabinet bounds inside W x H so phone viewports fill cleanly without large empty bands
@@ -53,7 +63,7 @@ export function fitTable(cw, ch) {
 }
 
 /** Pre-render a crisp, high-contrast steel ball sphere sprite once (zero per-frame gradients). */
-function createBallSprite() {
+function createBallSprite(daylight = false) {
   const scale = 3;
   const pad = 6;
   const r = R * scale;
@@ -65,7 +75,7 @@ function createBallSprite() {
   const cx = size * 0.5;
   const cy = size * 0.5;
 
-  // Metallic sphere shading (bright cool silver-ivory so ball is always the most readable element)
+  // Metallic sphere shading (slightly deeper steel contrast on the daylight Alice field)
   const grad = g.createRadialGradient(
     cx - r * 0.34,
     cy - r * 0.36,
@@ -74,11 +84,19 @@ function createBallSprite() {
     cy,
     r,
   );
-  grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(0.28, '#eef3fa');
-  grad.addColorStop(0.66, '#b0bece');
-  grad.addColorStop(0.92, '#627086');
-  grad.addColorStop(1, '#3d4758');
+  if (daylight) {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.24, '#e2e9f2');
+    grad.addColorStop(0.60, '#8f9fb2');
+    grad.addColorStop(0.88, '#445063');
+    grad.addColorStop(1, '#222a36');
+  } else {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.28, '#eef3fa');
+    grad.addColorStop(0.66, '#b0bece');
+    grad.addColorStop(0.92, '#627086');
+    grad.addColorStop(1, '#3d4758');
+  }
 
   g.beginPath();
   g.arc(cx, cy, r, 0, Math.PI * 2);
@@ -88,7 +106,7 @@ function createBallSprite() {
   // Warm subtle lower bounce reflection
   g.beginPath();
   g.arc(cx + r * 0.22, cy + r * 0.28, r * 0.34, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(255, 245, 224, 0.22)';
+  g.fillStyle = daylight ? 'rgba(246, 236, 210, 0.20)' : 'rgba(255, 245, 224, 0.22)';
   g.fill();
 
   // Crisp fixed overhead specular glint
@@ -97,11 +115,11 @@ function createBallSprite() {
   g.fillStyle = 'rgba(255, 255, 255, 0.96)';
   g.fill();
 
-  // High-contrast crisp dark rim so ball stands out cleanly over every texture and insert
+  // High-contrast crisp dark rim (slightly stronger on daylight table for effortless readability)
   g.beginPath();
   g.arc(cx, cy, r, 0, Math.PI * 2);
-  g.strokeStyle = 'rgba(10, 14, 24, 0.72)';
-  g.lineWidth = scale * 1.35;
+  g.strokeStyle = daylight ? 'rgba(12, 16, 20, 0.90)' : 'rgba(10, 14, 24, 0.72)';
+  g.lineWidth = scale * (daylight ? 1.85 : 1.35);
   g.stroke();
 
   return { canvas: c, halfDraw: (size * 0.5) / scale };
@@ -131,11 +149,13 @@ export function createRenderer(canvas) {
   const rctx = rampCanvas.getContext('2d');
 
   // Pre-rendered sprites (built once, zero per-frame gradient allocations)
-  const ballSprite = createBallSprite();
+  const ballSprite = createBallSprite(false);
+  const daylightBallSprite = createBallSprite(true);
   const lanternGlowSprite = createGlowSprite('rgba(255, 212, 132, 0.68)', 'rgba(244, 165, 68, 0)');
   const tideGlowSprite = createGlowSprite('rgba(247, 184, 176, 0.64)', 'rgba(110, 196, 180, 0)');
   const seaGlowSprite = createGlowSprite('rgba(158, 224, 204, 0.56)', 'rgba(110, 196, 180, 0)');
   const warmGlowSprite = createGlowSprite('rgba(255, 236, 188, 0.60)', 'rgba(255, 214, 138, 0)');
+  const glowSprites = { lantern: lanternGlowSprite, tide: tideGlowSprite, sea: seaGlowSprite, warm: warmGlowSprite };
 
   // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
@@ -285,8 +305,12 @@ export function createRenderer(canvas) {
     }
   }
 
-  /** Draw soft beveled cabinet frame matching each table's material (cedar, tide-stone, walnut/brass). */
+  /** Draw soft beveled cabinet frame matching each table's material (cedar, tide-stone, walnut/brass, storybook cloth). */
   function drawCabinetFrame(g, def) {
+    if (def.id === 'alice') {
+      drawAliceCabinetFrame(g, { x0: CAB_X0, y0: CAB_Y0, x1: CAB_X1, y1: CAB_Y1 }, def.palette);
+      return;
+    }
     const pal = def.palette;
     const frameGrad = g.createLinearGradient(CAB_X0, CAB_Y0, CAB_X1, CAB_Y1);
     if (def.id === 'lantern') {
@@ -333,9 +357,14 @@ export function createRenderer(canvas) {
     }
   }
 
-  /** Draw bespoke inlaid centre playfield medallion art (lantern, shell/kelp, astrolabe/constellation). */
+  /** Draw bespoke inlaid centre playfield medallion art (lantern, shell/kelp, astrolabe/constellation, pocket watch). */
   function drawCentreArt(g, def) {
     const pal = def.palette;
+
+    if (def.id === 'alice') {
+      drawAliceCentreArt(g, pal);
+      return;
+    }
 
     if (def.id === 'lantern') {
       const cx = XC;
@@ -589,86 +618,93 @@ export function createRenderer(canvas) {
     playfieldClipPath(sctx);
     sctx.clip();
 
-    // Base painterly gradient undercoat
-    const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
-    fieldGrad.addColorStop(0, pal.bgTop);
-    fieldGrad.addColorStop(0.45, pal.bgMid);
-    fieldGrad.addColorStop(1, pal.bgBot);
-    sctx.fillStyle = fieldGrad;
-    sctx.fillRect(0, 0, W, H);
+    // Base painterly gradient undercoat + texture
+    if (def.id === 'alice') {
+      drawAliceStaticBackdrop(sctx, def, imgRec);
+    } else {
+      const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
+      fieldGrad.addColorStop(0, pal.bgTop);
+      fieldGrad.addColorStop(0.45, pal.bgMid);
+      fieldGrad.addColorStop(1, pal.bgBot);
+      sctx.fillStyle = fieldGrad;
+      sctx.fillRect(0, 0, W, H);
 
-    // Playfield texture (~30% stronger visibility than Round 1; works cleanly with both -2.webp and old .webp)
-    if (imgRec.ready && imgRec.img) {
-      sctx.save();
-      sctx.globalAlpha = imgRec.tier === 'v2' ? 0.90 : 0.92;
-      const iw = imgRec.img.naturalWidth || W;
-      const ih = imgRec.img.naturalHeight || H;
-      const scale = Math.max(W / iw, H / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
-      sctx.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
-      sctx.restore();
+      // Playfield texture (~30% stronger visibility than Round 1; works cleanly with both -2.webp and old .webp)
+      if (imgRec.ready && imgRec.img) {
+        sctx.save();
+        sctx.globalAlpha = imgRec.tier === 'v2' ? 0.90 : 0.92;
+        const iw = imgRec.img.naturalWidth || W;
+        const ih = imgRec.img.naturalHeight || H;
+        const scale = Math.max(W / iw, H / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        sctx.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
+        sctx.restore();
 
-      // Keep centre calm for effortless steel ball contrast; soften painted river lanterns on Lantern v2 art
-      if (imgRec.tier === 'v2' && def.id === 'tide') {
-        const calmGlaze = sctx.createRadialGradient(XC, 460, 70, XC, 480, 420);
-        calmGlaze.addColorStop(0, 'rgba(10, 38, 44, 0.30)');
-        calmGlaze.addColorStop(0.65, 'rgba(10, 36, 42, 0.22)');
-        calmGlaze.addColorStop(1, 'rgba(6, 20, 24, 0.34)');
-        sctx.fillStyle = calmGlaze;
-        sctx.fillRect(0, 0, W, H);
-      } else if (imgRec.tier === 'v2' && def.id === 'lantern') {
-        // Cover the 7 glowing painted lanterns in field-lantern-2.webp with soft dark river patches
-        // so painted art never reads as lit playfield inserts (preserves willows, reeds, rocks & lily pads).
-        const paintedLanterns = [
-          [121, 208, 42, 50],
-          [426, 174, 42, 48],
-          [472, 224, 38, 48],
-          [125, 644, 42, 52],
-          [52, 744, 40, 48],
-          [467, 578, 42, 50],
-          [478, 810, 44, 52],
-        ];
-        for (let pi = 0; pi < paintedLanterns.length; pi++) {
-          const [lx, ly, rx, ry] = paintedLanterns[pi];
-          sctx.save();
-          sctx.translate(lx, ly);
-          sctx.scale(1, ry / rx);
-          const patch = sctx.createRadialGradient(0, 0, rx * 0.28, 0, 0, rx);
-          patch.addColorStop(0, 'rgba(14, 30, 52, 0.96)');
-          patch.addColorStop(0.62, 'rgba(13, 27, 48, 0.84)');
-          patch.addColorStop(1, 'rgba(13, 27, 48, 0)');
-          sctx.fillStyle = patch;
-          sctx.beginPath();
-          sctx.arc(0, 0, rx, 0, Math.PI * 2);
-          sctx.fill();
-          sctx.restore();
+        // Keep centre calm for effortless steel ball contrast; soften painted river lanterns on Lantern v2 art
+        if (imgRec.tier === 'v2' && def.id === 'tide') {
+          const calmGlaze = sctx.createRadialGradient(XC, 460, 70, XC, 480, 420);
+          calmGlaze.addColorStop(0, 'rgba(10, 38, 44, 0.30)');
+          calmGlaze.addColorStop(0.65, 'rgba(10, 36, 42, 0.22)');
+          calmGlaze.addColorStop(1, 'rgba(6, 20, 24, 0.34)');
+          sctx.fillStyle = calmGlaze;
+          sctx.fillRect(0, 0, W, H);
+        } else if (imgRec.tier === 'v2' && def.id === 'lantern') {
+          // Cover the 7 glowing painted lanterns in field-lantern-2.webp with soft dark river patches
+          // so painted art never reads as lit playfield inserts (preserves willows, reeds, rocks & lily pads).
+          const paintedLanterns = [
+            [121, 208, 42, 50],
+            [426, 174, 42, 48],
+            [472, 224, 38, 48],
+            [125, 644, 42, 52],
+            [52, 744, 40, 48],
+            [467, 578, 42, 50],
+            [478, 810, 44, 52],
+          ];
+          for (let pi = 0; pi < paintedLanterns.length; pi++) {
+            const [lx, ly, rx, ry] = paintedLanterns[pi];
+            sctx.save();
+            sctx.translate(lx, ly);
+            sctx.scale(1, ry / rx);
+            const patch = sctx.createRadialGradient(0, 0, rx * 0.28, 0, 0, rx);
+            patch.addColorStop(0, 'rgba(14, 30, 52, 0.96)');
+            patch.addColorStop(0.62, 'rgba(13, 27, 48, 0.84)');
+            patch.addColorStop(1, 'rgba(13, 27, 48, 0)');
+            sctx.fillStyle = patch;
+            sctx.beginPath();
+            sctx.arc(0, 0, rx, 0, Math.PI * 2);
+            sctx.fill();
+            sctx.restore();
+          }
+          const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
+          vig.addColorStop(0, 'rgba(6, 12, 24, 0.14)');
+          vig.addColorStop(1, pal.vignette);
+          sctx.fillStyle = vig;
+          sctx.fillRect(0, 0, W, H);
+        } else {
+          const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
+          vig.addColorStop(0, 'rgba(6, 12, 24, 0.12)');
+          vig.addColorStop(1, pal.vignette);
+          sctx.fillStyle = vig;
+          sctx.fillRect(0, 0, W, H);
         }
-        const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
-        vig.addColorStop(0, 'rgba(6, 12, 24, 0.14)');
-        vig.addColorStop(1, pal.vignette);
-        sctx.fillStyle = vig;
-        sctx.fillRect(0, 0, W, H);
       } else {
+        // Painterly vector fallback motifs so each table looks lush even without images
+        drawVectorBackdrop(sctx, def);
         const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
-        vig.addColorStop(0, 'rgba(6, 12, 24, 0.12)');
+        vig.addColorStop(0, 'rgba(0, 0, 0, 0.04)');
         vig.addColorStop(1, pal.vignette);
         sctx.fillStyle = vig;
         sctx.fillRect(0, 0, W, H);
       }
-    } else {
-      // Painterly vector fallback motifs so each table looks lush even without images
-      drawVectorBackdrop(sctx, def);
-      const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
-      vig.addColorStop(0, 'rgba(0, 0, 0, 0.04)');
-      vig.addColorStop(1, pal.vignette);
-      sctx.fillStyle = vig;
-      sctx.fillRect(0, 0, W, H);
     }
 
     // Subtle inlaid table floor guides + bespoke centre art medallion (NOT an empty circle!)
     drawCentreArt(sctx, def);
     drawTableInlays(sctx, def, geo);
+    if (def.id === 'alice') {
+      drawAliceStaticFeatures(sctx, def);
+    }
 
     // Shooter lane recessed wooden/stone trough with inner bevel shadow
     sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
@@ -1046,6 +1082,9 @@ export function createRenderer(canvas) {
           rctx.fill();
         }
       }
+      if (def.id === 'alice') {
+        drawAliceRampsOverlay(rctx, def);
+      }
       rctx.restore();
     }
 
@@ -1254,11 +1293,22 @@ export function createRenderer(canvas) {
         wants(ramp.id) ||
         (def.id === 'lantern' && ts.multiball) ||
         (def.id === 'tide' && ts.highTide) ||
-        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0);
+        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
+        (def.id === 'alice' && ts.multiball);
       if (rampActive) {
         const p0 = ramp.pts[0];
         drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, glowSpr, pulseAlt, pal.bumperB);
         drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, glowSpr, pulse, pal.warmGlow);
+      }
+    }
+
+    // 1b. Alice-specific Rabbit Hole & Little Door goal arrows
+    if (def.id === 'alice') {
+      if (wants('rabbitHole') || ts.lockLit || ts.superJackpotLit) {
+        drawLitArrow(158, 430, 12, -Math.PI * 0.65, glowSpr, pulse, pal.warmGlow);
+      }
+      if (wants('littleDoor') || ts.sizeMode === 'shrunk') {
+        drawLitArrow(LITTLE_DOOR.cx - 14, LITTLE_DOOR.cy + 34, 12, Math.atan2(LITTLE_DOOR.uy, LITTLE_DOOR.ux), glowSpr, pulse, pal.warmGlow);
       }
     }
 
@@ -1305,7 +1355,11 @@ export function createRenderer(canvas) {
     // 4. Side target bank mission arrows
     const drawBankCue = (list) => {
       if (!list || !list.length) return;
-      const mid = list[Math.floor(list.length / 2)];
+      const visible = game.world.hiddenTargets
+        ? list.filter((tg) => !game.world.hiddenTargets[tg.id])
+        : list;
+      const src = visible.length ? visible : list;
+      const mid = src[Math.floor(src.length / 2)];
       const mx = (mid.a[0] + mid.b[0]) * 0.5;
       const my = (mid.a[1] + mid.b[1]) * 0.5;
       const isLeft = mx < XC;
@@ -1478,19 +1532,28 @@ export function createRenderer(canvas) {
     };
 
     for (const tg of geo.standTargets) {
+      if (game.world.hiddenTargets && game.world.hiddenTargets[tg.id]) continue;
+      if (def.id === 'alice' && tg.bank === 'whiteRabbit') continue; // drawn as storybook White Rabbit in alice-draw.js
       const lit = !!bankState[tg.id];
       const fl = targetFlash[tg.id] || 0;
       drawTargetBlock(tg.a, tg.b, lit, false, fl, false);
     }
-    for (const dtg of geo.dropTargets) {
-      const dropped = !!game.world.dropTargets[dtg.id];
-      const fl = targetFlash[dtg.id] || 0;
-      drawTargetBlock(dtg.a, dtg.b, !dropped, dropped, fl, true);
+    if (def.id !== 'alice') {
+      // Alice's 5 Card-Guard drop targets & rose inserts are drawn in alice-draw.js
+      for (const dtg of geo.dropTargets) {
+        const dropped = !!game.world.dropTargets[dtg.id];
+        const fl = targetFlash[dtg.id] || 0;
+        drawTargetBlock(dtg.a, dtg.b, !dropped, dropped, fl, true);
+      }
     }
   }
 
   /** Draw one themed bumper body at (cx, cy) with radius rr and flash intensity fl [0..1]. */
   function drawBumperBody(g, defId, pal, baseCol, index, cx, cy, rr, fl) {
+    if (defId === 'alice') {
+      drawAliceBumperBody(g, pal, baseCol, index, cx, cy, rr, fl);
+      return;
+    }
     if (defId === 'lantern') {
       // PAPER LANTERN DOME: warm brass rim, ribbed scalloped lantern dome, glowing amber core, wood finial cap
       g.beginPath();
@@ -1690,7 +1753,8 @@ export function createRenderer(canvas) {
         goals.includes(ramp.id) ||
         (def.id === 'lantern' && ts.multiball) ||
         (def.id === 'tide' && ts.highTide) ||
-        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0);
+        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
+        (def.id === 'alice' && ts.multiball);
       if (!rampLit) continue;
       const p0 = ramp.pts[0];
       g.globalAlpha = pulse * 0.72;
@@ -1705,20 +1769,27 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawSteelBall(g, b, elevated) {
-    const scale = elevated ? 1.07 : 1;
-    const rad = R * scale;
-    const shadowOff = elevated ? 10 : 3.5;
+  function drawSteelBall(g, b, elevated, daylight = false) {
+    const br = b.r || R;
+    const radScale = br / R;
+    const scale = radScale * (elevated ? 1.07 : 1);
+    const rad = br * (elevated ? 1.07 : 1);
+    const shadowOff = elevated ? 10 : daylight ? 4.2 : 3.5;
 
-    // Grounded contact shadow (further offset when elevated on a ramp!)
+    // Grounded contact shadow (stronger on daylight field for crisp contrast)
     g.beginPath();
-    g.arc(b.x + shadowOff * 0.7, b.y + shadowOff, rad * 0.96, 0, Math.PI * 2);
-    g.fillStyle = elevated ? 'rgba(0, 0, 0, 0.32)' : 'rgba(0, 0, 0, 0.38)';
+    g.arc(b.x + shadowOff * 0.7, b.y + shadowOff, rad * (daylight ? 1.02 : 0.96), 0, Math.PI * 2);
+    g.fillStyle = elevated
+      ? 'rgba(0, 0, 0, 0.32)'
+      : daylight
+        ? 'rgba(16, 22, 16, 0.48)'
+        : 'rgba(0, 0, 0, 0.38)';
     g.fill();
 
-    // Blit pre-rendered metallic sphere sprite (zero per-frame gradient allocations)
-    const half = ballSprite.halfDraw * scale;
-    g.drawImage(ballSprite.canvas, b.x - half, b.y - half, half * 2, half * 2);
+    // Blit pre-rendered metallic sphere sprite scaled to ball.r (zero per-frame gradient allocations)
+    const spr = daylight ? daylightBallSprite : ballSprite;
+    const half = spr.halfDraw * scale;
+    g.drawImage(spr.canvas, b.x - half, b.y - half, half * 2, half * 2);
 
     // Subtle rolling reflection band driven by integrated ball spin (overhead highlight stays fixed!)
     const sx = Math.sin(b.spinX * 0.55) * rad * 0.34;
@@ -1786,6 +1857,11 @@ export function createRenderer(canvas) {
     const pal = def.palette;
     const ts = game.tableState;
     const time = game.world.time;
+
+    if (def.id === 'alice') {
+      drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
+      return;
+    }
 
     if (def.id === 'lantern') {
       // Backboard paper lanterns (3 lanterns showing lock progress!)
@@ -2307,9 +2383,10 @@ export function createRenderer(canvas) {
     drawFlipper(ctx, 'right', game.world.flippers.right.a, pal, geo.flippers);
 
     // 13. Playfield balls (layer === 0) drawn UNDER the raised wireform ramp rails
+    const isDaylight = !!def.daylight;
     for (let i = 0; i < game.world.balls.length; i++) {
       const b = game.world.balls[i];
-      if (b.layer === 0) drawSteelBall(ctx, b, false);
+      if (b.layer === 0) drawSteelBall(ctx, b, false, isDaylight);
     }
 
     // 14. Pre-rendered cropped wireform raised ramp layer (1 drawImage call!) + lightweight lit highlight
@@ -2324,7 +2401,7 @@ export function createRenderer(canvas) {
     // 15. Elevated ramp balls (layer === 1) drawn ON TOP of the raised wireform rails!
     for (let i = 0; i < game.world.balls.length; i++) {
       const b = game.world.balls[i];
-      if (b.layer === 1) drawSteelBall(ctx, b, true);
+      if (b.layer === 1) drawSteelBall(ctx, b, true, isDaylight);
     }
 
     // 16. Subtle pull-to-launch hint positioned cleanly on the quiet lower apron (100% clear of slingshots & flippers)

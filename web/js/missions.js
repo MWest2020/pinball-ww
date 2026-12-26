@@ -244,6 +244,132 @@ export const TABLE_MISSIONS = Object.freeze({
       match: (ev) => ev.kind === 'ramp' && (ev.id === 'orreryRamp' || ev.id === 'cometRamp'),
     }),
   }),
+
+  alice: Object.freeze({
+    storyKey: 'story.alice',
+    modeStartScoop: 'hatterScoop',
+    modeStartShot: 'scoop',
+    modeStartGoalKey: 'mission.alice.startMode',
+    finaleStartGoalKey: 'mission.alice.startFinale',
+    ranks: Object.freeze([
+      Object.freeze({
+        rank: 1,
+        titleKey: 'mission.alice.r1.title',
+        goalKey: 'mission.alice.r1.goal',
+        type: 'sequence',
+        target: 2,
+        reward: 850,
+        classicDuration: 48,
+        goalShots: Object.freeze(['standTargets', 'rabbitHole']),
+        steps: Object.freeze([
+          Object.freeze({
+            goalShots: Object.freeze(['standTargets']),
+            match: (ev) => ev.kind === 'target' && ev.bank === 'whiteRabbit',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['rabbitHole']),
+            match: (ev) => ev.kind === 'scoop' && ev.id === 'rabbitHole',
+          }),
+        ]),
+      }),
+      Object.freeze({
+        rank: 2,
+        titleKey: 'mission.alice.r2.title',
+        goalKey: 'mission.alice.r2.goal',
+        type: 'sequence',
+        comboWindow: 20, // shrink at mushroom left, then enter little door within 20 s
+        target: 2,
+        reward: 1100,
+        classicDuration: 52,
+        goalShots: Object.freeze(['mushroomShrink', 'littleDoor']),
+        steps: Object.freeze([
+          Object.freeze({
+            goalShots: Object.freeze(['mushroomShrink']),
+            match: (ev) => ev.kind === 'ramp' && ev.id === 'mushroomShrink',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['littleDoor']),
+            match: (ev) => ev.kind === 'garden',
+          }),
+        ]),
+      }),
+      Object.freeze({
+        rank: 3,
+        titleKey: 'mission.alice.r3.title',
+        goalKey: 'mission.alice.r3.goal',
+        type: 'combo',
+        comboWindow: 12, // 2 orbits within 12 s ("everybody has won")
+        target: 2,
+        reward: 1300,
+        classicDuration: 48,
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 4,
+        titleKey: 'mission.alice.r4.title',
+        goalKey: 'mission.alice.r4.goal',
+        type: 'sequence', // "Move down!" — lit shot shifts 1 seat round the table each time hit
+        target: 4,
+        reward: 1500,
+        classicDuration: 56,
+        goalShots: Object.freeze(['mushroomShrink', 'orbits', 'mushroomGrow', 'scoop']),
+        steps: Object.freeze([
+          Object.freeze({
+            goalShots: Object.freeze(['mushroomShrink']),
+            match: (ev) => ev.kind === 'ramp' && ev.id === 'mushroomShrink',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['orbits']),
+            match: (ev) => ev.kind === 'orbit',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['mushroomGrow']),
+            match: (ev) => ev.kind === 'ramp' && ev.id === 'mushroomGrow',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['scoop']),
+            match: (ev) => ev.kind === 'scoop' && ev.id === 'hatterScoop',
+          }),
+        ]),
+      }),
+      Object.freeze({
+        rank: 5,
+        titleKey: 'mission.alice.r5.title',
+        goalKey: 'mission.alice.r5.goal',
+        type: 'sequence', // drop all 5 card guards, then 2 orbits through the standing card arches
+        target: 3,
+        reward: 1700,
+        classicDuration: 54,
+        goalShots: Object.freeze(['dropTargets', 'orbits']),
+        steps: Object.freeze([
+          Object.freeze({
+            goalShots: Object.freeze(['dropTargets']),
+            match: (ev) => ev.kind === 'cardBankComplete',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['orbits']),
+            match: (ev) => ev.kind === 'orbit',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['orbits']),
+            match: (ev) => ev.kind === 'orbit',
+          }),
+        ]),
+      }),
+    ]),
+    finale: Object.freeze({
+      titleKey: 'mission.alice.finale.title',
+      goalKey: 'mission.alice.finale.goal',
+      summaryKey: 'label.aliceFinaleSummary',
+      summaryKeyOne: 'label.aliceFinaleSummaryOne',
+      jackpotBase: 3500,
+      classicDuration: FINALE_CLASSIC_DURATION,
+      calmMaxJackpots: FINALE_CALM_JACKPOTS,
+      goalShots: Object.freeze(['mushroomShrink', 'mushroomGrow']),
+      match: (ev) => ev.kind === 'ramp' && (ev.id === 'mushroomShrink' || ev.id === 'mushroomGrow'),
+    }),
+  }),
 });
 
 export function getMissionDef(tableId) {
@@ -289,6 +415,10 @@ export function getActiveGoalShots(ms) {
     return def.finale.goalShots;
   }
   const rank = def.ranks[ms.rankIndex] || def.ranks[0];
+  if (rank.type === 'sequence' && rank.steps && rank.steps.length > 0) {
+    const step = rank.steps[Math.min(ms.progress, rank.steps.length - 1)];
+    if (step && step.goalShots) return step.goalShots;
+  }
   if (rank.type === 'alternate' && ms.hitKeys && ms.hitKeys.length > 0 && rank.goalShots.length > 1) {
     const remaining = rank.goalShots.filter((tag) => !ms.hitKeys.includes(tag));
     if (remaining.length > 0) return remaining;
@@ -441,13 +571,53 @@ export function handleMissionEvent(ms, ev) {
     const rank = def.ranks[ms.rankIndex];
     if (!rank) return null;
 
+    // Cheshire Grin spots one mission step during any active mission!
+    if (ev.kind === 'cheshireSpot') {
+      if (rank.type === 'alternate' && rank.goalShots) {
+        const nextKey = rank.goalShots.find((k) => !ms.hitKeys.includes(k));
+        if (nextKey) ms.hitKeys.push(nextKey);
+      }
+      ms.progress++;
+      ms.hintTimer = 0;
+      ms.hintActive = false;
+      if (rank.comboWindow > 0 && ms.progress < ms.target) {
+        ms.comboTimer = rank.comboWindow;
+      }
+      if (ms.progress >= ms.target) {
+        ms.completedRanks = Math.max(ms.completedRanks, rank.rank);
+        ms.phase = 'readyStart';
+        ms.timer = null;
+        ms.comboTimer = null;
+        ms.hitKeys = [];
+        ms.skipStartFire = false;
+        const reward = Math.round(rank.reward * mult);
+        return {
+          type: 'missionComplete',
+          rank: rank.rank,
+          reward,
+          nextIsFinale: ms.rankIndex >= def.ranks.length - 1,
+        };
+      }
+      return {
+        type: 'missionProgress',
+        rank: rank.rank,
+        progress: ms.progress,
+        target: ms.target,
+      };
+    }
+
     // A fresh telescope scoop visit always clears any pending skipStartFire guard
     if (rank.ignoreStartFire && ev.kind === 'scoop' && ev.id === def.modeStartScoop) {
       ms.skipStartFire = false;
       return null;
     }
 
-    if (!rank.match(ev)) return null;
+    if (rank.type === 'sequence' && rank.steps) {
+      const step = rank.steps[ms.progress];
+      if (!step || !step.match(ev)) return null;
+    } else if (!rank.match(ev)) {
+      return null;
+    }
 
     // Ignore the telescope fire from the same scoop visit that started Atlas rank 4
     if (rank.ignoreStartFire && ms.skipStartFire && ev.kind === 'telescopeFire') {
@@ -466,7 +636,7 @@ export function handleMissionEvent(ms, ev) {
     ms.hintTimer = 0;
     ms.hintActive = false;
 
-    if (rank.type === 'combo' && rank.comboWindow > 0 && ms.progress < ms.target) {
+    if (rank.comboWindow > 0 && ms.progress < ms.target) {
       ms.comboTimer = rank.comboWindow;
     }
 
