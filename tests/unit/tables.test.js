@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { STEP, ARCH, WALL_T, R, FLIP_UP, PIVOTS, PULL_FULL, mirrorX } from '../../web/js/physics.js';
+import {
+  STEP,
+  ARCH,
+  WALL_T,
+  R,
+  FLIP_UP,
+  PIVOTS,
+  PULL_FULL,
+  OUT_GUIDE_X,
+  LANE_X,
+  createRng,
+  mirrorX,
+} from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
 
 function runSteps(game, steps, input = {}) {
@@ -380,12 +392,16 @@ test('Skill shot: real plunger launch hits lit top rollover lane and awards skil
   }
 });
 
-test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep in 5 ms steps hits every ramp, orbit, scoop in >= 3 distinct 20 ms windows', () => {
+test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep hits every shot and every ramp id in >= 3 windows AND each flipper hits >= 2 major shots with >= 40 ms windows', () => {
   for (const tableId of ['lantern', 'tide', 'atlas']) {
     const sampleGeo = createGame(tableId, 'classic', { seed: 7 }).world.geo;
     const hasScoop = sampleGeo.scoops.length > 0;
+    const rampIds = sampleGeo.ramps.map((r) => r.id);
 
     const best = { ramp: 0, orbit: 0, scoop: 0 };
+    const bestByRamp = Object.create(null);
+    for (const rid of rampIds) bestByRamp[rid] = 0;
+
     for (const side of ['left', 'right']) {
       // Feed ball honestly from the inlane onto the raised flipper until settled in crook
       const g0 = createGame(tableId, 'classic', { seed: 7 });
@@ -403,8 +419,11 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep in 5 
       const startX = b0.x;
       const startY = b0.y;
 
-      const wins = { ramp: new Set(), orbit: new Set(), scoop: new Set() };
-      for (let d = 0; d <= 400; d += 5) {
+      const wins400 = { ramp: new Set(), orbit: new Set(), scoop: new Set() };
+      const rampWins400 = Object.create(null);
+      for (const rid of rampIds) rampWins400[rid] = new Set();
+      const msTotal = { ramp: 0, orbit: 0, scoop: 0 };
+      for (let d = 0; d <= 550; d += 5) {
         const g = createGame(tableId, 'classic', { seed: 7 });
         const b = g.world.balls[0];
         g.world.plungerBall = null;
@@ -419,23 +438,48 @@ test('honest reachability: inlane feed onto raised flipper, 0-400 ms sweep in 5 
 
         runSteps(g, Math.round((d / 1000) / STEP), {});
         const bucket = Math.floor(d / 20);
+        const hitThisStep = { ramp: false, orbit: false, scoop: false };
         for (let i = 0; i < Math.round(2.6 / STEP); i++) {
           g.frameEvents = [];
           const ev = stepFixed(g, { [side]: i < 36 });
           for (const e of ev) {
-            if (e.kind === 'ramp') wins.ramp.add(bucket);
-            if (e.kind === 'orbit') wins.orbit.add(bucket);
-            if (e.kind === 'scoop') wins.scoop.add(bucket);
+            if (e.kind === 'ramp') {
+              hitThisStep.ramp = true;
+              if (d <= 400 && rampWins400[e.id]) rampWins400[e.id].add(bucket);
+            }
+            if (e.kind === 'orbit') hitThisStep.orbit = true;
+            if (e.kind === 'scoop') hitThisStep.scoop = true;
           }
           if (ev.some((e) => e.kind === 'drain')) break;
         }
+        for (const k of ['ramp', 'orbit', 'scoop']) {
+          if (hitThisStep[k]) {
+            msTotal[k] += 5;
+            if (d <= 400) wins400[k].add(bucket);
+          }
+        }
       }
-      best.ramp = Math.max(best.ramp, wins.ramp.size);
-      best.orbit = Math.max(best.orbit, wins.orbit.size);
-      best.scoop = Math.max(best.scoop, wins.scoop.size);
+      best.ramp = Math.max(best.ramp, wins400.ramp.size);
+      best.orbit = Math.max(best.orbit, wins400.orbit.size);
+      best.scoop = Math.max(best.scoop, wins400.scoop.size);
+      for (const rid of rampIds) {
+        bestByRamp[rid] = Math.max(bestByRamp[rid], rampWins400[rid].size);
+      }
+
+      const reachableMajors = ['ramp', 'orbit', 'scoop'].filter((k) => msTotal[k] >= 40);
+      assert.ok(
+        reachableMajors.length >= 2,
+        `${tableId} ${side} flipper must reach >= 2 major shots with >= 40 ms total windows, got ${JSON.stringify(msTotal)}`,
+      );
     }
 
     assert.ok(best.ramp >= 3, `${tableId}: ramp must be hit in >= 3 distinct 20 ms windows, got ${best.ramp}`);
+    for (const rid of rampIds) {
+      assert.ok(
+        bestByRamp[rid] >= 3,
+        `${tableId}/${rid}: ramp id must be hit from a cradle in >= 3 distinct 20 ms windows, got ${bestByRamp[rid]}`,
+      );
+    }
     assert.ok(best.orbit >= 3, `${tableId}: orbit must be hit in >= 3 distinct 20 ms windows, got ${best.orbit}`);
     if (hasScoop) {
       assert.ok(best.scoop >= 3, `${tableId}: scoop must be hit in >= 3 distinct 20 ms windows, got ${best.scoop}`);
@@ -573,6 +617,298 @@ test('three tables have physically distinct upper and lower layouts and Atlas te
     assert.ok(
       scoopWins.size >= 3,
       `Star Atlas Telescope scoop must be reachable from ${side} flipper in >= 3 windows, got ${scoopWins.size}`,
+    );
+  }
+});
+
+test('Atlas upper-left orbit arc leaves >= 42 u clearance to lane-0 post and Tide coral targets are unobstructed', () => {
+  const atlas = createGame('atlas', 'classic', { seed: 1 }).world.geo;
+  const lane0Top = atlas.circles.find((c) => c.id === 'lane-top-0');
+  const arcEnd = atlas.circles.find((c) => c.kind === 'post' && c.x > 100 && c.x < 160 && c.y > 100 && c.y < 180);
+  assert.ok(lane0Top && arcEnd, 'Expected lane-0 top post and Atlas left orbit arc end post');
+  const clearance = Math.hypot(lane0Top.x - arcEnd.x, lane0Top.y - arcEnd.y) - lane0Top.r - arcEnd.r;
+  assert.ok(clearance >= 42, `Atlas upper-left clearance must be >= 42 u, got ${clearance.toFixed(1)} u`);
+
+  // Tide left cushion must be recessed (x <= 34, y <= 430) so coral targets C1-C3 are exposed
+  const tide = createGame('tide', 'classic', { seed: 1 }).world.geo;
+  const leftCushion = tide.curves.find((cv) => cv.pts[0][0] === 22 && cv.pts[0][1] > 300);
+  assert.ok(leftCushion, 'Expected Tide left cushion curve');
+  const maxX = Math.max(...leftCushion.pts.map((p) => p[0]));
+  const maxY = Math.max(...leftCushion.pts.map((p) => p[1]));
+  assert.ok(maxX <= 34 && maxY <= 430, `Tide left cushion must stay recessed (<=34, <=430), got (${maxX}, ${maxY})`);
+});
+
+test('earned Classic outlane save features activate only on completed bank/goal, one use per light, and leave outlane 20/20 times', () => {
+  // 1. Lantern kickback lit ONLY by completing the river targets bank (L1 + L2)
+  {
+    const g = createGame('lantern', 'classic', { seed: 1 });
+    const b = g.world.balls[0];
+    g.world.plungerBall = null;
+    g.phase = 'playing';
+    b.gate = true;
+    assert.equal(g.tableState.kickbackLit, false);
+    // Hitting only L1 must NOT light kickback
+    const tg0 = g.world.geo.standTargets[0];
+    b.x = (tg0.a[0] + tg0.b[0]) * 0.5 + 22;
+    b.y = (tg0.a[1] + tg0.b[1]) * 0.5;
+    b.vx = -500;
+    b.vy = 0;
+    runSteps(g, 20);
+    assert.equal(g.tableState.kickbackLit, false, 'Single river target must NOT light Lantern kickback');
+
+    // Completing the river targets bank (L2) lights kickback
+    const tg1 = g.world.geo.standTargets[1];
+    b.x = (tg1.a[0] + tg1.b[0]) * 0.5 + 22;
+    b.y = (tg1.a[1] + tg1.b[1]) * 0.5;
+    b.vx = -500;
+    b.vy = 0;
+    runSteps(g, 20);
+    assert.equal(g.tableState.kickbackLit, true, 'Completing Lantern river targets bank should light kickback');
+    b.x = 43;
+    b.y = 760;
+    b.vx = 0;
+    b.vy = 350;
+    const ev = runSteps(g, 30);
+    assert.ok(ev.some((e) => e.kind === 'outlaneSave' && e.earned), 'Lit Lantern kickback should save left outlane ball');
+    assert.equal(g.tableState.kickbackLit, false, 'Lantern kickback must turn off after one use');
+  }
+
+  // 2. Tide outlane mouth current lit ONLY by Current flip (lit lanes or 2nd orbit), one use per light
+  {
+    const g = createGame('tide', 'classic', { seed: 1 });
+    const b = g.world.balls[0];
+    g.world.plungerBall = null;
+    g.phase = 'playing';
+    b.gate = true;
+    const dir0 = g.tableState.currentDir;
+    const rOrbit = ARCH.r - WALL_T - R - 10;
+    for (let k = 0; k < 2; k++) {
+      b.x = ARCH.cx - rOrbit;
+      b.y = ARCH.cy - 10;
+      b.vx = 0;
+      b.vy = -1450;
+      b.orbit = null;
+      runSteps(g, Math.round(1.5 / STEP));
+    }
+    assert.equal(g.tableState.currentDir, -dir0, 'Every 2nd orbit on Tide should flip the Current');
+    assert.equal(g.tableState.outlaneCurrentLit, true, 'Flipping Current on Tide should light outlane current save');
+    b.x = 43;
+    b.y = 720;
+    b.vx = 0;
+    b.vy = 320;
+    const ev = runSteps(g, 30);
+    assert.ok(ev.some((e) => e.kind === 'outlaneSave' && e.earned), 'Lit Tide outlane current should push back outlane ball');
+    assert.equal(g.tableState.outlaneCurrentLit, false, 'Tide outlane current must consume after one use');
+  }
+
+  // 3. Atlas outlane comet gate lit by completing a constellation line, one use per light
+  {
+    const g = createGame('atlas', 'classic', { seed: 1 });
+    const b = g.world.balls[0];
+    g.world.plungerBall = null;
+    g.phase = 'playing';
+    b.gate = true;
+    const rOrbit = ARCH.r - WALL_T - R - 10;
+    b.x = ARCH.cx - rOrbit;
+    b.y = ARCH.cy - 10;
+    b.vx = 0;
+    b.vy = -1450;
+    for (let i = 0; i < Math.round(1.5 / STEP); i++) {
+      g.frameEvents = [];
+      stepFixed(g, {});
+      if (g.tableState.cometGateLit) break;
+    }
+    assert.equal(g.tableState.cometGateLit, true, 'Completing an Atlas constellation line should light outlane comet gate');
+    b.scoopId = null;
+    b.layer = 0;
+    delete g.world.scoopBusy.telescope;
+    b.x = 43;
+    b.y = 740;
+    b.vx = 0;
+    b.vy = 320;
+    const ev = runSteps(g, 30);
+    assert.ok(ev.some((e) => e.kind === 'outlaneSave' && e.earned), 'Lit Atlas comet gate should save outlane ball');
+    assert.equal(g.tableState.cometGateLit, false, 'Atlas comet gate should consume after one use');
+  }
+
+  // 4. Real-physics 20/20 outlane exit verification on all 3 tables, both sides
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    for (const side of ['left', 'right']) {
+      let escaped = 0;
+      for (let s = 1; s <= 20; s++) {
+        const g = createGame(tableId, 'classic', { seed: s });
+        const b = g.world.balls[0];
+        g.world.plungerBall = null;
+        g.phase = 'playing';
+        b.gate = true;
+        g.tableState.kickbackLit = true;
+        g.tableState.kickbackTimer = 60;
+        g.tableState.outlaneCurrentLit = true;
+        g.tableState.outlaneCurrentTimer = 60;
+        g.tableState.cometGateLit = true;
+        g.tableState.cometGateTimer = 60;
+        const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
+        b.x = side === 'left' ? 42 : mirrorX(42);
+        b.y = 700 + s * 3;
+        b.vx = 0;
+        b.vy = 250;
+        let saved = false;
+        let reOutlane = false;
+        let prevY = b.y;
+        for (let i = 0; i < Math.round(5 / STEP); i++) {
+          g.frameEvents = [];
+          g.ballSaverLeft = 0;
+          const ev = stepFixed(g, {});
+          if (ev.some((e) => e.kind === 'outlaneSave')) {
+            if (saved) reOutlane = true;
+            saved = true;
+          }
+          const bb = g.world.balls[0];
+          if (
+            bb &&
+            saved &&
+            prevY < 800 &&
+            bb.y >= 800 &&
+            (bb.x < ox + 2 || (bb.x > mirrorX(ox) - 2 && bb.x < LANE_X))
+          ) {
+            reOutlane = true;
+          }
+          if (bb) prevY = bb.y;
+          if (ev.some((e) => e.kind === 'drain')) break;
+        }
+        if (saved && !reOutlane) escaped++;
+      }
+      assert.equal(escaped, 20, `${tableId} ${side}: angled outlane kick must leave outlane 20/20 times, got ${escaped}/20`);
+    }
+  }
+});
+
+test('classic outlane balance (40-55% outlane drains PER TABLE, median ball life >= 40 s PER TABLE, save armed <= 30% PER TABLE), Tide current flips >= 1/min, and 5-min scoring balance within +-25%', () => {
+  function makeBot() {
+    const st = { left: 0, right: 0, cool: { left: 0, right: 0 } };
+    return (g) => {
+      const inp = {};
+      for (const side of ['left', 'right']) {
+        if (st[side] > 0) {
+          st[side]--;
+          inp[side] = true;
+          if (st[side] === 0) st.cool[side] = 40;
+          continue;
+        }
+        if (st.cool[side] > 0) {
+          st.cool[side]--;
+          continue;
+        }
+        const p = PIVOTS[side];
+        for (const b of g.world.balls) {
+          if (b.layer || b.scoopId) continue;
+          const dx = side === 'left' ? b.x - p.x : p.x - b.x;
+          if (dx > -5 && dx < 100 && b.y > p.y - 75 && b.y < p.y + 5 && b.vy > -30) {
+            st[side] = 60;
+            inp[side] = true;
+            break;
+          }
+        }
+      }
+      if (g.tableState.telescopeActive && Math.floor(g.world.time * 4) % 3 === 0) {
+        inp.right = true;
+      }
+      return inp;
+    };
+  }
+
+  // 1. Classic per-table outlane-drain ratio (40-55%), median ball life (>= 40 s), and save armed (<= 30%)
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    let tableOutlane = 0;
+    let tableDrains = 0;
+    let armedSteps = 0;
+    let playSteps = 0;
+    const lives = [];
+    for (let s = 1; s <= 25; s++) {
+      const g = createGame(tableId, 'classic', { seed: s });
+      const bot = makeBot();
+      const r = createRng(s * 13);
+      const pa = r();
+      for (let i = 0; i < 3; i++) {
+        g.frameEvents = [];
+        stepFixed(g, { pull: true, pullAmount: pa });
+      }
+      let zone = 'centre';
+      let drainedAt = null;
+      const prevY = Object.create(null);
+      for (let i = 0; i < Math.round(240 / STEP); i++) {
+        g.frameEvents = [];
+        const ev = stepFixed(g, bot(g));
+        if (g.phase === 'playing') {
+          playSteps++;
+          if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
+        }
+        for (const b of g.world.balls) {
+          const py = prevY[b.id] ?? b.y;
+          if (py < 800 && b.y >= 800 && b.layer === 0) {
+            zone =
+              b.x < OUT_GUIDE_X + 2 || (b.x > mirrorX(OUT_GUIDE_X) - 2 && b.x < LANE_X)
+                ? 'outlane'
+                : 'centre';
+          }
+          prevY[b.id] = b.y;
+        }
+        if (ev.some((e) => e.kind === 'drain' && e.calm === false)) {
+          drainedAt = i * STEP;
+          tableDrains++;
+          if (zone === 'outlane') tableOutlane++;
+          break;
+        }
+      }
+      lives.push(drainedAt ?? 240);
+    }
+    lives.sort((a, b) => a - b);
+    const median = lives[lives.length >> 1];
+    const outlaneRatio = tableDrains > 0 ? tableOutlane / tableDrains : 0;
+    const armedRatio = playSteps > 0 ? armedSteps / playSteps : 0;
+    assert.ok(median >= 40, `${tableId}: classic bot median ball life must be >= 40 s, got ${median.toFixed(1)} s`);
+    assert.ok(
+      outlaneRatio >= 0.40 && outlaneRatio <= 0.55,
+      `${tableId}: classic outlane-drain ratio must be 40-55%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
+    );
+    assert.ok(
+      armedRatio <= 0.30,
+      `${tableId}: classic earned save armed time must be <= 30%, got ${(armedRatio * 100).toFixed(1)}%`,
+    );
+  }
+
+  // 2. 5-minute calm bot play scoring balance (within +-25% of mean) + Tide current flips >= 1/min
+  const avgScores = {};
+  let tideFlipsPerMin = 0;
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    let scoreSum = 0;
+    let flipsSum = 0;
+    const seeds = 3;
+    for (let s = 1; s <= seeds; s++) {
+      const g = createGame(tableId, 'calm', { seed: s });
+      const bot = makeBot();
+      for (let i = 0; i < Math.round(300 / STEP); i++) {
+        const inp = bot(g);
+        if (g.phase === 'ready') {
+          inp.pull = i % 300 < 100;
+          inp.pullAmount = 0.3;
+        }
+        g.frameEvents = [];
+        stepFixed(g, inp);
+      }
+      scoreSum += g.score;
+      if (tableId === 'tide') flipsSum += g.tableState.currentFlips;
+    }
+    avgScores[tableId] = scoreSum / seeds;
+    if (tableId === 'tide') tideFlipsPerMin = flipsSum / (seeds * 5);
+  }
+  assert.ok(tideFlipsPerMin >= 1.0, `Tide current flips must be >= 1/min, got ${tideFlipsPerMin.toFixed(2)}/min`);
+  const meanScore = (avgScores.lantern + avgScores.tide + avgScores.atlas) / 3;
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    const dev = Math.abs(avgScores[tableId] - meanScore) / meanScore;
+    assert.ok(
+      dev <= 0.25,
+      `${tableId} 5-min score (${avgScores[tableId].toFixed(0)}) deviates ${(dev * 100).toFixed(1)}% from mean (${meanScore.toFixed(0)}), expected <= 25%`,
     );
   }
 });

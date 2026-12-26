@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { STEP, DRAIN_Y, OUT_GUIDE_X, OUTLANE_SAVER_Y } from '../../web/js/physics.js';
-import { createGame, stepFixed, triggerNudge, EXTRA_BALL_SCORE } from '../../web/js/game.js';
+import { STEP, DRAIN_Y, OUT_GUIDE_X, OUTLANE_SAVER_Y, mirrorX } from '../../web/js/physics.js';
+import {
+  createGame,
+  stepFixed,
+  triggerNudge,
+  EXTRA_BALL_SCORE,
+  RETURN_PAUSE,
+  SAVER_RETURN_PAUSE,
+} from '../../web/js/game.js';
 
 function advanceSeconds(game, seconds, input = {}) {
   const steps = Math.round(seconds / STEP);
@@ -80,12 +87,14 @@ test('Classic mode: 8 s ball saver protects early drain, then ends after 3 balls
   stepFixed(game, {});
   assert.equal(game.ballsSaved, 1, 'Early drain should be saved by 8 s ball saver');
   assert.equal(game.ballNumber, 1, 'Saved ball should stay on ball 1');
+  assert.equal(game.returnDuration, SAVER_RETURN_PAUSE, 'Saved return must record SAVER_RETURN_PAUSE duration');
   advanceSeconds(game, 0.6);
   assert.equal(game.phase, 'playing');
 
   // Now drain 3 real balls -> game over on ball 3
   forceDrain(game);
   assert.equal(game.ballNumber, 2);
+  assert.equal(game.returnDuration, RETURN_PAUSE, 'Normal drain must record RETURN_PAUSE duration');
   advanceSeconds(game, 1.1);
 
   forceDrain(game);
@@ -138,4 +147,49 @@ test('Classic mode: repeated nudges warn and trigger Tilt, locking flippers unti
   advanceSeconds(game, 0.1, { left: true, right: true });
   assert.equal(game.world.flippers.left.up, false);
   assert.equal(game.world.flippers.right.up, false);
+});
+
+test('Calm outlane kickback clears divider cleanly with <= 1 consecutive save in 3 s', () => {
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    for (const side of ['left', 'right']) {
+      const g = createGame(tableId, 'calm', { seed: 5 });
+      const b = g.world.balls[0];
+      g.world.plungerBall = null;
+      g.phase = 'playing';
+      b.gate = true;
+      b.x = side === 'left' ? 43 : mirrorX(43);
+      b.y = 700;
+      b.vx = 0;
+      b.vy = 300;
+
+      const outpost = g.world.geo.circles.find((c) => c.kind === 'outpost' && (side === 'left' ? c.x < 100 : c.x > 400));
+      const dividerY = outpost ? outpost.y : 660;
+      const saveTimes = [];
+      let clearedDivider = false;
+      const steps = Math.round(3.5 / STEP);
+      for (let i = 0; i < steps; i++) {
+        g.frameEvents = [];
+        const ev = stepFixed(g, {});
+        for (const e of ev) {
+          if (e.kind === 'outlaneSave') saveTimes.push(i * STEP);
+        }
+        if (saveTimes.length > 0 && (b.y < dividerY - 13 || (b.x > 80 && b.x < mirrorX(80)))) {
+          clearedDivider = true;
+        }
+      }
+
+      assert.equal(clearedDivider, true, `${tableId} ${side}: saved ball must clear the outlane divider`);
+      // No two saves within 3 s of each other (<= 1 save in any 3 s window)
+      for (let i = 0; i < saveTimes.length; i++) {
+        let inWindow = 0;
+        for (let j = i; j < saveTimes.length; j++) {
+          if (saveTimes[j] - saveTimes[i] <= 3.0) inWindow++;
+        }
+        assert.ok(
+          inWindow <= 1,
+          `${tableId} ${side}: expected <= 1 consecutive outlane save in 3 s, got ${inWindow} (${saveTimes.map((t) => t.toFixed(2)).join(', ')})`,
+        );
+      }
+    }
+  }
 });

@@ -1,19 +1,23 @@
 // Table 1: Lantern Festival (nl: Lantaarnfeest)
 // Theme: River at night, paper lanterns, warm amber and deep blue.
-// Signature mechanic: Lantern Lock & 3-ball Festival Multiball with growing ramp jackpot,
+// Signature mechanic: Lantern Side Saucer Lock & 3-ball Festival Multiball with growing ramp jackpot,
 // ~10 s multiball ball saver, and a 3-bank drop target that lights the lock faster.
+// Unique layout: Long left-to-right arched Bridge Ramp crossing over the upper river into the right inlane,
+// 3 centred top lanes, staggered side target banks, and a right-side Lantern Saucer (no centre scoop).
 
-import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
+import { buildTableGeo, sampleCubic } from './common.js';
 import { STEP } from '../physics.js';
 
 function makeBridgeRampPts() {
-  // LEFT bridge ramp: entrance at [216, 398] (clean shot from right flipper, leaves wide left orbit open),
-  // rises gently up-left past top lanes (x <= 166), turns smoothly on a constant-radius R=46 arc over the river,
-  // and glides down the left bridge wireform cleanly into left inlane [90, 728].
-  const up = sampleCubic([216, 398], [198, 312], [166, 242], [166, 178], 10);
-  const arc = sampleArc(120, 178, 46, 0, -Math.PI, 16);
-  const down = sampleCubic([74, 178], [74, 380], [82, 560], [90, 728], 12);
-  return [...up, ...arc.slice(1), ...down.slice(1)];
+  // Long left-to-right arched bridge crossing cleanly BELOW the upper-right bumpers and CLEAR of the side saucer:
+  // Enters at [206, 398] aligned up-left for clean right-flipper shots (leaving left orbit wide open),
+  // crests at [254, 344] -> [356, 342] -> [438, 368] (below bumper cluster y<=317),
+  // sweeps past the right of the side saucer (x=446, left rail 424 > saucer right edge 417),
+  // and glides cleanly down into the right inlane [422, 728].
+  const up = sampleCubic([206, 398], [198, 368], [214, 346], [262, 344], 10);
+  const cross = sampleCubic([262, 344], [336, 342], [412, 346], [442, 386], 12);
+  const down = sampleCubic([442, 386], [448, 494], [434, 610], [422, 728], 12);
+  return [...up, ...cross.slice(1), ...down.slice(1)];
 }
 
 export const LANTERN_TABLE = {
@@ -27,6 +31,11 @@ export const LANTERN_TABLE = {
   gravityMult: 1.0,
   bumperKick: 760,
   slingKick: 880,
+  skillBands: Object.freeze([
+    Object.freeze([0.15, 0.31]), // lane 2 (right)
+    Object.freeze([0.32, 0.56]), // lane 1 (middle)
+    Object.freeze([0.57, 0.80]), // lane 0 (left)
+  ]),
   palette: {
     bgTop: '#0f1c33',
     bgMid: '#172b48',
@@ -53,46 +62,59 @@ export const LANTERN_TABLE = {
     waterLine: 'rgba(130, 175, 220, 0.14)',
   },
   spec: {
-    // Standard-length inlanes & standard slingshots
-    inlane: { topY: 690, midY: 813, endX: 137, endY: 850, curved: false },
-    sling: { a: [112, 658], b: [112, 748], c: [164, 782], upTilt: 0.36, rounded: false },
-    // Compact upper-left orbit shoulder (leaves wide left orbit x=22..155 clean) & right orbit guide
+    // 3 centred top lanes
+    topLanes: {
+      xs: [178, 228, 278, 328],
+      y0s: [150, 162, 174, 186],
+      y1: 222,
+      sensorY: 202,
+    },
+    // Standard-length inlanes (honest 29.2 u outlane channel, proven 20/20 kickback & balanced outlanes)
+    inlane: { topY: 652, midY: 813, endX: 137, endY: 850, curved: false, outX: 60.0, guideT: 2.8, postR: 3.8, postE: 0.24 },
+    sling: { a: [117, 658], b: [117, 748], c: [160, 780], upTilt: 0.72, rounded: false },
+    // Compact upper-left orbit shoulder, upper-right deflector, and subtle outer-wall inlane feed wedges
     walls: [
       { a: [164, 186], b: [162, 224], kind: 'guide', t: 5, e: 0.45 },
-      { a: [430, 224], b: [434, 272], kind: 'guide', t: 5.5, e: 0.45 },
+      { a: [374, 206], b: [376, 246], kind: 'guide', t: 5, e: 0.42 },
+      { a: [22, 558], b: [35.0, 596], kind: 'guide', t: 4, e: 0.28 },
+      { a: [35.0, 596], b: [22, 620], kind: 'guide', t: 4, e: 0.28 },
+      { a: [486, 558], b: [473.0, 596], kind: 'guide', t: 4, e: 0.28 },
+      { a: [473.0, 596], b: [486, 620], kind: 'guide', t: 4, e: 0.28 },
     ],
     posts: [
       [164, 186, 6.5],
       [162, 224, 6.5],
-      [430, 224, 7.5],
-      [434, 272, 7.5],
+      [374, 206, 6.5],
+      [376, 246, 6.5],
     ],
-    // 3 paper-lantern bumpers clustered in the upper right (leaving right orbit & centre scoop open)
+    // 3 paper-lantern bumpers clustered in the upper right (x > 300), cleanly above the Bridge Ramp arc
     bumpers: [
-      { x: 318, y: 248, r: 21, kick: 760 },
-      { x: 394, y: 274, r: 21, kick: 760 },
-      { x: 350, y: 326, r: 21, kick: 740 },
+      { x: 304, y: 246, r: 19, kick: 760 },
+      { x: 336, y: 266, r: 19, kick: 760 },
+      { x: 308, y: 298, r: 19, kick: 740 },
     ],
+    // River stand-up targets positioned HIGHER on the left wall
     standTargets: [
-      { id: 'L1', bank: 'river', a: [46, 492], b: [56, 536] },
-      { id: 'L2', bank: 'river', a: [58, 544], b: [68, 588] },
+      { id: 'L1', bank: 'river', a: [40, 392], b: [34, 434] },
+      { id: 'L2', bank: 'river', a: [38, 444], b: [32, 486] },
     ],
-    // Drop-target bank of 3 on the right
+    // Drop-target bank of 3 flush along the right wall (clears rising kickback cleanly, no ping-pong)
     dropTargets: [
-      { id: 'D1', bank: 'lockBank', a: [456, 488], b: [447, 524] },
-      { id: 'D2', bank: 'lockBank', a: [445, 532], b: [436, 568] },
-      { id: 'D3', bank: 'lockBank', a: [434, 576], b: [425, 612] },
+      { id: 'D1', bank: 'lockBank', a: [468, 478], b: [474, 512] },
+      { id: 'D2', bank: 'lockBank', a: [470, 518], b: [476, 552] },
+      { id: 'D3', bank: 'lockBank', a: [472, 558], b: [478, 592] },
     ],
-    // Centre lantern scoop
+    // Side Lantern Saucer (no centre scoop!) cleanly clear of the Bridge Ramp and reachable from left flipper;
+    // kicks out angled down-left toward the left flipper with re-capture cooldown (no loops, no drain feed)
     scoops: [
       {
         id: 'lanternLock',
-        x: 274,
-        y: 404,
-        r: 23,
+        x: 396,
+        y: 448,
+        r: 20,
         holdTime: 0.85,
-        ejectVx: -135,
-        ejectVy: 450,
+        ejectVx: -275,
+        ejectVy: 215,
       },
     ],
     spinners: [],
@@ -102,7 +124,7 @@ export const LANTERN_TABLE = {
         pts: makeBridgeRampPts(),
         halfWidth: 22,
         apex: 0.34,
-        minSpeed: 310,
+        minSpeed: 280,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 340,
@@ -131,11 +153,24 @@ export function createLanternState() {
     riverLit: { L1: false, L2: false },
     dropResetTimer: 0,
     lockBoosted: false, // completing drop bank lights a lantern / accelerates lock
+    kickbackLit: false, // earned outlane kickback (lit ONLY by completing river targets bank L1+L2)
+    kickbackTimer: 0,
   };
 }
 
 export function stepLanternTable(game, events) {
   const ts = game.tableState;
+
+  if (ts.kickbackTimer > 0) {
+    ts.kickbackTimer = Math.max(0, ts.kickbackTimer - STEP);
+    if (ts.kickbackTimer === 0) ts.kickbackLit = false;
+  }
+
+  // Sync earned outlane kickback to physics world (Classic mode; saves either outlane once when lit)
+  game.world.outlaneSaveY = 776;
+  const kbActive = !game.world.outlaneSaver && ts.kickbackLit;
+  game.world.outlaneSaveLeft = kbActive;
+  game.world.outlaneSaveRight = kbActive;
 
   // Multiball ball saver countdown
   if (ts.multiballSaverLeft > 0) {
@@ -160,18 +195,21 @@ export function stepLanternTable(game, events) {
     }
   }
 
-  // Auto-eject any ball held in the lantern scoop once holdTime finishes
+  // Auto-eject any ball held in the side lantern saucer at an angle with re-capture cooldown (no loops)
   for (let i = 0; i < game.world.balls.length; i++) {
     const b = game.world.balls[i];
     if (b.scoopId === 'lanternLock') {
       b.scoopTimer -= STEP;
       if (b.scoopTimer <= 0) {
         const sc = game.world.geo.scoops[0];
+        const mag = Math.hypot(sc.ejectVx, sc.ejectVy) || 1;
+        const ux = sc.ejectVx / mag;
+        const uy = sc.ejectVy / mag;
         b.scoopId = null;
-        b.scoopCool = game.world.time + 1.1;
+        b.scoopCool = game.world.time + 1.35;
         delete game.world.scoopBusy[sc.id];
-        b.x = sc.x - 16;
-        b.y = sc.y + 12;
+        b.x = sc.x + ux * (sc.r + 6);
+        b.y = sc.y + uy * (sc.r + 6);
         b.vx = sc.ejectVx;
         b.vy = sc.ejectVy;
         events.push({ kind: 'scoopEject', id: sc.id, x: sc.x, y: sc.y });
@@ -184,46 +222,56 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(50);
+    addScore(88);
   } else if (ev.kind === 'sling') {
-    addScore(30);
+    addScore(56);
+  } else if (ev.kind === 'outlaneSave' && ev.earned) {
+    ts.kickbackLit = false;
+    ts.kickbackTimer = 0;
+    game.world.outlaneSaveLeft = false;
+    game.world.outlaneSaveRight = false;
+    addScore(220);
+    emitLabel('label.kickback', 220, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'target' && ev.bank === 'river') {
-    addScore(150);
+    addScore(220);
     ts.riverLit[ev.id] = true;
     if (ts.riverLit.L1 && ts.riverLit.L2) {
-      addScore(500);
-      emitLabel('label.riverBonus', 500, 120, 520);
+      addScore(640);
+      const newlyLit = !ts.kickbackLit;
+      ts.kickbackLit = true;
+      ts.kickbackTimer = 8.0;
+      emitLabel(newlyLit ? 'label.kickbackLit' : 'label.riverBonus', 640, 120, 440);
       ts.riverLit.L1 = false;
       ts.riverLit.L2 = false;
     }
   } else if (ev.kind === 'dropTarget' && ev.bank === 'lockBank') {
-    addScore(200);
+    addScore(260);
     const dt = game.world.dropTargets;
     if (dt.D1 && dt.D2 && dt.D3) {
-      addScore(600);
+      addScore(760);
       ts.dropResetTimer = 0.7;
       // Drop-target bank of 3 lights the lock faster (and arms a boosted lock at 2 lanterns)!
       if (!ts.multiball && ts.lanternsLit < 2) {
         ts.lanternsLit++;
-        emitLabel('label.lanternLit', 600, 390, 540);
+        emitLabel('label.lanternLit', 760, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: ts.lanternsLit });
       } else if (!ts.multiball) {
         ts.lockBoosted = true;
-        emitLabel('label.lockReady', 600, 390, 540);
+        emitLabel('label.lockReady', 760, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: 3 });
       } else {
         ts.jackpotValue += 500;
-        emitLabel('label.jackpot', 600, 390, 540);
+        emitLabel('label.jackpot', 760, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: 3 });
       }
     }
   } else if (ev.kind === 'scoop' && ev.id === 'lanternLock') {
     if (ts.multiball) {
-      addScore(400);
-      emitLabel('label.lanternBonus', 400, ev.x, ev.y - 24);
+      addScore(520);
+      emitLabel('label.lanternBonus', 520, ev.x - 20, ev.y - 24);
     } else {
       ts.lanternsLit = Math.min(3, ts.lanternsLit + 1);
-      addScore(350);
+      addScore(580);
       game.frameEvents.push({ kind: 'chime', step: ts.lanternsLit });
       if (ts.lanternsLit >= 3) {
         // Start 3-ball Festival Multiball! Boosted lock starts jackpot higher + extra bonus.
@@ -234,11 +282,11 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
         ts.lockBoosted = false;
         const needed = Math.max(0, 3 - game.world.balls.length);
         game.queueMultiball(needed);
-        addScore(1000 + boost);
-        emitLabel('label.multiball', 1000 + boost, 254, 340);
+        addScore(1450 + boost);
+        emitLabel('label.multiball', 1450 + boost, 254, 340);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
-        emitLabel('label.lanternLocked', 350, ev.x, ev.y - 26);
+        emitLabel('label.lanternLocked', 580, ev.x - 20, ev.y - 26);
       }
     }
   } else if (ev.kind === 'ramp' && ev.id === 'bridgeRamp') {
@@ -251,11 +299,11 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(400);
-      emitLabel('label.bridgeRamp', 400, 165, 340);
+      addScore(780);
+      emitLabel('label.bridgeRamp', 780, 240, 320);
     }
   } else if (ev.kind === 'orbit') {
-    addScore(300);
-    emitLabel('label.orbit', 300, 254, 150);
+    addScore(520);
+    emitLabel('label.orbit', 520, 254, 150);
   }
 }

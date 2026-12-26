@@ -22,6 +22,7 @@ import {
   mirrorX,
 } from './physics.js';
 import { isBallSaverActive, RETURN_PAUSE } from './game.js';
+import { getActiveGoalShots } from './missions.js';
 import { CONSTELLATIONS } from './tables/index.js';
 import { t, formatScore } from './i18n.js';
 
@@ -145,21 +146,44 @@ export function createRenderer(canvas) {
   const targetFlash = Object.create(null);
   const floatLabels = [];
 
-  // Current particles in Tide Garden (denser & faster near the top lanes!)
-  const currentParticles = [];
-  for (let i = 0; i < 34; i++) {
-    // Concentrate more particles in upper basin (y 190..350) where current is strongest
-    const frac = i < 20 ? (i / 20) * 0.48 : 0.48 + ((i - 20) / 14) * 0.52;
-    const y = 192 + frac * 316;
+  // Current particles in Tide Garden (batched into 3 alpha buckets; bright & dense near top lanes!)
+  const PARTICLE_BUCKET_ALPHAS = [0.82, 0.56, 0.34];
+  const currentParticles = [[], [], []];
+  for (let i = 0; i < 42; i++) {
+    // Concentrate 26 particles in the upper lane zone (y 186..335) where current is strongest
+    const isUpper = i < 26;
+    const frac = isUpper ? (i / 26) * 0.45 : 0.45 + ((i - 26) / 16) * 0.55;
+    const y = 186 + frac * 324;
     const upperBoost = 1 - frac;
-    currentParticles.push({
-      x: 42 + ((i * 79) % 416),
+    const bucket = isUpper ? (i % 3 === 0 ? 1 : 0) : (i % 2 === 0 ? 1 : 2);
+    currentParticles[bucket].push({
+      x: 42 + ((i * 73) % 416),
       y,
-      r: 1.7 + (i % 3) * 0.85,
-      alpha: 0.24 + upperBoost * 0.26 + (i % 3) * 0.06,
-      speed: 38 + upperBoost * 58 + (i % 4) * 10,
-      streak: 10 + upperBoost * 14,
+      r: 2.3 + upperBoost * 1.4 + (i % 3) * 0.45,
+      speed: 48 + upperBoost * 68 + (i % 4) * 10,
+      streak: 14 + upperBoost * 20,
     });
+  }
+
+  // Tight cropped bounds of rampCanvas in device pixels (eliminates full-screen ramp overdraw)
+  const rampBox = { px: 0, py: 0, pw: 1, ph: 1, empty: true };
+
+  // Cached measured pill widths per language (zero per-frame measureText)
+  let pillCacheLang = null;
+  let pullHintText = '';
+  let pullHintW = 224;
+  let aimHintText = '';
+  let aimHintW = 208;
+
+  function ensurePillCache(lang) {
+    if (pillCacheLang === lang) return;
+    pillCacheLang = lang;
+    pullHintText = t(lang, 'hud.pullHint');
+    ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+    pullHintW = Math.min(W - 44, Math.ceil(ctx.measureText(pullHintText).width + 28));
+    aimHintText = t(lang, 'hud.aim');
+    ctx.font = '600 14px system-ui, -apple-system, sans-serif';
+    aimHintW = Math.min(W - 44, Math.ceil(ctx.measureText(aimHintText).width + 28));
   }
 
   let shakeTimer = 0;
@@ -223,7 +247,7 @@ export function createRenderer(canvas) {
     for (let i = 0; i < bumperFlash.length; i++) bumperFlash[i] = 0;
     slingFlash.left = 0;
     slingFlash.right = 0;
-    for (const k of Object.keys(targetFlash)) delete targetFlash[k];
+    for (const k in targetFlash) delete targetFlash[k];
     floatLabels.length = 0;
     shakeTimer = 0;
   }
@@ -472,8 +496,8 @@ export function createRenderer(canvas) {
     } else {
       // Star Atlas: engraved antique brass astrolabe & compass rose framing the live constellation
       const cx = XC;
-      const cy = 572;
-      const rad = 78;
+      const cy = 614;
+      const rad = 70;
 
       const medGrad = g.createRadialGradient(cx, cy, 8, cx, cy, rad);
       medGrad.addColorStop(0, 'rgba(32, 42, 86, 0.54)');
@@ -582,7 +606,7 @@ export function createRenderer(canvas) {
       sctx.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
       sctx.restore();
 
-      // Keep centre calm for effortless steel ball contrast (especially on brighter Tide watercolor)
+      // Keep centre calm for effortless steel ball contrast; soften painted river lanterns on Lantern v2 art
       if (imgRec.tier === 'v2' && def.id === 'tide') {
         const calmGlaze = sctx.createRadialGradient(XC, 460, 70, XC, 480, 420);
         calmGlaze.addColorStop(0, 'rgba(10, 38, 44, 0.30)');
@@ -590,6 +614,23 @@ export function createRenderer(canvas) {
         calmGlaze.addColorStop(1, 'rgba(6, 20, 24, 0.34)');
         sctx.fillStyle = calmGlaze;
         sctx.fillRect(0, 0, W, H);
+      } else if (imgRec.tier === 'v2' && def.id === 'lantern') {
+        const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
+        vig.addColorStop(0, 'rgba(6, 12, 24, 0.14)');
+        vig.addColorStop(1, pal.vignette);
+        sctx.fillStyle = vig;
+        sctx.fillRect(0, 0, W, H);
+        // Subtle midnight-indigo wash along riverbanks so painted lanterns never read as lit inserts
+        const leftBank = sctx.createLinearGradient(XL, 0, 160, 0);
+        leftBank.addColorStop(0, 'rgba(11, 22, 42, 0.56)');
+        leftBank.addColorStop(1, 'rgba(11, 22, 42, 0)');
+        sctx.fillStyle = leftBank;
+        sctx.fillRect(XL, 0, 145, H);
+        const rightBank = sctx.createLinearGradient(LANE_X, 0, 340, 0);
+        rightBank.addColorStop(0, 'rgba(11, 22, 42, 0.56)');
+        rightBank.addColorStop(1, 'rgba(11, 22, 42, 0)');
+        sctx.fillStyle = rightBank;
+        sctx.fillRect(340, 0, LANE_X - 340, H);
       } else {
         const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
         vig.addColorStop(0, 'rgba(6, 12, 24, 0.12)');
@@ -790,113 +831,147 @@ export function createRenderer(canvas) {
     sctx.restore(); // end playfield clip
     sctx.restore(); // end table transform
 
-    // --- PRE-RENDER NARROW WIREFORM RAISED RAMPS INTO DEDICATED OVERLAY LAYER ---
-    rampCanvas.width = Math.round(cw * dpr);
-    rampCanvas.height = Math.round(ch * dpr);
-    rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    rctx.clearRect(0, 0, cw, ch);
-    rctx.save();
-    rctx.translate(fit.x, fit.y);
-    rctx.scale(fit.s, fit.s);
-    rctx.lineCap = 'round';
-    rctx.lineJoin = 'round';
-
-    for (const ramp of geo.ramps) {
-      const pts = ramp.pts;
-      const left = ramp.leftRail;
-      const right = ramp.rightRail;
-
-      // 1. Subtle clear-plastic entry chute ONLY over the first 25% rising mouth (NO wide band over playfield!)
-      const mouthEnd = Math.min(pts.length - 1, Math.max(4, Math.floor(pts.length * 0.24)));
-      rctx.beginPath();
-      for (let i = 0; i <= mouthEnd; i++) {
-        if (i === 0) rctx.moveTo(left[i][0], left[i][1]);
-        else rctx.lineTo(left[i][0], left[i][1]);
+    // --- PRE-RENDER NARROW WIREFORM RAISED RAMPS INTO CROPPED OVERLAY CANVAS ---
+    if (!geo.ramps.length) {
+      rampBox.empty = true;
+      rampCanvas.width = 1;
+      rampCanvas.height = 1;
+    } else {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const ramp of geo.ramps) {
+        for (const rail of [ramp.leftRail, ramp.rightRail, ramp.pts]) {
+          for (let i = 0; i < rail.length; i++) {
+            const rx = rail[i][0];
+            const ry = rail[i][1];
+            if (rx < minX) minX = rx;
+            if (ry < minY) minY = ry;
+            if (rx > maxX) maxX = rx;
+            if (ry > maxY) maxY = ry;
+          }
+        }
       }
-      for (let i = mouthEnd; i >= 0; i--) {
-        rctx.lineTo(right[i][0], right[i][1]);
-      }
-      rctx.closePath();
-      rctx.fillStyle = 'rgba(255, 252, 244, 0.08)';
-      rctx.fill();
+      const pad = 16;
+      const px0 = Math.max(0, Math.floor((fit.x + (minX - pad) * fit.s) * dpr));
+      const py0 = Math.max(0, Math.floor((fit.y + (minY - pad) * fit.s) * dpr));
+      const px1 = Math.min(staticCanvas.width, Math.ceil((fit.x + (maxX + pad) * fit.s) * dpr));
+      const py1 = Math.min(staticCanvas.height, Math.ceil((fit.y + (maxY + pad) * fit.s) * dpr));
+      rampBox.px = px0;
+      rampBox.py = py0;
+      rampBox.pw = Math.max(1, px1 - px0);
+      rampBox.ph = Math.max(1, py1 - py0);
+      rampBox.empty = false;
 
-      // 2. Wireform cross-ties/rungs along the elevated return path so it reads unmistakably as 3D metal wireform
-      for (let i = 3; i < pts.length - 1; i += 3) {
+      rampCanvas.width = rampBox.pw;
+      rampCanvas.height = rampBox.ph;
+      rctx.setTransform(1, 0, 0, 1, 0, 0);
+      rctx.clearRect(0, 0, rampBox.pw, rampBox.ph);
+      rctx.setTransform(dpr, 0, 0, dpr, -rampBox.px, -rampBox.py);
+      rctx.save();
+      rctx.translate(fit.x, fit.y);
+      rctx.scale(fit.s, fit.s);
+      rctx.lineCap = 'round';
+      rctx.lineJoin = 'round';
+
+      for (const ramp of geo.ramps) {
+        const pts = ramp.pts;
+        const left = ramp.leftRail;
+        const right = ramp.rightRail;
+
+        // 1. Subtle clear-plastic entry chute ONLY over the first 25% rising mouth (NO wide band over playfield!)
+        const mouthEnd = Math.min(pts.length - 1, Math.max(4, Math.floor(pts.length * 0.24)));
         rctx.beginPath();
-        rctx.moveTo(left[i][0], left[i][1]);
-        rctx.lineTo(right[i][0], right[i][1]);
-        rctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-        rctx.lineWidth = 3.2;
-        rctx.stroke();
-        rctx.strokeStyle = pal.rail;
-        rctx.lineWidth = 1.6;
-        rctx.stroke();
-      }
+        for (let i = 0; i <= mouthEnd; i++) {
+          if (i === 0) rctx.moveTo(left[i][0], left[i][1]);
+          else rctx.lineTo(left[i][0], left[i][1]);
+        }
+        for (let i = mouthEnd; i >= 0; i--) {
+          rctx.lineTo(right[i][0], right[i][1]);
+        }
+        rctx.closePath();
+        rctx.fillStyle = 'rgba(255, 252, 244, 0.08)';
+        rctx.fill();
 
-      // 3. Narrow twin beveled wireform rails
-      for (const rail of [left, right]) {
-        tracePolyline(rctx, rail);
-        rctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
-        rctx.lineWidth = 5.4;
-        rctx.stroke();
+        // 2. Wireform cross-ties/rungs along the elevated return path so it reads unmistakably as 3D metal wireform
+        for (let i = 3; i < pts.length - 1; i += 3) {
+          rctx.beginPath();
+          rctx.moveTo(left[i][0], left[i][1]);
+          rctx.lineTo(right[i][0], right[i][1]);
+          rctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+          rctx.lineWidth = 3.2;
+          rctx.stroke();
+          rctx.strokeStyle = pal.rail;
+          rctx.lineWidth = 1.6;
+          rctx.stroke();
+        }
 
-        rctx.strokeStyle = pal.rail;
-        rctx.lineWidth = 3.6;
-        rctx.stroke();
+        // 3. Narrow twin beveled wireform rails
+        for (const rail of [left, right]) {
+          tracePolyline(rctx, rail);
+          rctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+          rctx.lineWidth = 5.4;
+          rctx.stroke();
 
-        tracePolyline(rctx, rail, -0.6, -0.7);
+          rctx.strokeStyle = pal.rail;
+          rctx.lineWidth = 3.6;
+          rctx.stroke();
+
+          tracePolyline(rctx, rail, -0.6, -0.7);
+          rctx.strokeStyle = pal.wallHighlight;
+          rctx.lineWidth = 1.25;
+          rctx.stroke();
+        }
+
+        // 4. Visible entry gate / arch bracket at pts[0]
+        const l0 = left[0];
+        const r0 = right[0];
+        rctx.beginPath();
+        rctx.moveTo(l0[0], l0[1]);
+        rctx.lineTo(r0[0], r0[1]);
+        rctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
+        rctx.lineWidth = 6.5;
+        rctx.stroke();
+        rctx.strokeStyle = pal.woodEdge;
+        rctx.lineWidth = 4.2;
+        rctx.stroke();
         rctx.strokeStyle = pal.wallHighlight;
-        rctx.lineWidth = 1.25;
+        rctx.lineWidth = 1.4;
         rctx.stroke();
-      }
+        for (const ep of [l0, r0]) {
+          rctx.beginPath();
+          rctx.arc(ep[0], ep[1], 5.2, 0, Math.PI * 2);
+          rctx.fillStyle = pal.accent;
+          rctx.fill();
+          rctx.strokeStyle = pal.wood;
+          rctx.lineWidth = 1.8;
+          rctx.stroke();
+        }
 
-      // 4. Visible entry gate / arch bracket at pts[0]
-      const l0 = left[0];
-      const r0 = right[0];
-      rctx.beginPath();
-      rctx.moveTo(l0[0], l0[1]);
-      rctx.lineTo(r0[0], r0[1]);
-      rctx.strokeStyle = 'rgba(0, 0, 0, 0.48)';
-      rctx.lineWidth = 6.5;
-      rctx.stroke();
-      rctx.strokeStyle = pal.woodEdge;
-      rctx.lineWidth = 4.2;
-      rctx.stroke();
-      rctx.strokeStyle = pal.wallHighlight;
-      rctx.lineWidth = 1.4;
-      rctx.stroke();
-      for (const ep of [l0, r0]) {
+        // 5. Visible exit drop-out bracket at pts[last] feeding cleanly into inlane
+        const last = pts.length - 1;
+        const lEnd = left[last];
+        const rEnd = right[last];
+        const pEnd = pts[last];
         rctx.beginPath();
-        rctx.arc(ep[0], ep[1], 5.2, 0, Math.PI * 2);
-        rctx.fillStyle = pal.accent;
-        rctx.fill();
-        rctx.strokeStyle = pal.wood;
-        rctx.lineWidth = 1.8;
+        rctx.moveTo(lEnd[0], lEnd[1]);
+        rctx.quadraticCurveTo(pEnd[0], pEnd[1] + 9, rEnd[0], rEnd[1]);
+        rctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+        rctx.lineWidth = 5;
         rctx.stroke();
+        rctx.strokeStyle = pal.rail;
+        rctx.lineWidth = 2.8;
+        rctx.stroke();
+        for (const ep of [lEnd, rEnd]) {
+          rctx.beginPath();
+          rctx.arc(ep[0], ep[1], 4, 0, Math.PI * 2);
+          rctx.fillStyle = pal.wallHighlight;
+          rctx.fill();
+        }
       }
-
-      // 5. Visible exit drop-out bracket at pts[last] feeding cleanly into inlane
-      const last = pts.length - 1;
-      const lEnd = left[last];
-      const rEnd = right[last];
-      const pEnd = pts[last];
-      rctx.beginPath();
-      rctx.moveTo(lEnd[0], lEnd[1]);
-      rctx.quadraticCurveTo(pEnd[0], pEnd[1] + 9, rEnd[0], rEnd[1]);
-      rctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
-      rctx.lineWidth = 5;
-      rctx.stroke();
-      rctx.strokeStyle = pal.rail;
-      rctx.lineWidth = 2.8;
-      rctx.stroke();
-      for (const ep of [lEnd, rEnd]) {
-        rctx.beginPath();
-        rctx.arc(ep[0], ep[1], 4, 0, Math.PI * 2);
-        rctx.fillStyle = pal.wallHighlight;
-        rctx.fill();
-      }
+      rctx.restore();
     }
-    rctx.restore();
 
     cachedTableId = def.id;
     cachedW = cw;
@@ -1071,66 +1146,178 @@ export function createRenderer(canvas) {
     }
   }
 
-  /** Draw pulsing goal inserts & directional arrows showing the next shot on each table. */
+  /** Draw pulsing goal inserts & directional arrows showing the shots that advance the current mission. */
   function drawGoalInserts(g, game, time) {
     const def = game.tableDef;
     const pal = def.palette;
     const geo = game.world.geo;
     const ts = game.tableState;
-    const pulse = reducedMotion ? 0.72 : 0.48 + 0.42 * Math.sin(time * 4.4);
-    const pulseAlt = reducedMotion ? 0.65 : 0.48 + 0.42 * Math.sin(time * 4.4 - 0.9);
+    const ms = game.missions;
+    const goals = ms ? getActiveGoalShots(ms) : [];
+    const hintBoost = ms && ms.hintActive ? 1.25 : 1.0;
+    const speed = ms && ms.hintActive ? 6.2 : 4.4;
+    const pulse = Math.min(1, (reducedMotion ? 0.78 : 0.50 + 0.44 * Math.sin(time * speed)) * hintBoost);
+    const pulseAlt = Math.min(1, (reducedMotion ? 0.68 : 0.50 + 0.44 * Math.sin(time * speed - 0.9)) * hintBoost);
+    const glowSpr =
+      def.id === 'lantern' ? lanternGlowSprite : def.id === 'tide' ? tideGlowSprite : warmGlowSprite;
+    const orbSpr = def.id === 'tide' ? seaGlowSprite : glowSpr;
 
-    const drawLitArrow = (x, y, size, ang, glowSprite, alpha, fillCol) => {
-      g.globalAlpha = alpha * 0.55;
-      g.drawImage(glowSprite, x - size * 2.1, y - size * 2.1, size * 4.2, size * 4.2);
-      g.globalAlpha = 0.42 + alpha * 0.58;
+    const drawLitArrow = (x, y, size, ang, sprite, alpha, fillCol) => {
+      g.globalAlpha = Math.min(1, alpha * 0.62);
+      g.drawImage(sprite, x - size * 2.1, y - size * 2.1, size * 4.2, size * 4.2);
+      g.globalAlpha = Math.min(1, 0.44 + alpha * 0.56);
       drawArrowInsert(g, x, y, size, ang, fillCol, pal.wallHighlight);
       g.globalAlpha = 1;
     };
 
-    if (def.id === 'lantern') {
-      const ramp = geo.ramps[0];
-      const sc = geo.scoops[0];
-      if (ts.multiball) {
-        // Multiball active -> pulse Left Bridge Ramp arrows for growing Jackpot!
+    const wants = (tag) => goals.includes(tag);
+
+    // 1. Ramp goal arrows (mission goal OR signature jackpot active!)
+    for (const ramp of geo.ramps) {
+      const rampActive =
+        wants(ramp.id) ||
+        (def.id === 'lantern' && ts.multiball) ||
+        (def.id === 'tide' && ts.highTide) ||
+        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0);
+      if (rampActive) {
         const p0 = ramp.pts[0];
-        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, lanternGlowSprite, pulseAlt, pal.bumperB);
-        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, lanternGlowSprite, pulse, pal.warmGlow);
-      } else {
-        // Building lock -> pulse Centre Lantern Scoop entry arrows!
-        const scoopUrgent = ts.lanternsLit >= 2 || ts.lockBoosted;
-        drawLitArrow(sc.x, sc.y + 44, 11, -Math.PI * 0.5, lanternGlowSprite, pulseAlt * (scoopUrgent ? 1 : 0.8), pal.bumperB);
-        drawLitArrow(sc.x, sc.y + 28, 13, -Math.PI * 0.5, lanternGlowSprite, pulse * (scoopUrgent ? 1 : 0.85), pal.warmGlow);
-        // Subtle indicator toward drop targets when they can light a lantern faster
-        if (ts.lanternsLit < 2) {
-          drawLitArrow(406, 548, 9, -0.22, lanternGlowSprite, pulseAlt * 0.55, pal.targetLit);
+        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, glowSpr, pulseAlt, pal.bumperB);
+        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, glowSpr, pulse, pal.warmGlow);
+      }
+    }
+
+    // 2. Orbit entry arrows
+    const orbitActive =
+      wants('orbits') ||
+      (def.id === 'tide' && !ts.highTide && !wants('kelpRamp')) ||
+      (def.id === 'atlas' && ts.constellationLines === 4);
+    if (orbitActive) {
+      const leftOrbX = def.id === 'atlas' ? 52 : 66;
+      const leftOrbY = def.id === 'atlas' ? 378 : 300;
+      const rightOrbX = def.id === 'atlas' ? 458 : 444;
+      const rightOrbY = def.id === 'atlas' ? 316 : 300;
+      drawLitArrow(leftOrbX, leftOrbY, 11, -Math.PI * 0.5, orbSpr, pulse * 0.9, pal.warmGlow);
+      drawLitArrow(rightOrbX, rightOrbY, 11, -Math.PI * 0.5, orbSpr, pulseAlt * 0.9, pal.accent);
+    }
+
+    // 3. Scoop / Mode-Start Saucer arrows & pulsing ring
+    if (geo.scoops.length > 0) {
+      const sc = geo.scoops[0];
+      const modeStartLit = ms && ms.phase === 'readyStart';
+      const scoopActive =
+        modeStartLit ||
+        wants('scoop') ||
+        (def.id === 'lantern' && !ts.multiball && (ts.lanternsLit >= 2 || ts.lockBoosted));
+      if (scoopActive && !(def.id === 'atlas' && ts.telescopeActive)) {
+        const aimAng = def.id === 'lantern' ? -Math.PI * 0.35 : -Math.PI * 0.5;
+        const ax = def.id === 'lantern' ? sc.x - 18 : sc.x;
+        const ay = def.id === 'lantern' ? sc.y + 34 : sc.y + 34;
+        drawLitArrow(ax, ay, modeStartLit ? 14 : 11, aimAng, glowSpr, pulse, pal.warmGlow);
+        if (modeStartLit) {
+          const ringR = sc.r + 8 + (reducedMotion ? 0 : Math.sin(time * 7) * 3);
+          g.globalAlpha = pulse;
+          g.beginPath();
+          g.arc(sc.x, sc.y, ringR, 0, Math.PI * 2);
+          g.strokeStyle = pal.warmGlow;
+          g.lineWidth = 3;
+          g.stroke();
+          g.globalAlpha = 1;
         }
       }
-    } else if (def.id === 'tide') {
-      const ramp = geo.ramps[0];
-      if (ts.highTide) {
-        // High Tide -> pulse Right Kelp Ramp arrows for High Tide Bonus!
-        const p0 = ramp.pts[0];
-        drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, tideGlowSprite, pulseAlt, pal.bumperA);
-        drawLitArrow(p0[0], p0[1] + 28, 13, -Math.PI * 0.5, tideGlowSprite, pulse, pal.warmGlow);
-      } else {
-        // Build tide -> pulse left & right orbit entry arrows!
-        drawLitArrow(66, 300, 11, -Math.PI * 0.5, seaGlowSprite, pulse * 0.78, pal.accent);
-        drawLitArrow(444, 300, 11, -Math.PI * 0.5, seaGlowSprite, pulseAlt * 0.78, pal.accent);
-      }
-    } else if (def.id === 'atlas') {
-      // Orbits draw Constellation lines -> pulse long left orbit (spinner lane!) & right orbit arrows
-      drawLitArrow(52, 378, 11, -Math.PI * 0.5, warmGlowSprite, pulse * 0.85, pal.warmGlow);
-      drawLitArrow(458, 316, 11, -Math.PI * 0.5, warmGlowSprite, pulseAlt * 0.75, pal.accent);
-      // Telescope scoop invitation arrow when idle
-      const sc = geo.scoops[0];
-      if (!ts.telescopeActive) {
-        drawLitArrow(sc.x, sc.y + 34, 11, -Math.PI * 0.5, warmGlowSprite, pulseAlt * 0.72, pal.warmGlow);
+    }
+
+    // 4. Side target bank mission arrows
+    const drawBankCue = (list) => {
+      if (!list || !list.length) return;
+      const mid = list[Math.floor(list.length / 2)];
+      const mx = (mid.a[0] + mid.b[0]) * 0.5;
+      const my = (mid.a[1] + mid.b[1]) * 0.5;
+      const isLeft = mx < XC;
+      const cx = isLeft ? mx + 44 : mx - 44;
+      const ang = isLeft ? Math.PI : 0;
+      drawLitArrow(cx, my, 10, ang, glowSpr, pulseAlt * 0.88, pal.targetLit);
+    };
+    if (wants('standTargets')) drawBankCue(geo.standTargets);
+    if (wants('dropTargets')) drawBankCue(geo.dropTargets);
+
+    // 5. Top-lane mission glow cues
+    if (wants('lanes')) {
+      for (let i = 0; i < geo.lanes.length; i++) {
+        if (game.topLanes[i]) continue;
+        const lane = geo.lanes[i];
+        const lx = (lane.x0 + lane.x1) * 0.5;
+        g.globalAlpha = pulse * 0.52;
+        g.drawImage(glowSpr, lx - 22, lane.y - 22, 44, 44);
+        g.globalAlpha = 1;
       }
     }
   }
 
-  /** Draw chunky beveled stand-up & drop targets with lit playfield inserts in front of each target. */
+  /** Draw the playfield 5-rank mission ladder of inserts that stay lit as you advance. */
+  function drawRankLadder(g, game, time) {
+    const ms = game.missions;
+    if (!ms) return;
+    const def = game.tableDef;
+    const pal = def.palette;
+    const glowSpr =
+      def.id === 'lantern' ? lanternGlowSprite : def.id === 'tide' ? tideGlowSprite : warmGlowSprite;
+    const isFinale = ms.phase === 'finale';
+    const isReady = ms.phase === 'readyStart';
+    const pulse = reducedMotion ? 0.72 : 0.45 + 0.45 * Math.sin(time * 5.2);
+
+    // 5 rank inserts arranged in a calm arc below the centre medallion (clear of flippers & scoops)
+    const baseY = def.id === 'atlas' ? 696 : 676;
+    const spacing = 26;
+    for (let i = 0; i < 5; i++) {
+      const offset = i - 2;
+      const ix = XC + offset * spacing;
+      const iy = baseY - Math.abs(offset) * 3;
+      const done = isFinale || i < ms.completedRanks;
+      const active = !isFinale && !isReady && i === ms.rankIndex;
+
+      if (done || active) {
+        g.globalAlpha = done ? (isFinale ? 0.75 * pulse + 0.25 : 0.55) : pulse * 0.45;
+        g.drawImage(glowSpr, ix - 16, iy - 16, 32, 32);
+        g.globalAlpha = 1;
+      }
+
+      // Recessed bezel
+      g.beginPath();
+      if (def.id === 'lantern') {
+        g.ellipse(ix, iy, 6.8, 8.2, 0, 0, Math.PI * 2);
+      } else if (def.id === 'tide') {
+        g.arc(ix, iy, 7.2, 0, Math.PI * 2);
+      } else {
+        // 4-point brass star diamond insert for Star Atlas
+        g.moveTo(ix, iy - 8.2);
+        g.lineTo(ix + 6.8, iy);
+        g.lineTo(ix, iy + 8.2);
+        g.lineTo(ix - 6.8, iy);
+        g.closePath();
+      }
+      g.fillStyle = done
+        ? isFinale
+          ? pal.warmGlow
+          : pal.accent
+        : active
+          ? pal.accentSoft
+          : 'rgba(8, 14, 24, 0.58)';
+      g.fill();
+      g.strokeStyle = done || active ? pal.warmGlow : 'rgba(255, 255, 255, 0.24)';
+      g.lineWidth = done ? 1.8 : 1.3;
+      g.stroke();
+
+      // Inner bright filament pip when completed
+      if (done) {
+        g.beginPath();
+        g.arc(ix, iy, 2.6, 0, Math.PI * 2);
+        g.fillStyle = '#fff9e6';
+        g.fill();
+      }
+    }
+  }
+
+  /** Draw chunky beveled stand-up & drop targets (>= 12 px wide on phone, light cap + recessed insert). */
   function drawTargets(g, game) {
     const def = game.tableDef;
     const pal = def.palette;
@@ -1155,60 +1342,61 @@ export function createRenderer(canvas) {
         ny = -ny;
       }
 
-      // 1. Recessed lit playfield insert in front of the target
-      const ix = mx + nx * 18;
-      const iy = my + ny * 18;
+      // 1. Recessed lit playfield insert in front of the chunky target
+      const ix = mx + nx * 22;
+      const iy = my + ny * 22;
       const insertLit = isDrop ? dropped : lit;
       if (insertLit || flash > 0.05) {
-        g.globalAlpha = Math.max(insertLit ? 0.58 : 0, flash * 0.8);
-        g.drawImage(glowSpr, ix - 18, iy - 18, 36, 36);
+        g.globalAlpha = Math.max(insertLit ? 0.62 : 0, flash * 0.85);
+        g.drawImage(glowSpr, ix - 20, iy - 20, 40, 40);
         g.globalAlpha = 1;
       }
       g.save();
       g.translate(ix, iy);
       g.rotate(ang);
-      roundRectPath(g, -len * 0.28, -4.5, len * 0.56, 9, 4.5);
-      g.fillStyle = insertLit || flash > 0.1 ? pal.warmGlow : 'rgba(8, 14, 24, 0.55)';
+      roundRectPath(g, -len * 0.30, -5.5, len * 0.60, 11, 5.5);
+      g.fillStyle = insertLit || flash > 0.1 ? pal.warmGlow : 'rgba(8, 14, 24, 0.58)';
       g.fill();
-      g.strokeStyle = insertLit ? pal.accent : 'rgba(255, 255, 255, 0.25)';
-      g.lineWidth = 1.4;
+      g.strokeStyle = insertLit ? pal.accent : 'rgba(255, 255, 255, 0.28)';
+      g.lineWidth = 1.6;
       g.stroke();
       g.restore();
 
-      // 2. Chunky 3D-beveled target pad (or recessed slot when drop target is down)
+      // 2. Chunky 3D-beveled target pad (18 table units thick => >= 12.8 CSS px on 390px phone!) + light cap
       g.save();
       g.translate(mx, my);
       g.rotate(ang);
       if (dropped) {
-        roundRectPath(g, -len * 0.5, -4, len, 8, 3);
-        g.fillStyle = 'rgba(5, 8, 16, 0.72)';
+        roundRectPath(g, -len * 0.5, -5.5, len, 11, 4);
+        g.fillStyle = 'rgba(5, 8, 16, 0.76)';
         g.fill();
-        g.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        g.lineWidth = 1.2;
+        g.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        g.lineWidth = 1.4;
         g.stroke();
       } else {
-        // Subtle drop shadow
-        roundRectPath(g, -len * 0.5 + 2, -6 + 3, len, 12, 4);
-        g.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        // Drop shadow
+        roundRectPath(g, -len * 0.5 + 2.5, -9 + 3.5, len, 18, 5.5);
+        g.fillStyle = 'rgba(0, 0, 0, 0.36)';
         g.fill();
 
-        // Outer metallic bezel
-        roundRectPath(g, -len * 0.5, -6.5, len, 13, 4.5);
+        // Chunky outer housing bezel (18 u wide -> ~13 px on phone)
+        roundRectPath(g, -len * 0.5, -9, len, 18, 5.5);
         g.fillStyle = pal.wood;
         g.fill();
+        g.strokeStyle = pal.woodEdge;
+        g.lineWidth = 1.6;
+        g.stroke();
 
-        // Chunky colored target face
-        roundRectPath(g, -len * 0.5 + 2, -4.5, len - 4, 9, 3.2);
+        // Colored target body
+        roundRectPath(g, -len * 0.5 + 2.2, -6.8, len - 4.4, 13.6, 4);
         g.fillStyle = flash > 0.15 ? pal.warmGlow : lit || isDrop ? pal.targetLit : pal.targetOff;
         g.fill();
 
-        // Specular bevel stripe
-        g.strokeStyle = pal.wallHighlight;
-        g.lineWidth = 1.4;
-        g.beginPath();
-        g.moveTo(-len * 0.38, -2);
-        g.lineTo(len * 0.38, -2);
-        g.stroke();
+        // Crisp illuminated light cap on top of target
+        roundRectPath(g, -len * 0.38, -4.2, len * 0.76, 5.2, 2.6);
+        g.fillStyle =
+          flash > 0.1 || lit || isDrop ? '#fff7e0' : 'rgba(255, 248, 232, 0.45)';
+        g.fill();
       }
       g.restore();
     };
@@ -1378,14 +1566,18 @@ export function createRenderer(canvas) {
     const def = game.tableDef;
     const pal = def.palette;
     const ts = game.tableState;
-    const rampLit =
-      (def.id === 'lantern' && ts.multiball) ||
-      (def.id === 'tide' && ts.highTide);
-    if (!rampLit) return;
-
-    const glowSpr = def.id === 'tide' ? tideGlowSprite : lanternGlowSprite;
+    const goals = game.missions ? getActiveGoalShots(game.missions) : [];
+    const glowSpr =
+      def.id === 'tide' ? tideGlowSprite : def.id === 'lantern' ? lanternGlowSprite : warmGlowSprite;
     const pulse = reducedMotion ? 0.68 : 0.52 + 0.36 * Math.sin(time * 5.2);
+
     for (const ramp of game.world.geo.ramps) {
+      const rampLit =
+        goals.includes(ramp.id) ||
+        (def.id === 'lantern' && ts.multiball) ||
+        (def.id === 'tide' && ts.highTide) ||
+        (def.id === 'atlas' && ts.telescopeJackpotTimer > 0);
+      if (!rampLit) continue;
       const p0 = ramp.pts[0];
       g.globalAlpha = pulse * 0.72;
       g.drawImage(glowSpr, p0[0] - 36, p0[1] - 36, 72, 72);
@@ -1515,56 +1707,70 @@ export function createRenderer(canvas) {
         g.stroke();
       }
     } else if (def.id === 'tide') {
-      // Visible gentle Current flow field in the open upper basin (stronger & faster near top lanes!)
+      // Visible gentle Current flow field clipped strictly to the playfield arch path (never leaks into bezel!)
       const dir = ts.currentDir;
       const cz = def.currentZone;
 
-      // Delicate flowing water current ribbons in the open upper basin (y 215..310)
-      g.strokeStyle = pal.accent;
-      g.lineWidth = 1.6;
-      const phase = reducedMotion ? 0 : time * 46 * dir;
+      g.save();
+      playfieldClipPath(g);
+      g.clip();
+
+      // Visible flowing water current ribbons right below the top lanes (y 210..298)
+      g.strokeStyle = pal.wallHighlight;
+      g.lineWidth = 2.1;
+      const phase = reducedMotion ? 0 : time * 56 * dir;
       for (let row = 0; row < 3; row++) {
-        const ry = 228 + row * 34;
-        g.globalAlpha = 0.22 - row * 0.04;
+        const ry = 216 + row * 34;
+        g.globalAlpha = 0.36 - row * 0.06;
         g.beginPath();
         for (let seg = 0; seg <= 16; seg++) {
-          const sx = 148 + (seg / 16) * 214;
-          const sy = ry + Math.sin((sx - phase) * 0.05 + row * 1.4) * 5;
+          const sx = 144 + (seg / 16) * 222;
+          const sy = ry + Math.sin((sx - phase) * 0.055 + row * 1.4) * 5.5;
           if (seg === 0) g.moveTo(sx, sy);
           else g.lineTo(sx, sy);
         }
         g.stroke();
       }
 
-      // Drifting flow particles (brighter & faster near the lanes!)
-      g.fillStyle = pal.accent;
+      // Batched drifting flow particles (3 alpha buckets, 6 draw calls total; clearly visible near the lanes!)
+      g.fillStyle = pal.wallHighlight;
       g.strokeStyle = pal.accent;
-      for (let i = 0; i < currentParticles.length; i++) {
-        const p = currentParticles[i];
-        if (!reducedMotion) {
-          p.x += dir * p.speed * dt;
-          if (p.x > 460) p.x = 40;
-          if (p.x < 40) p.x = 460;
+      g.lineWidth = 1.8;
+      for (let b = 0; b < currentParticles.length; b++) {
+        const list = currentParticles[b];
+        g.globalAlpha = PARTICLE_BUCKET_ALPHAS[b];
+        g.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          if (!reducedMotion) {
+            p.x += dir * p.speed * dt;
+            if (p.x > LANE_X - 20) p.x = 40;
+            if (p.x < 40) p.x = LANE_X - 20;
+          }
+          g.moveTo(p.x + p.r, p.y);
+          g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         }
-        g.globalAlpha = p.alpha;
-        g.beginPath();
-        g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         g.fill();
+
         g.beginPath();
-        g.moveTo(p.x, p.y);
-        g.lineTo(p.x - dir * p.streak, p.y);
-        g.lineWidth = 1.3;
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          g.moveTo(p.x, p.y);
+          g.lineTo(p.x - dir * p.streak, p.y);
+        }
         g.stroke();
       }
       g.globalAlpha = 1;
 
-      // Subtle current direction chevrons right below the top lanes
-      const cPulse = reducedMotion ? 0.5 : 0.35 + 0.25 * Math.sin(time * 3.5);
+      // Clear current direction chevrons right below the top lanes
+      const cPulse = reducedMotion ? 0.72 : 0.56 + 0.32 * Math.sin(time * 3.8);
       g.globalAlpha = cPulse;
-      g.fillStyle = pal.accent;
-      drawChevron(g, XC - 24, cz.yMin + 44, 9, dir > 0 ? 0 : Math.PI);
-      drawChevron(g, XC + 24, cz.yMin + 44, 9, dir > 0 ? 0 : Math.PI);
+      g.fillStyle = pal.wallHighlight;
+      drawChevron(g, XC - 32, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
+      drawChevron(g, XC, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
+      drawChevron(g, XC + 32, cz.yMin + 42, 10, dir > 0 ? 0 : Math.PI);
       g.globalAlpha = 1;
+      g.restore();
 
       // Tide meter (3 pearl droplets harmoniously nestled at base of centre shell medallion)
       for (let i = 0; i < 3; i++) {
@@ -1693,7 +1899,7 @@ export function createRenderer(canvas) {
     }
     if (slingFlash.left > 0) slingFlash.left = Math.max(0, slingFlash.left - dt * 6);
     if (slingFlash.right > 0) slingFlash.right = Math.max(0, slingFlash.right - dt * 6);
-    for (const k of Object.keys(targetFlash)) {
+    for (const k in targetFlash) {
       targetFlash[k] = Math.max(0, targetFlash[k] - dt * 5);
       if (targetFlash[k] === 0) delete targetFlash[k];
     }
@@ -1704,12 +1910,6 @@ export function createRenderer(canvas) {
     const geo = game.world.geo;
     const time = game.world.time;
 
-    // 1. Blit pre-rendered static layer (1 drawImage call!)
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(staticCanvas, 0, 0);
-
-    // 2. Transform into table space (with optional gentle nudge shake)
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     let sx = 0;
     let sy = 0;
     if (shakeTimer > 0 && !reducedMotion) {
@@ -1717,10 +1917,24 @@ export function createRenderer(canvas) {
       sx = Math.sin(shakeTimer * 70) * mag * (shakeDir || 1);
       sy = Math.cos(shakeTimer * 55) * mag * 0.5;
     }
+    const sxPx = Math.round(sx * dpr);
+    const syPx = Math.round(sy * dpr);
 
+    // 1. Blit pre-rendered static layer with matching nudge shake offset (1 drawImage call!)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (sxPx !== 0 || syPx !== 0) {
+      ctx.fillStyle = pal.bgBot;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(staticCanvas, sxPx, syPx);
+
+    // 2. Transform into table space & clip ALL dynamic effects strictly inside the cabinet frame
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.save();
     ctx.translate(fit.x + sx, fit.y + sy);
     ctx.scale(fit.s, fit.s);
+    roundRectPath(ctx, CAB_X0 + 4, CAB_Y0 + 4, CAB_X1 - CAB_X0 - 8, CAB_Y1 - CAB_Y0 - 8, 22);
+    ctx.clip();
 
     // 3. Top rollover lane lights + moving Skill Shot highlight
     for (let i = 0; i < geo.lanes.length; i++) {
@@ -1746,8 +1960,9 @@ export function createRenderer(canvas) {
       ctx.stroke();
     }
 
-    // 4. Pulsing lit shot-goal arrows & inserts
+    // 4. Pulsing lit shot-goal arrows & inserts + persistent 5-rank playfield ladder
     drawGoalInserts(ctx, game, time);
+    drawRankLadder(ctx, game, time);
 
     // 5. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)
     drawTableMechanics(ctx, game, dt);
@@ -1815,17 +2030,38 @@ export function createRenderer(canvas) {
     // 9. Table-themed Pop Bumpers (lantern domes, coral/anemone rings, brass astrolabe caps)
     drawThemedBumpers(ctx, game);
 
-    // 10. Outlane saver lights (Calm mode) & Center Ball Save indicator (Classic 8s / multiball)
-    if (game.world.outlaneSaver) {
-      for (const sxPos of [45, mirrorX(45)]) {
-        ctx.beginPath();
-        ctx.arc(sxPos, OUTLANE_SAVER_Y, 10, 0, Math.PI * 2);
-        ctx.fillStyle = pal.accentSoft;
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(sxPos, OUTLANE_SAVER_Y, 5.5, 0, Math.PI * 2);
-        ctx.fillStyle = pal.warmGlow;
-        ctx.fill();
+    // 10. Outlane saver lights (Calm mode or earned Classic table save) & Center Ball Save indicator
+    const leftOutLit = game.world.outlaneSaver || game.world.outlaneSaveLeft;
+    const rightOutLit = game.world.outlaneSaver || game.world.outlaneSaveRight;
+    const outY = game.world.outlaneSaver ? OUTLANE_SAVER_Y : (game.world.outlaneSaveY ?? OUTLANE_SAVER_Y);
+    if (leftOutLit || rightOutLit) {
+      for (const [isLit, sxPos] of [
+        [leftOutLit, 43],
+        [rightOutLit, mirrorX(43)],
+      ]) {
+        if (!isLit) continue;
+        if (!game.world.outlaneSaver && def.id === 'atlas') {
+          // Brass Comet Gate bar across outlane mouth
+          ctx.strokeStyle = pal.warmGlow;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(sxPos - 13, outY);
+          ctx.lineTo(sxPos + 13, outY);
+          ctx.stroke();
+        } else if (!game.world.outlaneSaver && def.id === 'tide') {
+          // Upward current chevron pushing back at Tide outlane mouth
+          ctx.fillStyle = pal.wallHighlight;
+          drawChevron(ctx, sxPos, outY, 8, -Math.PI * 0.5);
+        } else {
+          ctx.beginPath();
+          ctx.arc(sxPos, outY, 9.5, 0, Math.PI * 2);
+          ctx.fillStyle = pal.accentSoft;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(sxPos, outY, 5, 0, Math.PI * 2);
+          ctx.fillStyle = pal.warmGlow;
+          ctx.fill();
+        }
       }
     }
 
@@ -1843,7 +2079,67 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 1;
     }
 
-    // 11. Plunger spring rod in shooter lane
+    // 11. Plunger spring rod & fixed Skill-Shot Gauge beside the plunger
+    const gaugeX = 466;
+    const gaugeY = 886;
+    const gaugeW = 9;
+    const gaugeH = 96;
+    const bands = def.skillBands || [
+      [0.15, 0.31],
+      [0.32, 0.56],
+      [0.57, 0.80],
+    ];
+    // Recessed gauge track on the quiet right apron directly beside the plunger
+    roundRectPath(ctx, gaugeX - 1, gaugeY - 1, gaugeW + 2, gaugeH + 2, 4);
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.76)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 240, 210, 0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // 3 fixed coloured skill-shot lane bands (bands[0]=lane 2, bands[1]=lane 1, bands[2]=lane 0)
+    const bandColors = ['#e88b58', '#6ec4b4', '#f4cb6a'];
+    for (let bi = 0; bi < bands.length; bi++) {
+      const [p0, p1] = bands[bi];
+      const by0 = gaugeY + p0 * gaugeH;
+      const bh = Math.max(4, (p1 - p0) * gaugeH);
+      const laneIdx = 2 - bi;
+      const isTarget = game.skillActive && game.skillLane === laneIdx;
+      ctx.fillStyle = bandColors[bi % bandColors.length];
+      ctx.globalAlpha = isTarget ? 0.95 : 0.48;
+      ctx.fillRect(gaugeX + 1, by0, gaugeW - 2, bh - 1);
+      if (isTarget) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#fff9e6';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(gaugeX + 0.5, by0, gaugeW - 1, bh - 1);
+      }
+    }
+    // Full-pull orbit zone subtle tick at bottom (0.82..1.0)
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = pal.wallHighlight;
+    ctx.fillRect(gaugeX + 2, gaugeY + 0.82 * gaugeH, gaugeW - 4, 0.16 * gaugeH);
+    ctx.globalAlpha = 1;
+
+    // Live needle following the plunger pull (0..1)
+    const needleY = gaugeY + Math.max(0, Math.min(1, game.pull)) * gaugeH;
+    ctx.fillStyle = '#fff7e0';
+    ctx.strokeStyle = 'rgba(10, 14, 24, 0.85)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(gaugeX - 6, needleY - 4);
+    ctx.lineTo(gaugeX + 2, needleY);
+    ctx.lineTo(gaugeX - 6, needleY + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(gaugeX, needleY);
+    ctx.lineTo(gaugeX + gaugeW + 2, needleY);
+    ctx.strokeStyle = '#fff7e0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
     const plY = PLUNGER_TOP + game.pull * PLUNGER_PULL;
     ctx.strokeStyle = pal.wallHighlight;
     ctx.lineWidth = 4;
@@ -1870,7 +2166,8 @@ export function createRenderer(canvas) {
 
     // Gentle rising ball-return animation in shooter lane during Calm/Classic return pause
     if (game.phase === 'returning' && game.returnTimer > 0) {
-      const p = 1 - Math.max(0, Math.min(1, game.returnTimer / RETURN_PAUSE));
+      const dur = game.returnDuration || RETURN_PAUSE;
+      const p = 1 - Math.max(0, Math.min(1, game.returnTimer / dur));
       const ry = H + 12 - p * (H + 12 - (PLUNGER_TOP - R));
       ctx.globalAlpha = 0.25 + p * 0.75;
       const half = ballSprite.halfDraw;
@@ -1888,11 +2185,13 @@ export function createRenderer(canvas) {
       if (b.layer === 0) drawSteelBall(ctx, b, false);
     }
 
-    // 14. Pre-rendered narrow wireform raised ramp layer (1 drawImage call!) + lightweight lit highlight
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(rampCanvas, Math.round(sx * dpr), Math.round(sy * dpr));
-    ctx.restore();
+    // 14. Pre-rendered cropped wireform raised ramp layer (1 drawImage call!) + lightweight lit highlight
+    if (!rampBox.empty) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(rampCanvas, rampBox.px + sxPx, rampBox.py + syPx);
+      ctx.restore();
+    }
     drawRaisedRampsLitOverlay(ctx, game, time);
 
     // 15. Elevated ramp balls (layer === 1) drawn ON TOP of the raised wireform rails!
@@ -1901,12 +2200,13 @@ export function createRenderer(canvas) {
       if (b.layer === 1) drawSteelBall(ctx, b, true);
     }
 
-    // 16. Subtle pull-to-launch hint while ball rests on plunger (clear of slingshots & centre medallion)
+    // 16. Subtle pull-to-launch hint positioned cleanly on the quiet lower apron (100% clear of slingshots & flippers)
+    ensurePillCache(lang);
     if (game.phase === 'ready' && !game.pulling) {
-      const alpha = reducedMotion ? 0.8 : 0.58 + 0.28 * Math.sin(time * 3.2);
+      const alpha = reducedMotion ? 0.84 : 0.62 + 0.26 * Math.sin(time * 3.2);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
-      roundRectPath(ctx, XC - 112, 672, 224, 24, 12);
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
+      roundRectPath(ctx, XC - pullHintW * 0.5, 946, pullHintW, 24, 12);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -1914,14 +2214,14 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '500 12px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.pullHint'), XC, 688);
+      ctx.fillText(pullHintText, XC, 962);
       ctx.globalAlpha = 1;
     }
 
-    // Star Atlas telescope prompt cleanly clear of slingshots & centre medallion
+    // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
     if (def.id === 'atlas' && game.tableState.telescopeActive) {
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
-      roundRectPath(ctx, XC - 104, 672, 208, 26, 13);
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
+      roundRectPath(ctx, XC - aimHintW * 0.5, 944, aimHintW, 26, 13);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -1929,7 +2229,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '600 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'hud.aim'), XC, 690);
+      ctx.fillText(aimHintText, XC, 962);
     }
 
     // 17. Floating event labels (readable, gentle rise & fade, cached pill widths)

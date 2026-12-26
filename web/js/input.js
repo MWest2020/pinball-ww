@@ -27,8 +27,15 @@ export function createInput(playArea, callbacks) {
     return callbacks.isGameActive ? callbacks.isGameActive() : false;
   }
 
+  function isModalOpen() {
+    return callbacks.isModalOpen ? !!callbacks.isModalOpen() : false;
+  }
+
   function onKeyDown(e) {
     if (callbacks.onUserGesture) callbacks.onUserGesture();
+    // While any modal is open (gameover/initials, pause, settings, help),
+    // never toggle pause or sound, never nudge, and never move flippers/plunger.
+    if (isModalOpen()) return;
     const code = e.code;
 
     if (code === 'Escape' || code === 'KeyP') {
@@ -73,7 +80,7 @@ export function createInput(playArea, callbacks) {
 
   function onPointerDown(e) {
     if (callbacks.onUserGesture) callbacks.onUserGesture();
-    if (!isPlaying()) return;
+    if (isModalOpen() || !isPlaying()) return;
     // Ignore taps on buttons inside the HUD overlay
     if (e.target && e.target.closest && e.target.closest('button, .modal-card')) return;
 
@@ -131,6 +138,10 @@ export function createInput(playArea, callbacks) {
   function onPointerUp(e) {
     const p = pointers.get(e.pointerId);
     if (!p) return;
+    // Dragging back up to < 8 px cancels the plunger pull cleanly without launching
+    if (p.mode === 'plunger' && p.dragged && p.curY - p.startY < 8) {
+      if (callbacks.onCancelPlunger) callbacks.onCancelPlunger();
+    }
     pointers.delete(e.pointerId);
     if (pointers.size < 2) {
       twoFingerNudgeFired = false;
@@ -169,6 +180,9 @@ export function createInput(playArea, callbacks) {
   }
 
   function readInput() {
+    if (isModalOpen()) {
+      return { left: false, right: false, pull: false, pullAmount: undefined };
+    }
     let left = keys.left.size > 0;
     let right = keys.right.size > 0;
     let pull = keys.pull.size > 0;
@@ -176,10 +190,21 @@ export function createInput(playArea, callbacks) {
 
     for (const p of pointers.values()) {
       if (p.mode === 'plunger') {
-        pull = true;
         const dy = Math.max(0, p.curY - p.startY);
-        if (p.dragged || dy > 10) {
-          pullAmount = Math.min(1, dy / 140);
+        if (p.dragged) {
+          if (dy < 8) {
+            // Dragged back to top: show relaxed spring (cancels cleanly if released here)
+            pull = true;
+            pullAmount = 0;
+          } else {
+            pull = true;
+            pullAmount = Math.min(1, dy / 140);
+          }
+        } else {
+          pull = true;
+          if (dy > 10) {
+            pullAmount = Math.min(1, dy / 140);
+          }
         }
       } else if (p.side === 'left') {
         left = true;
@@ -216,4 +241,46 @@ export function createInput(playArea, callbacks) {
     clearAll,
     destroy,
   };
+}
+
+/**
+ * Pure key handler for the 3-letter Classic game-over initials picker.
+ * `state`: { chars: [c0, c1, c2], slot: 0|1|2, open: boolean, pendingSave: boolean }
+ * Escape is safely absorbed so the end card never soft-locks; P and S enter letters cleanly.
+ */
+export function handleInitialsKey(state, key, alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+  if (!state || !state.open || !state.pendingSave) {
+    return { handled: false, commit: false, changed: false };
+  }
+  if (key === 'Escape') {
+    return { handled: true, commit: false, changed: false };
+  }
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    const delta = key === 'ArrowUp' ? 1 : -1;
+    const cur = alphabet.indexOf(state.chars[state.slot]);
+    const next = ((cur < 0 ? 0 : cur) + delta + alphabet.length) % alphabet.length;
+    state.chars[state.slot] = alphabet[next];
+    return { handled: true, commit: false, changed: true };
+  }
+  if (key === 'ArrowLeft') {
+    state.slot = (state.slot + 2) % 3;
+    return { handled: true, commit: false, changed: true };
+  }
+  if (key === 'ArrowRight') {
+    state.slot = (state.slot + 1) % 3;
+    return { handled: true, commit: false, changed: true };
+  }
+  if (key === 'Backspace') {
+    state.slot = Math.max(0, state.slot - 1);
+    return { handled: true, commit: false, changed: true };
+  }
+  if (key === 'Enter') {
+    return { handled: true, commit: true, changed: false };
+  }
+  if (typeof key === 'string' && /^[a-zA-Z]$/.test(key)) {
+    state.chars[state.slot] = key.toUpperCase();
+    state.slot = Math.min(2, state.slot + 1);
+    return { handled: true, commit: false, changed: true };
+  }
+  return { handled: false, commit: false, changed: false };
 }

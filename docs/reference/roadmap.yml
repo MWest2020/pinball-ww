@@ -16,8 +16,15 @@ items:
     status: done
     evidence: "Pages project pinball-ww, Access app 'pinball-ww preview (private)'; pinball-ww.pages.dev answers 302 to cloudflareaccess.com (docs/how-to/preview.md)"
   - id: feel-and-tables
-    title: Real flipper physics, distinct table layouts, look pass; both reviewers aiming at 8 on fun, feel and look (a goal, not a gate)
+    title: Real flipper physics, distinct table layouts, look pass
+    status: done
+    evidence: "PR #2 and #3: honest physics tests (inlane-fed timing sweeps, bot drain/ball-life/score balance); reviews round 2 Opus 5/6/6.5, agy 6.5/6/7"
+  - id: structure
+    title: Table structure like real machines (Mark 26 Dec): story, 5 ranks of missions, goal lights, mode starts, finale, jackpot per table, on-device top-5 with initials
     status: in_progress
+  - id: quality-8
+    title: Both reviewers at 8 on fun, feel and look (a goal, not a gate)
+    status: todo
   - id: name
     title: Final app name (agy's working title "Stillwater Pinball" is not decided)
     status: todo

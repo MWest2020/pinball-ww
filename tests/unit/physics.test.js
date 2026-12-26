@@ -9,11 +9,13 @@ import {
   FLIP_R0,
   PIVOTS,
   PULL_FULL,
+  TAP_POWER,
   R,
   mirrorX,
   closestOnSeg,
   createRng,
   isOutside,
+  launchSpeed,
   stepPhysics,
   flipperLine,
 } from '../../web/js/physics.js';
@@ -596,4 +598,193 @@ test('post pass: tapping briefly from a cradle sends the ball across toward the 
     }
   }
   assert.equal(crossedCenter, true, 'Brief tap from cradle should pass the ball across toward the right flipper');
+});
+
+test('snappier flipper stroke (0.026-0.030 s), tip shot <= 2100 u/s, and lowered flipper live catch loses speed', () => {
+  // 1. Measure full stroke duration
+  const g = createGame('lantern', 'classic', { seed: 1 });
+  let strokeSteps = 0;
+  for (let i = 1; i <= 60; i++) {
+    stepFixed(g, { left: true });
+    if (g.world.flippers.left.a <= FLIP_UP + 1e-6) {
+      strokeSteps = i;
+      break;
+    }
+  }
+  const strokeSec = strokeSteps * STEP;
+  assert.ok(
+    strokeSec >= 0.026 && strokeSec <= 0.030,
+    `Flipper stroke must be 0.026-0.030 s, got ${strokeSec.toFixed(4)} s`,
+  );
+
+  // 2. Full tip shot <= 2100 u/s
+  const gt = createGame('atlas', 'classic', { seed: 15 });
+  const bt = gt.world.balls[0];
+  gt.world.plungerBall = null;
+  gt.phase = 'playing';
+  bt.gate = true;
+  const Ltip = flipperLine('left', FLIP_REST);
+  const tPos = 0.88;
+  const rr = Ltip.r0 + (Ltip.r1 - Ltip.r0) * tPos;
+  bt.x = Ltip.p.x + (Ltip.q.x - Ltip.p.x) * tPos + Math.sin(FLIP_REST) * (R + rr + 0.5);
+  bt.y = Ltip.p.y + (Ltip.q.y - Ltip.p.y) * tPos - Math.cos(FLIP_REST) * (R + rr + 0.5);
+  bt.vx = 0;
+  bt.vy = 20;
+  for (let i = 0; i < 16; i++) stepFixed(gt, { left: true });
+  const tipSpeed = Math.hypot(bt.vx, bt.vy);
+  assert.ok(tipSpeed <= 2100, `Full tip shot must be <= 2100 u/s, got ${tipSpeed.toFixed(0)}`);
+
+  // 3. Ball rolling/dropped fast onto lowered flipper loses speed (live catch, does not gain speed)
+  const gc = createGame('lantern', 'classic', { seed: 7 });
+  const bc = gc.world.balls[0];
+  gc.world.plungerBall = null;
+  gc.phase = 'playing';
+  bc.gate = true;
+  bc.x = 100;
+  bc.y = 790;
+  bc.vx = 60;
+  bc.vy = 500;
+  let contactV = null;
+  let laterV = null;
+  let contactStep = -1;
+  for (let i = 0; i < Math.round(1.0 / STEP); i++) {
+    gc.frameEvents = [];
+    stepFixed(gc, {});
+    if (bc.onFlipper && contactStep < 0) {
+      contactStep = i;
+      contactV = Math.hypot(bc.vx, bc.vy);
+    }
+    if (contactStep >= 0 && i === contactStep + 24) {
+      laterV = Math.hypot(bc.vx, bc.vy);
+      break;
+    }
+  }
+  assert.ok(contactV !== null && laterV !== null, 'Ball must contact lowered flipper');
+  assert.ok(
+    laterV < contactV,
+    `Ball on lowered flipper must lose speed, not gain it (${contactV.toFixed(1)} -> ${laterV.toFixed(1)})`,
+  );
+});
+
+test('plunger monotonicity, >= 0.15 skill lane bands with no dead spots, tap < 60 ms, and touch drag-back cancel', () => {
+  // 1. launchSpeed strictly monotonic
+  let prevV = launchSpeed(0.15);
+  for (let p = 0.175; p <= 1.0001; p += 0.025) {
+    const v = launchSpeed(p);
+    assert.ok(v > prevV, `launchSpeed must be strictly increasing at p=${p.toFixed(3)}`);
+    prevV = v;
+  }
+
+  // 2. Tap (< 60 ms) uses TAP_POWER; hold >= 60 ms uses max(pull, 0.15)
+  {
+    const gTap = createGame('lantern', 'classic', { seed: 3 });
+    for (let i = 0; i < 6; i++) {
+      gTap.frameEvents = [];
+      stepFixed(gTap, { pull: true });
+    }
+    gTap.frameEvents = [];
+    const evTap = stepFixed(gTap, {});
+    const launchTap = evTap.find((e) => e.kind === 'launch');
+    assert.equal(launchTap.power, TAP_POWER, 'Quick tap (< 60 ms) must launch with fixed TAP_POWER');
+
+    const gHold = createGame('lantern', 'classic', { seed: 3 });
+    for (let i = 0; i < 16; i++) {
+      // 16 steps = 66.7 ms >= 60 ms, raw pull ~0.078 -> floor 0.15
+      gHold.frameEvents = [];
+      stepFixed(gHold, { pull: true });
+    }
+    gHold.frameEvents = [];
+    const evHold = stepFixed(gHold, {});
+    const launchHold = evHold.find((e) => e.kind === 'launch');
+    assert.ok(
+      launchHold.power >= 0.15 && launchHold.power < 0.2,
+      `Hold >= 60 ms must use max(pull, 0.15), got ${launchHold.power}`,
+    );
+  }
+
+  // 3. Skill lane bands >= 0.15 wide with no dead spots and monotonic order (2 -> 1 -> 0 -> orbit) on all 3 tables
+  for (const tableId of ['lantern', 'tide', 'atlas']) {
+    const outcomes = [];
+    for (let idx = 0; idx <= 34; idx++) {
+      const p = 0.15 + idx * 0.025;
+      const g = createGame(tableId, 'classic', { seed: 3 });
+      for (let i = 0; i < 3; i++) {
+        g.frameEvents = [];
+        stepFixed(g, { pull: true, pullAmount: p });
+      }
+      let out = null;
+      for (let i = 0; i < Math.round(3.0 / STEP); i++) {
+        g.frameEvents = [];
+        const ev = stepFixed(g, {});
+        const b = g.world.balls[0];
+        const l = ev.find((e) => e.kind === 'lane');
+        if (l) {
+          out = l.index; // 2, 1, 0
+          break;
+        }
+        if (b && b.x < 105 && b.y < 274) {
+          out = -1; // orbit (past lane 0)
+          break;
+        }
+      }
+      assert.notEqual(out, null, `${tableId}: dead spot at pull ${p.toFixed(3)}`);
+      outcomes.push({ p, out });
+    }
+
+    // Verify monotonic non-increasing lane index (2 -> 1 -> 0 -> -1 orbit)
+    for (let i = 1; i < outcomes.length; i++) {
+      assert.ok(
+        outcomes[i].out <= outcomes[i - 1].out,
+        `${tableId}: non-monotonic plunger at p=${outcomes[i].p.toFixed(3)} (${outcomes[i - 1].out} -> ${outcomes[i].out})`,
+      );
+    }
+    // Verify each skill lane (2, 1, 0) spans >= 0.15 of pull (at least 6 steps of 0.025 = 0.15)
+    for (const lane of [2, 1, 0]) {
+      const hits = outcomes.filter((o) => o.out === lane);
+      const span = hits.length * 0.025;
+      assert.ok(
+        span >= 0.15,
+        `${tableId}: lane ${lane} band must be >= 0.15 of pull, got ${span.toFixed(3)}`,
+      );
+    }
+  }
+
+  // 4. Touch drag down > 10 px then back to < 8 px cancels cleanly without launching
+  const listeners = Object.create(null);
+  const mockEl = {
+    addEventListener(type, fn) {
+      (listeners[type] ||= []).push(fn);
+    },
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 800 }),
+    setPointerCapture() {},
+  };
+  const emit = (type, ev) => {
+    for (const fn of listeners[type] || []) fn(ev);
+  };
+  const origWin = globalThis.window;
+  const origDoc = globalThis.document;
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { addEventListener() {}, removeEventListener() {}, hidden: false };
+  try {
+    let canceled = 0;
+    const ctrl = createInput(mockEl, {
+      isGameActive: () => true,
+      isPlungerReady: () => true,
+      onCancelPlunger: () => {
+        canceled++;
+      },
+    });
+    emit('pointerdown', { pointerId: 1, clientX: 300, clientY: 500 });
+    emit('pointermove', { pointerId: 1, clientX: 300, clientY: 580 }); // pulled 80 px
+    const pulled = ctrl.readInput();
+    assert.ok(pulled.pull && pulled.pullAmount > 0.5, 'Should register dragged pull');
+    emit('pointermove', { pointerId: 1, clientX: 300, clientY: 504 }); // dragged back to 4 px (< 8 px)
+    emit('pointerup', { pointerId: 1, clientX: 300, clientY: 504 });
+    assert.equal(canceled, 1, 'Dragging back to < 8 px and releasing must cancel plunger cleanly');
+    ctrl.destroy();
+  } finally {
+    globalThis.window = origWin;
+    globalThis.document = origDoc;
+  }
 });

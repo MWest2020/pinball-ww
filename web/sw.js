@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v2';
+const CACHE_NAME = 'pinball-ww-v4';
 
 const CORE_ASSETS = [
   './',
@@ -9,6 +9,7 @@ const CORE_ASSETS = [
   './icon.svg',
   './js/main.js',
   './js/physics.js',
+  './js/missions.js',
   './js/game.js',
   './js/render.js',
   './js/input.js',
@@ -29,9 +30,6 @@ const OPTIONAL_ART = [
   './img/field-lantern-2.webp',
   './img/field-tide-2.webp',
   './img/field-atlas-2.webp',
-  './img/field-lantern.webp',
-  './img/field-tide.webp',
-  './img/field-atlas.webp',
 ];
 
 self.addEventListener('install', (event) => {

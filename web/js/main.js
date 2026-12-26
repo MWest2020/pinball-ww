@@ -2,11 +2,23 @@
 
 import { TABLE_LIST } from './tables/index.js';
 import { createGame, stepGame, triggerNudge, getGameSnapshot } from './game.js';
+import { getMissionDef, getMissionHudInfo } from './missions.js';
 import { createRenderer } from './render.js';
-import { createInput } from './input.js';
+import { createInput, handleInitialsKey } from './input.js';
 import { createAudio } from './audio.js';
 import { t, formatScore } from './i18n.js';
-import { loadSettings, saveSettings, getBestScore, recordBestScore } from './storage.js';
+import {
+  loadSettings,
+  saveSettings,
+  getBestScore,
+  getBestEntry,
+  getTopScores,
+  recordTopScore,
+  qualifiesForTopScore,
+  loadLastInitials,
+  INITIALS_ALPHABET,
+  isValidInitials,
+} from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,15 +38,21 @@ const els = {
 
   playArea: $('play-area'),
   canvas: $('table-canvas'),
+  storyToast: $('story-toast'),
+  storyToastTitle: $('story-toast-title'),
+  storyToastText: $('story-toast-text'),
   hudScoreLabel: $('hud-score-label'),
   hudScore: $('hud-score'),
   hudBall: $('hud-ball'),
-  hudFeature: $('hud-feature'),
+  hudMissionTitle: $('hud-mission-title'),
+  hudMissionGoal: $('hud-mission-goal'),
+  hudMissionBadge: $('hud-mission-badge'),
   btnPause: $('btn-pause'),
 
   modalBackdrop: $('modal-backdrop'),
   pauseModal: $('pause-modal'),
   pauseTitle: $('pause-title'),
+  pauseStory: $('pause-story'),
   btnResume: $('btn-resume'),
   btnRestart: $('btn-restart'),
   btnPauseSound: $('btn-pause-sound'),
@@ -48,6 +66,12 @@ const els = {
   gameoverBestLabel: $('gameover-best-label'),
   gameoverBest: $('gameover-best'),
   gameoverNewBest: $('gameover-new-best'),
+  initialsBox: $('initials-box'),
+  initialsLabel: $('initials-label'),
+  initialsPicker: $('initials-picker'),
+  btnSaveInitials: $('btn-save-initials'),
+  gameoverTopTitle: $('gameover-top-title'),
+  gameoverTopList: $('gameover-top-list'),
   btnPlayAgain: $('btn-play-again'),
   btnGameoverMenu: $('btn-gameover-menu'),
 
@@ -84,12 +108,25 @@ let paused = false;
 let game = null;
 let lastHudScore = -1;
 let lastHudBallText = '';
-let lastHudFeatureText = '';
+let lastHudTitleText = '';
+let lastHudGoalText = '';
+let lastHudBadgeText = '';
 let calmBestSaved = 0;
+let calmSessionId = '';
+let storyToastTimer = null;
+let storyFadeTimer = null;
 
-// Frame timestamp ring buffer for ?test stats()
+// Game-over initials picker state (Classic top-5 entry)
+let pendingInitialsSave = false;
+let initialsChars = ['A', 'A', 'A'];
+let initialsSlot = 0;
+let lastSavedRank = -1;
+
+// Fixed-size ring buffer for ?test stats() (zero per-frame shift() churn)
 const FRAME_CAP = 300;
-const frameTimestamps = [];
+const frameRing = new Float64Array(FRAME_CAP);
+let frameRingWrite = 0;
+let frameRingCount = 0;
 
 // Respect prefers-reduced-motion
 const motionQuery =
@@ -105,6 +142,7 @@ if (motionQuery && motionQuery.addEventListener) {
 }
 
 const input = createInput(els.playArea, {
+  isModalOpen: () => activeModal !== null,
   isGameActive: () => screen === 'game' && !paused && !activeModal && game && game.phase !== 'gameover',
   isPlungerReady: () => !!(game && game.phase === 'ready'),
   onUserGesture: () => audio.unlock(),
@@ -115,15 +153,14 @@ const input = createInput(els.playArea, {
     if (game && game.phase === 'ready') {
       game.pulling = false;
       game.pull = 0;
+      game.pullTime = 0;
+      game.pullExplicit = false;
     }
   },
   onPauseToggle: () => {
+    if (activeModal) return;
     if (screen === 'game' && game && game.phase !== 'gameover') {
-      if (activeModal === 'pause') closeModal();
-      else if (!activeModal) openModal('pause');
-      else if (activeModal === 'help' && modalReturnTo === 'pause') openModal('pause');
-    } else if (activeModal) {
-      closeModal();
+      openModal('pause');
     }
   },
   onAutoPause: () => {
@@ -132,6 +169,7 @@ const input = createInput(els.playArea, {
     }
   },
   onSoundToggle: () => {
+    if (activeModal) return;
     settings.sound = !settings.sound;
     audio.setEnabled(settings.sound);
     saveSettings(settings);
@@ -151,7 +189,10 @@ function syncSettingsUI() {
   )}`;
 }
 
-function buildTableCards() {
+const tableCards = new Map();
+
+function initTableCards() {
+  if (tableCards.size > 0) return;
   const lang = settings.lang;
   els.tableGrid.innerHTML = '';
 
@@ -172,6 +213,9 @@ function buildTableCards() {
     img.addEventListener('load', () => img.classList.add('is-loaded'));
     img.addEventListener('error', () => img.classList.add('is-missing'));
     img.src = def.coverImg;
+    if (img.complete && img.naturalWidth > 0) {
+      img.classList.add('is-loaded');
+    }
     art.appendChild(img);
 
     // Subtle decorative emblem visible in fallback state
@@ -185,28 +229,27 @@ function buildTableCards() {
 
     const title = document.createElement('h2');
     title.className = 'table-card__title';
-    title.textContent = t(lang, def.nameKey);
 
     const tag = document.createElement('p');
     tag.className = 'table-card__tagline';
-    tag.textContent = t(lang, def.taglineKey);
+
+    const scoresBox = document.createElement('div');
+    scoresBox.className = 'table-card__scores';
+    const scoresList = document.createElement('ol');
+    scoresList.className = 'card-scores';
+    scoresBox.appendChild(scoresList);
 
     const foot = document.createElement('div');
     foot.className = 'table-card__footer';
 
-    const bestVal = getBestScore(def.id, settings.mode);
     const best = document.createElement('span');
     best.className = 'table-card__best';
-    best.textContent = `${t(lang, 'menu.best')}: ${
-      bestVal > 0 ? formatScore(bestVal, lang) : t(lang, 'menu.noBest')
-    }`;
 
     const play = document.createElement('span');
     play.className = 'table-card__cta';
-    play.textContent = t(lang, 'menu.play');
 
     foot.append(best, play);
-    body.append(title, tag, foot);
+    body.append(title, tag, scoresBox, foot);
     card.append(art, body);
 
     card.addEventListener('click', () => {
@@ -215,6 +258,54 @@ function buildTableCards() {
     });
 
     els.tableGrid.appendChild(card);
+    tableCards.set(def.id, { def, img, title, tag, scoresList, best, play });
+  }
+}
+
+function updateTableCards() {
+  initTableCards();
+  const lang = settings.lang;
+  for (const { def, img, title, tag, scoresList, best, play } of tableCards.values()) {
+    img.alt = t(lang, def.nameKey);
+    if (img.complete && img.naturalWidth > 0) {
+      img.classList.add('is-loaded');
+    }
+    title.textContent = t(lang, def.nameKey);
+    tag.textContent = t(lang, def.taglineKey);
+
+    const topList = getTopScores(def.id, settings.mode);
+    scoresList.innerHTML = '';
+    if (!topList.length) {
+      const empty = document.createElement('li');
+      empty.className = 'card-scores__empty';
+      empty.textContent = t(lang, 'gameover.emptyScores');
+      scoresList.appendChild(empty);
+    } else {
+      topList.forEach((entry, idx) => {
+        const li = document.createElement('li');
+        li.className = 'card-scores__row';
+        const rk = document.createElement('span');
+        rk.className = 'card-scores__rank';
+        rk.textContent = `${idx + 1}.`;
+        const init = document.createElement('span');
+        init.className = 'card-scores__init';
+        init.textContent = entry.initials;
+        const sc = document.createElement('span');
+        sc.className = 'card-scores__score';
+        sc.textContent = formatScore(entry.score, lang);
+        li.append(rk, init, sc);
+        scoresList.appendChild(li);
+      });
+    }
+
+    const bestEntry = getBestEntry(def.id, settings.mode);
+    const bestText = bestEntry
+      ? `${formatScore(bestEntry.score, lang)}${
+          isValidInitials(bestEntry.initials) ? ` (${bestEntry.initials})` : ''
+        }`
+      : t(lang, 'menu.noBest');
+    best.textContent = `${t(lang, 'menu.best')}: ${bestText}`;
+    play.textContent = t(lang, 'menu.play');
   }
 }
 
@@ -254,6 +345,9 @@ function applyTranslations() {
   els.gameoverScoreLabel.textContent = t(lang, 'gameover.score');
   els.gameoverBestLabel.textContent = t(lang, 'gameover.best');
   els.gameoverNewBest.textContent = t(lang, 'gameover.newBest');
+  els.initialsLabel.textContent = t(lang, 'gameover.enterInitials');
+  els.btnSaveInitials.textContent = t(lang, 'gameover.saveInitials');
+  els.gameoverTopTitle.textContent = t(lang, 'gameover.topScores');
   els.btnPlayAgain.textContent = t(lang, 'gameover.playAgain');
   els.btnGameoverMenu.textContent = t(lang, 'gameover.menu');
 
@@ -285,22 +379,119 @@ function applyTranslations() {
   }
 
   syncSettingsUI();
-  buildTableCards();
+  updateTableCards();
+  if (game) {
+    const mDef = getMissionDef(game.tableId);
+    els.pauseStory.textContent = t(lang, mDef.storyKey);
+    els.storyToastTitle.textContent = t(lang, game.tableDef.nameKey);
+    els.storyToastText.textContent = t(lang, mDef.storyKey);
+  }
   lastHudScore = -1;
   lastHudBallText = '';
-  lastHudFeatureText = '';
+  lastHudTitleText = '';
+  lastHudGoalText = '';
+  lastHudBadgeText = '';
   updateHud();
 }
 
 function saveCalmBest() {
   if (game && game.mode === 'calm' && game.score > calmBestSaved) {
     calmBestSaved = game.score;
-    recordBestScore(game.tableId, 'calm', game.score);
+    recordTopScore(game.tableId, 'calm', game.score, '---', calmSessionId);
   }
 }
 
+function renderInitialsPicker() {
+  const slots = els.initialsPicker.querySelectorAll('.initials-slot');
+  slots.forEach((slotEl, idx) => {
+    slotEl.classList.toggle('is-selected', idx === initialsSlot);
+    const charBtn = slotEl.querySelector('.initials-char');
+    if (charBtn) charBtn.textContent = initialsChars[idx];
+  });
+}
+
+function stepInitialChar(slotIdx, delta) {
+  const cur = INITIALS_ALPHABET.indexOf(initialsChars[slotIdx]);
+  const next = ((cur < 0 ? 0 : cur) + delta + INITIALS_ALPHABET.length) % INITIALS_ALPHABET.length;
+  initialsChars[slotIdx] = INITIALS_ALPHABET[next];
+  initialsSlot = slotIdx;
+  renderInitialsPicker();
+}
+
+function renderTopScoreList(tableId, mode, highlightRank = -1) {
+  const lang = settings.lang;
+  const list = getTopScores(tableId, mode);
+  els.gameoverTopList.innerHTML = '';
+  if (!list.length) {
+    const empty = document.createElement('li');
+    empty.className = 'leaderboard__empty';
+    empty.textContent = t(lang, 'gameover.emptyScores');
+    els.gameoverTopList.appendChild(empty);
+    return;
+  }
+  list.forEach((entry, idx) => {
+    const li = document.createElement('li');
+    li.className = `leaderboard__row${idx === highlightRank ? ' is-current' : ''}`;
+    const rk = document.createElement('span');
+    rk.className = 'leaderboard__rank';
+    rk.textContent = `${idx + 1}.`;
+    const init = document.createElement('span');
+    init.className = 'leaderboard__init';
+    init.textContent = entry.initials;
+    const sc = document.createElement('span');
+    sc.className = 'leaderboard__score';
+    sc.textContent = formatScore(entry.score, lang);
+    li.append(rk, init, sc);
+    els.gameoverTopList.appendChild(li);
+  });
+}
+
+function commitClassicInitials() {
+  if (!pendingInitialsSave || !game) return;
+  pendingInitialsSave = false;
+  const initials = initialsChars.join('');
+  const res = recordTopScore(game.tableId, 'classic', game.score, initials);
+  lastSavedRank = res.rank;
+  els.initialsBox.classList.add('is-hidden');
+  els.gameoverBest.textContent = formatScore(res.best, settings.lang);
+  renderTopScoreList(game.tableId, 'classic', lastSavedRank);
+}
+
+function hideStoryToast() {
+  if (storyToastTimer) {
+    clearTimeout(storyToastTimer);
+    storyToastTimer = null;
+  }
+  if (storyFadeTimer) {
+    clearTimeout(storyFadeTimer);
+    storyFadeTimer = null;
+  }
+  els.storyToast.classList.add('is-hidden');
+  els.storyToast.classList.remove('is-fading');
+}
+
+function showStoryToast(tableDef) {
+  hideStoryToast();
+  const lang = settings.lang;
+  const mDef = getMissionDef(tableDef.id);
+  els.storyToastTitle.textContent = t(lang, tableDef.nameKey);
+  els.storyToastText.textContent = t(lang, mDef.storyKey);
+  els.storyToast.classList.remove('is-hidden', 'is-fading');
+  storyFadeTimer = setTimeout(() => {
+    els.storyToast.classList.add('is-fading');
+  }, 4600);
+  storyToastTimer = setTimeout(() => {
+    hideStoryToast();
+  }, 5100);
+}
+
 function openModal(name, returnTo = null) {
-  if (name === 'pause') saveCalmBest();
+  if (name === 'pause') {
+    saveCalmBest();
+    if (game) {
+      els.pauseStory.textContent = t(settings.lang, getMissionDef(game.tableId).storyKey);
+    }
+  }
   activeModal = name;
   modalReturnTo = returnTo;
   paused = screen === 'game';
@@ -329,14 +520,16 @@ function closeModal() {
 }
 
 function showMenu() {
+  commitClassicInitials();
   closeModal();
+  hideStoryToast();
   saveCalmBest();
   screen = 'menu';
   paused = false;
   game = null;
   els.gameScreen.classList.add('is-hidden');
   els.menuScreen.classList.remove('is-hidden');
-  buildTableCards();
+  updateTableCards();
 }
 
 function resizePlayArea() {
@@ -348,6 +541,7 @@ function resizePlayArea() {
 }
 
 function startTable(tableId) {
+  commitClassicInitials();
   saveCalmBest();
   closeModal();
   screen = 'game';
@@ -357,24 +551,47 @@ function startTable(tableId) {
   els.gameScreen.dataset.mode = settings.mode;
   els.gameScreen.dataset.table = tableId;
 
+  audio.setTable(tableId);
   game = createGame(tableId, settings.mode, {
     seed: (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
   });
-  calmBestSaved = getBestScore(tableId, 'calm');
+  calmSessionId = `calm-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  calmBestSaved = 0;
   renderer.resetVisuals();
   resizePlayArea();
+  els.pauseStory.textContent = t(settings.lang, getMissionDef(tableId).storyKey);
+  showStoryToast(game.tableDef);
   lastHudScore = -1;
   lastHudBallText = '';
-  lastHudFeatureText = '';
+  lastHudTitleText = '';
+  lastHudGoalText = '';
+  lastHudBadgeText = '';
   updateHud();
 }
 
 function showGameOver() {
   const lang = settings.lang;
-  const res = recordBestScore(game.tableId, game.mode, game.score);
+  const currentList = getTopScores(game.tableId, game.mode);
+  const prevBest = getBestScore(game.tableId, game.mode);
+  const isNew = game.score > prevBest && game.score > 0;
+  const qualifies = game.mode === 'classic' && qualifiesForTopScore(currentList, game.score);
+
   els.gameoverScore.textContent = formatScore(game.score, lang);
-  els.gameoverBest.textContent = formatScore(res.best, lang);
-  els.gameoverNewBest.classList.toggle('is-hidden', !res.isNew || game.score === 0);
+  els.gameoverBest.textContent = formatScore(Math.max(prevBest, game.score), lang);
+  els.gameoverNewBest.classList.toggle('is-hidden', !isNew);
+
+  lastSavedRank = -1;
+  if (qualifies) {
+    pendingInitialsSave = true;
+    initialsChars = loadLastInitials().split('');
+    initialsSlot = 0;
+    renderInitialsPicker();
+    els.initialsBox.classList.remove('is-hidden');
+  } else {
+    pendingInitialsSave = false;
+    els.initialsBox.classList.add('is-hidden');
+  }
+  renderTopScoreList(game.tableId, game.mode, lastSavedRank);
   openModal('gameover');
 }
 
@@ -396,22 +613,31 @@ function updateHud() {
     els.hudBall.textContent = ballText;
   }
 
-  let featureText = '';
-  const ts = game.tableState;
-  if (game.tableId === 'lantern') {
-    featureText = ts.multiball
-      ? `${t(lang, 'hud.multiball')} · ${formatScore(ts.jackpotValue, lang)}`
-      : `${t(lang, 'hud.lanterns')} ${ts.lanternsLit}/3`;
-  } else if (game.tableId === 'tide') {
-    featureText = ts.highTide
-      ? t(lang, 'hud.highTide')
-      : `${t(lang, 'hud.tide')} ${ts.tideLevel}/3`;
-  } else if (game.tableId === 'atlas') {
-    featureText = `${t(lang, 'hud.stars')} ${ts.constellationLines}/5`;
+  const mh = getMissionHudInfo(game.missions);
+  const titleBase = t(lang, mh.titleKey);
+  const titleText = mh.cycle > 1 ? `${titleBase} · ×${(1 + (mh.cycle - 1) * 0.5).toFixed(1)}` : titleBase;
+  const goalText = t(lang, mh.goalKey);
+  let badgeText = '';
+  if (mh.phase === 'active') {
+    const prog = `${mh.progress}/${mh.target}`;
+    const activeSec = mh.comboTimer !== null ? mh.comboTimer : mh.timer;
+    badgeText = activeSec !== null ? `${prog} · ${Math.ceil(activeSec)} s` : prog;
+  } else if (mh.phase === 'finale' && mh.timer !== null) {
+    badgeText = `${Math.ceil(mh.timer)} s`;
   }
-  if (featureText !== lastHudFeatureText) {
-    lastHudFeatureText = featureText;
-    els.hudFeature.textContent = featureText;
+
+  if (titleText !== lastHudTitleText) {
+    lastHudTitleText = titleText;
+    els.hudMissionTitle.textContent = titleText;
+  }
+  if (goalText !== lastHudGoalText) {
+    lastHudGoalText = goalText;
+    els.hudMissionGoal.textContent = goalText;
+  }
+  if (badgeText !== lastHudBadgeText) {
+    lastHudBadgeText = badgeText;
+    els.hudMissionBadge.textContent = badgeText;
+    els.hudMissionBadge.classList.toggle('is-hidden', !badgeText);
   }
 }
 
@@ -446,9 +672,44 @@ els.btnPauseHelp.addEventListener('click', () => openModal('help', 'pause'));
 els.btnPauseMenu.addEventListener('click', () => showMenu());
 
 els.btnPlayAgain.addEventListener('click', () => {
+  commitClassicInitials();
   if (game) startTable(game.tableId);
 });
 els.btnGameoverMenu.addEventListener('click', () => showMenu());
+
+// Wire on-screen 3-letter initials picker (touch & keyboard)
+els.initialsPicker.addEventListener('click', (e) => {
+  const arrow = e.target.closest('.initials-arrow');
+  if (arrow) {
+    stepInitialChar(Number(arrow.dataset.slot), Number(arrow.dataset.delta));
+    return;
+  }
+  const charBtn = e.target.closest('.initials-char');
+  if (charBtn) {
+    const idx = Number(charBtn.dataset.slot);
+    if (initialsSlot === idx) stepInitialChar(idx, 1);
+    else {
+      initialsSlot = idx;
+      renderInitialsPicker();
+    }
+  }
+});
+els.btnSaveInitials.addEventListener('click', () => commitClassicInitials());
+window.addEventListener('keydown', (e) => {
+  if (activeModal !== 'gameover') return;
+  const state = {
+    chars: initialsChars,
+    slot: initialsSlot,
+    open: activeModal === 'gameover',
+    pendingSave: pendingInitialsSave,
+  };
+  const res = handleInitialsKey(state, e.key, INITIALS_ALPHABET);
+  if (!res.handled) return;
+  e.preventDefault();
+  initialsSlot = state.slot;
+  if (res.changed) renderInitialsPicker();
+  if (res.commit) commitClassicInitials();
+});
 
 els.btnSoundOn.addEventListener('click', () => {
   settings.sound = true;
@@ -489,8 +750,9 @@ if (typeof ResizeObserver !== 'undefined' && els.playArea) {
 // Main animation loop (fixed-step physics inside stepGame, smooth 60 fps canvas draw)
 let lastTs = 0;
 function tick(ts) {
-  frameTimestamps.push(ts);
-  if (frameTimestamps.length > FRAME_CAP) frameTimestamps.shift();
+  frameRing[frameRingWrite] = ts;
+  frameRingWrite = (frameRingWrite + 1) % FRAME_CAP;
+  if (frameRingCount < FRAME_CAP) frameRingCount++;
 
   const dt = lastTs ? Math.min(0.05, Math.max(0, (ts - lastTs) / 1000)) : 1 / 60;
   lastTs = ts;
@@ -502,6 +764,11 @@ function tick(ts) {
       audio.handleEvents(events);
       renderer.processEvents(events, settings.lang);
       updateHud();
+
+      // Dismiss table-start story toast softly once the player launches
+      if (storyToastTimer && events.some((ev) => ev.kind === 'launch')) {
+        els.storyToast.classList.add('is-fading');
+      }
 
       // Save calm best score only on drain (plus pause/exit), never per frame
       if (game.mode === 'calm') {
@@ -539,7 +806,11 @@ if (params.has('test')) {
       };
     },
     stats() {
-      const frames = frameTimestamps.slice();
+      const frames = [];
+      const start = frameRingCount < FRAME_CAP ? 0 : frameRingWrite;
+      for (let i = 0; i < frameRingCount; i++) {
+        frames.push(frameRing[(start + i) % FRAME_CAP]);
+      }
       let fps = 0;
       let avgDt = 0;
       if (frames.length >= 2) {

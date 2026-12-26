@@ -46,19 +46,31 @@
       <!-- Active Table Screen -->
       <section id="game-screen" class="game-screen is-hidden" aria-label="Pinball table">
         <header class="hud">
-          <div class="hud__group">
-            <div class="hud__score-box">
-              <span id="hud-score-label" class="hud__label">Score</span>
-              <span id="hud-score" class="hud__score">0</span>
+          <div class="hud__top">
+            <div class="hud__group">
+              <div class="hud__score-box">
+                <span id="hud-score-label" class="hud__label">Score</span>
+                <span id="hud-score" class="hud__score">0</span>
+              </div>
+              <span id="hud-ball" class="hud__pill">Calm</span>
             </div>
-            <span id="hud-ball" class="hud__pill">Calm</span>
-            <span id="hud-feature" class="hud__pill hud__pill--feature"></span>
+            <button id="btn-pause" type="button" class="hud__pause">Pause</button>
           </div>
-          <button id="btn-pause" type="button" class="hud__pause">Pause</button>
+          <div id="hud-mission" class="hud__mission" aria-live="polite">
+            <div id="hud-mission-title" class="hud__mission-title"></div>
+            <div class="hud__mission-row">
+              <span id="hud-mission-goal" class="hud__mission-goal"></span>
+              <span id="hud-mission-badge" class="hud__mission-badge is-hidden"></span>
+            </div>
+          </div>
         </header>
 
         <div id="play-area" class="play-area">
           <canvas id="table-canvas" class="table-canvas"></canvas>
+          <div id="story-toast" class="story-toast is-hidden" aria-live="polite">
+            <p id="story-toast-title" class="story-toast__title"></p>
+            <p id="story-toast-text" class="story-toast__text"></p>
+          </div>
         </div>
       </section>
 
@@ -66,6 +78,7 @@
       <div id="modal-backdrop" class="modal-backdrop is-hidden" role="dialog" aria-modal="true">
         <div id="pause-modal" class="modal-card is-hidden">
           <h2 id="pause-title" class="modal-card__title">Paused</h2>
+          <p id="pause-story" class="modal-card__story"></p>
           <div class="modal-stack">
             <button id="btn-resume" type="button" class="btn-primary">Resume</button>
             <button id="btn-restart" type="button" class="btn-secondary">Restart</button>
@@ -88,6 +101,31 @@
               <dd id="gameover-best">0</dd>
             </div>
           </dl>
+          <section id="initials-box" class="initials-box is-hidden" aria-label="Initials">
+            <p id="initials-label" class="initials-box__label">Enter your initials</p>
+            <div id="initials-picker" class="initials-picker" role="group">
+              <div class="initials-slot is-selected" data-slot="0">
+                <button type="button" class="initials-arrow" data-slot="0" data-delta="1" aria-label="Next letter">▲</button>
+                <button type="button" class="initials-char" data-slot="0">A</button>
+                <button type="button" class="initials-arrow" data-slot="0" data-delta="-1" aria-label="Previous letter">▼</button>
+              </div>
+              <div class="initials-slot" data-slot="1">
+                <button type="button" class="initials-arrow" data-slot="1" data-delta="1" aria-label="Next letter">▲</button>
+                <button type="button" class="initials-char" data-slot="1">A</button>
+                <button type="button" class="initials-arrow" data-slot="1" data-delta="-1" aria-label="Previous letter">▼</button>
+              </div>
+              <div class="initials-slot" data-slot="2">
+                <button type="button" class="initials-arrow" data-slot="2" data-delta="1" aria-label="Next letter">▲</button>
+                <button type="button" class="initials-char" data-slot="2">A</button>
+                <button type="button" class="initials-arrow" data-slot="2" data-delta="-1" aria-label="Previous letter">▼</button>
+              </div>
+            </div>
+            <button id="btn-save-initials" type="button" class="btn-secondary">Save initials</button>
+          </section>
+          <section class="leaderboard" aria-label="Top scores">
+            <h3 id="gameover-top-title" class="leaderboard__title">Top 5 Scores</h3>
+            <ol id="gameover-top-list" class="leaderboard__list"></ol>
+          </section>
           <div class="modal-stack">
             <button id="btn-play-again" type="button" class="btn-primary">Play again</button>
             <button id="btn-gameover-menu" type="button" class="btn-secondary">Tables</button>
