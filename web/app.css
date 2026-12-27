@@ -191,31 +191,31 @@ body {
 
 @media (max-width: 720px) {
   .menu-screen {
-    padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
-    gap: 10px;
+    padding: max(8px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+    gap: 7px;
   }
   .brand__title {
-    font-size: 1.38rem;
+    font-size: 1.28rem;
   }
   .brand__subtitle {
-    margin-top: 2px;
-    font-size: 0.8rem;
+    margin-top: 1px;
+    font-size: 0.76rem;
   }
   .pill-btn {
-    padding: 7px 11px;
-    font-size: 0.8rem;
+    padding: 6px 10px;
+    font-size: 0.78rem;
   }
   .mode-bar {
-    padding: 9px 12px;
-    gap: 5px;
+    padding: 7px 11px;
+    gap: 4px;
   }
   .mode-bar__desc {
-    font-size: 0.78rem;
-    line-height: 1.3;
+    font-size: 0.74rem;
+    line-height: 1.24;
   }
   .table-grid {
     grid-template-columns: 1fr;
-    gap: 9px;
+    gap: 7px;
   }
 }
 
@@ -248,7 +248,7 @@ body {
   overflow: hidden;
 }
 
-@media (max-width: 1059px) and (min-width: 721px) {
+@media (max-width: 1120px) and (min-width: 721px) {
   .table-card__art {
     aspect-ratio: 16 / 10;
   }
@@ -278,36 +278,44 @@ body {
     align-items: stretch;
   }
   .table-card__art {
-    width: 88px;
+    width: 74px;
     flex-shrink: 0;
-    aspect-ratio: 3 / 4;
+    aspect-ratio: 4 / 5;
   }
   .table-card__body {
-    padding: 8px 10px 9px;
-    gap: 3px;
+    padding: 6px 10px 7px;
+    gap: 2px;
   }
   .table-card__title {
-    font-size: 0.98rem;
+    font-size: 0.94rem;
+    line-height: 1.2;
   }
   .table-card__tagline {
-    font-size: 0.75rem;
-    line-height: 1.26;
+    font-size: 0.73rem;
+    line-height: 1.22;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .table-card__scores {
     margin-top: 2px;
-    padding: 3px 6px;
+    padding: 2px 6px;
   }
   .card-scores__row,
   .card-scores__empty {
-    font-size: 0.68rem;
-    line-height: 1.22;
+    font-size: 0.67rem;
+    line-height: 1.18;
+  }
+  .card-scores__row:nth-child(n + 3) {
+    display: none;
   }
   .table-card__footer {
-    margin-top: 3px;
+    margin-top: 2px;
   }
   .table-card__best,
   .table-card__cta {
-    font-size: 0.74rem;
+    font-size: 0.72rem;
   }
 }
 

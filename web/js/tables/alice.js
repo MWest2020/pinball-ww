@@ -680,7 +680,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         ts.multiballJackpotsSinceSuper = 0;
         ts.superJackpotLit = false;
         resetAliceSizes(game, true);
-        const needed = Math.max(0, 3 - game.world.balls.length);
+        const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
         const mbPts = scoreHit(1250);
         emitLabel('label.rabbitMultiball', mbPts, 254, 330, true);

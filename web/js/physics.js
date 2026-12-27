@@ -553,7 +553,9 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
       const vx = cap.vx || 0;
       const vy = cap.vy || 0;
       const vin = resolveContact(ball, dx, dy, reach - d, cap.e ?? 0.56, vx, vy, cap.mu ?? 0.03);
-      if ((vin > 18 || Math.hypot(vx, vy) > 4) && isCoolReady(cool, cap.id, t, cap.cooldown ?? 0.24)) {
+      const minVin = cap.minVin ?? 42;
+      const coolMap = cap.globalCooldown ? world.cool : cool;
+      if (vin > minVin && isCoolReady(coolMap, cap.id, t, cap.cooldown ?? 0.6)) {
         events.push({
           kind: cap.eventKind || 'kinematicHit',
           id: cap.id,
@@ -561,6 +563,7 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
           y: c.y,
           vx,
           vy,
+          vin,
           ballId: ball.id,
         });
       }

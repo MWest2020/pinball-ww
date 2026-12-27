@@ -164,7 +164,7 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       if (this.launchQueueTimer <= 0) this.launchQueueTimer = 0.25;
     },
     notifyMissionEvent(ev) {
-      if (this.tilted) return;
+      if (this.tilted || (ev && ev.rejected)) return;
       applyMissionTransition(this, handleMissionEvent(this.missions, ev));
     },
   };
@@ -189,6 +189,12 @@ function applyMissionTransition(game, res) {
     game.frameEvents.push({ kind: 'chime', step: 5 });
     game.frameEvents.push({ kind: 'missionComplete', rank: res.rank, nextIsFinale: res.nextIsFinale });
   } else if (res.type === 'missionStart') {
+    if (game.tableId === 'moby' && res.rank === 4 && game.tableState) {
+      game.tableState.corposantsLit[0] = false;
+      game.tableState.corposantsLit[1] = false;
+      game.tableState.corposantsLit[2] = false;
+      game.tableState.corposantResetTimer = 0;
+    }
     game.frameEvents.push({
       kind: 'label',
       key: res.titleKey,
@@ -216,7 +222,7 @@ function applyMissionTransition(game, res) {
     if (game.tableId === 'lantern') {
       ts.multiball = true;
       ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
-      const needed = Math.max(0, 2 - game.world.balls.length);
+      const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
       if (needed > 0) game.queueMultiball(needed);
     } else if (game.tableId === 'tide') {
       ts.highTide = true;
@@ -232,18 +238,28 @@ function applyMissionTransition(game, res) {
       ts.multiball = true;
       ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
       resetAliceSizes(game, true);
-      const needed = Math.max(0, 2 - game.world.balls.length);
+      const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
       if (needed > 0) game.queueMultiball(needed);
     } else if (game.tableId === 'moby') {
       // "The Chase - Third Day" finale: 2-ball with ~10 s saver & rising centre post (keeps whaleMultiball off so banked boat locks stay intact)
       ts.multiball = true;
       ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
-      ts.whaleWantSurface = true;
-      const needed = Math.max(0, 2 - game.world.balls.length);
+      ts.whaleWantSurface = !ts.whaleSurfaced;
+      const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
       if (needed > 0) game.queueMultiball(needed);
     }
   } else if (res.type === 'finaleJackpot') {
     game.addScore(res.jackpot);
+    if (
+      game.tableId === 'moby' &&
+      game.missions &&
+      game.missions.phase === 'finale' &&
+      game.missions.finaleStep === 0 &&
+      game.tableState &&
+      !game.tableState.whaleSurfaced
+    ) {
+      game.tableState.whaleWantSurface = true;
+    }
     game.frameEvents.push({
       kind: 'label',
       key: 'label.grandJackpot',
@@ -696,7 +712,9 @@ export function stepFixed(game, input = {}) {
       handleBallDrain(game, ev.ballId);
     } else if (!game.tilted) {
       game.tableEntry.onEvent(game, ev, addScore, emitLabel);
-      game.notifyMissionEvent(ev);
+      if (!ev.rejected) {
+        game.notifyMissionEvent(ev);
+      }
     }
   }
 

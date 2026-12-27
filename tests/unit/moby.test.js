@@ -114,35 +114,48 @@ test('Moby-Dick is registered after Alice with own geometry, lower third, whale 
   const twoBallWidths = 4 * R; // 56 u
   for (let i = 0; i <= 120; i++) {
     const p = (Math.PI * 2 * i) / 120;
-    const pose = whalePoseAt(p);
-    const spd = Math.hypot(pose.vx, pose.vy);
-    assert.ok(spd <= WHALE_MAX_SPEED, `Whale speed must be <= ${WHALE_MAX_SPEED} u/s, got ${spd.toFixed(2)} u/s`);
+    for (const omega of [WHALE_LANE.omega, WHALE_LANE.finaleOmega]) {
+      const pose = whalePoseAt(p, omega);
+      const spd = Math.hypot(pose.vx, pose.vy);
+      assert.ok(spd <= WHALE_MAX_SPEED, `Whale speed must be <= ${WHALE_MAX_SPEED} u/s, got ${spd.toFixed(2)} u/s`);
 
-    // Check clearance against outer walls
-    const minX = Math.min(pose.ax, pose.bx) - WHALE_RADIUS;
-    const maxX = Math.max(pose.ax, pose.bx) + WHALE_RADIUS;
-    assert.ok(minX - (XL + WALL_T) >= twoBallWidths, `Whale too close to left wall: ${(minX - (XL + WALL_T)).toFixed(1)} u`);
-    assert.ok((LANE_X - WALL_T) - maxX >= twoBallWidths, `Whale too close to right wall: ${((LANE_X - WALL_T) - maxX).toFixed(1)} u`);
+      // Check clearance against outer walls
+      const minX = Math.min(pose.ax, pose.bx) - WHALE_RADIUS;
+      const maxX = Math.max(pose.ax, pose.bx) + WHALE_RADIUS;
+      assert.ok(minX - (XL + WALL_T) >= twoBallWidths, `Whale too close to left wall: ${(minX - (XL + WALL_T)).toFixed(1)} u`);
+      assert.ok((LANE_X - WALL_T) - maxX >= twoBallWidths, `Whale too close to right wall: ${((LANE_X - WALL_T) - maxX).toFixed(1)} u`);
 
-    // Check clearance against every playfield circle (bumpers, posts, Doubloon target)
-    for (const c of moby.circles) {
-      if (c.dynamic) continue;
-      const cl = closestOnSeg(c.x, c.y, pose.ax, pose.ay, pose.bx, pose.by);
-      const clear = Math.hypot(c.x - cl.x, c.y - cl.y) - c.r - WHALE_RADIUS;
-      assert.ok(
-        clear >= twoBallWidths,
-        `Whale clearance to ${c.id} must be >= ${twoBallWidths} u, got ${clear.toFixed(1)} u at phase ${p.toFixed(2)}`,
-      );
-    }
-
-    // Check clearance against stand-up targets
-    for (const tg of moby.standTargets) {
-      for (const end of [tg.a, tg.b]) {
-        const cl = closestOnSeg(end[0], end[1], pose.ax, pose.ay, pose.bx, pose.by);
-        const clear = Math.hypot(end[0] - cl.x, end[1] - cl.y) - 6 - WHALE_RADIUS;
+      // Check clearance against every playfield circle (bumpers, posts, Doubloon target)
+      for (const c of moby.circles) {
+        if (c.dynamic) continue;
+        const cl = closestOnSeg(c.x, c.y, pose.ax, pose.ay, pose.bx, pose.by);
+        const clear = Math.hypot(c.x - cl.x, c.y - cl.y) - c.r - WHALE_RADIUS;
         assert.ok(
           clear >= twoBallWidths,
-          `Whale clearance to target ${tg.id} must be >= ${twoBallWidths} u, got ${clear.toFixed(1)} u`,
+          `Whale clearance to ${c.id} must be >= ${twoBallWidths} u, got ${clear.toFixed(1)} u at phase ${p.toFixed(2)}`,
+        );
+      }
+
+      // Check clearance against all playfield guide segments, lane dividers, and stand-up targets
+      for (const s of moby.segs) {
+        if (s.kind === 'arch' || s.kind === 'wall' || s.kind === 'apron') continue;
+        for (const end of [s.a, s.b]) {
+          const cl = closestOnSeg(end[0], end[1], pose.ax, pose.ay, pose.bx, pose.by);
+          const clear = Math.hypot(end[0] - cl.x, end[1] - cl.y) - s.t - WHALE_RADIUS;
+          assert.ok(
+            clear >= twoBallWidths,
+            `Whale clearance to seg ${s.id} must be >= ${twoBallWidths} u, got ${clear.toFixed(1)} u`,
+          );
+        }
+      }
+
+      // Check clearance against scoops/saucers
+      for (const sc of moby.scoops) {
+        const cl = closestOnSeg(sc.x, sc.y, pose.ax, pose.ay, pose.bx, pose.by);
+        const clear = Math.hypot(sc.x - cl.x, sc.y - cl.y) - sc.r - WHALE_RADIUS;
+        assert.ok(
+          clear >= twoBallWidths,
+          `Whale clearance to scoop ${sc.id} must be >= ${twoBallWidths} u, got ${clear.toFixed(1)} u`,
         );
       }
     }
@@ -203,9 +216,9 @@ test('Moby-Dick is registered after Alice with own geometry, lower third, whale 
   }
 });
 
-test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, and doubloon each >= 3 distinct 20 ms windows', (tCtx) => {
+test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, doubloon, Spouter-Inn targets, and whale each >= 3 distinct 20 ms windows', (tCtx) => {
   const fSpec = createGame('moby', 'classic', { seed: 7 }).world.geo.flippers;
-  const best = { mastheadRamp: 0, orbit: 0, whaleboats: 0, doubloon: 0 };
+  const best = { mastheadRamp: 0, orbit: 0, whaleboats: 0, doubloon: 0, spouterInn: 0, whale: 0 };
 
   for (const side of ['left', 'right']) {
     const g0 = createGame('moby', 'classic', { seed: 7 });
@@ -223,44 +236,52 @@ test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, an
     const sx = b0.x;
     const sy = b0.y;
 
-    const wins = {
-      mastheadRamp: new Set(),
-      orbit: new Set(),
-      whaleboats: new Set(),
-      doubloon: new Set(),
-    };
-    for (let d = 0; d <= 520; d += 5) {
-      const g = createGame('moby', 'classic', { seed: 7 });
-      const b = g.world.balls[0];
-      g.world.plungerBall = null;
-      g.phase = 'playing';
-      b.gate = true;
-      // Keep whale sounded during static target reachability sweep so timing measures pure layout geometry
-      g.tableState.whaleSurfaced = false;
-      g.tableState.whaleTimer = 30;
-      g.world.flippers[side].a = fSpec.up;
-      g.world.flippers[side].up = true;
-      b.x = sx;
-      b.y = sy;
-      b.vx = 0;
-      b.vy = 0;
+    for (const whaleOn of [false, true]) {
+      const wins = {
+        mastheadRamp: new Set(),
+        orbit: new Set(),
+        whaleboats: new Set(),
+        doubloon: new Set(),
+        spouterInn: new Set(),
+        whale: new Set(),
+      };
+      for (let d = 0; d <= 520; d += 5) {
+        const g = createGame('moby', 'classic', { seed: 7 });
+        const b = g.world.balls[0];
+        g.world.plungerBall = null;
+        g.phase = 'playing';
+        b.gate = true;
+        g.tableState.whaleSurfaced = whaleOn;
+        g.tableState.whaleTimer = 30;
+        g.world.flippers[side].a = fSpec.up;
+        g.world.flippers[side].up = true;
+        b.x = sx;
+        b.y = sy;
+        b.vx = 0;
+        b.vy = 0;
 
-      runSteps(g, Math.round((d / 1000) / STEP), {});
-      const bucket = Math.floor(d / 20);
-      for (let i = 0; i < Math.round(2.5 / STEP); i++) {
-        g.frameEvents = [];
-        const ev = stepFixed(g, { [side]: i < 36 });
-        for (const e of ev) {
-          if (e.kind === 'ramp' && e.id === 'mastheadRamp') wins.mastheadRamp.add(bucket);
-          if (e.kind === 'orbit') wins.orbit.add(bucket);
-          if (e.kind === 'scoop' && e.id === 'whaleboats') wins.whaleboats.add(bucket);
-          if (e.kind === 'target' && e.id === 'doubloon') wins.doubloon.add(bucket);
+        runSteps(g, Math.round((d / 1000) / STEP), {});
+        const bucket = Math.floor(d / 20);
+        for (let i = 0; i < Math.round(2.5 / STEP); i++) {
+          g.frameEvents = [];
+          const ev = stepFixed(g, { [side]: i < 36 });
+          for (const e of ev) {
+            if (!whaleOn) {
+              if (e.kind === 'ramp' && e.id === 'mastheadRamp') wins.mastheadRamp.add(bucket);
+              if (e.kind === 'orbit') wins.orbit.add(bucket);
+              if (e.kind === 'scoop' && e.id === 'whaleboats') wins.whaleboats.add(bucket);
+              if (e.kind === 'target' && e.id === 'doubloon') wins.doubloon.add(bucket);
+              if (e.kind === 'target' && e.bank === 'spouterInn') wins.spouterInn.add(bucket);
+            } else if (e.kind === 'whaleHit') {
+              wins.whale.add(bucket);
+            }
+          }
+          if (ev.some((e) => e.kind === 'drain')) break;
         }
-        if (ev.some((e) => e.kind === 'drain')) break;
       }
-    }
-    for (const k of Object.keys(best)) {
-      best[k] = Math.max(best[k], wins[k].size);
+      for (const k of Object.keys(best)) {
+        best[k] = Math.max(best[k], wins[k].size);
+      }
     }
   }
 
@@ -269,6 +290,8 @@ test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, an
   assert.ok(best.orbit >= 3, `gam orbit windows must be >= 3, got ${best.orbit}`);
   assert.ok(best.whaleboats >= 3, `whaleboats saucer windows must be >= 3, got ${best.whaleboats}`);
   assert.ok(best.doubloon >= 3, `doubloon target windows must be >= 3, got ${best.doubloon}`);
+  assert.ok(best.spouterInn >= 3, `spouterInn targets windows must be >= 3, got ${best.spouterInn}`);
+  assert.ok(best.whale >= 3, `whale windows must be >= 3, got ${best.whale}`);
 });
 
 test('The White Whale: moves only in real play time, surfaces/sounds ~6 s, adds velocity at contact, counts hits only while surfaced, and never traps the ball (>= 20 seeds)', () => {
@@ -380,13 +403,14 @@ test('The White Whale: moves only in real play time, surfaces/sounds ~6 s, adds 
     assert.ok(b.y < pose.y - 30, `Ball must pass freely over sounded whale wake, got y=${b.y.toFixed(1)}`);
   }
 
-  // 4. Never traps the ball: over >= 20 seeds of bot play, no ball still > 3 s away from flipper/scoop/plunger, 0 resets
+  // 4. Never traps the ball: over >= 20 seeds of bot play, 0 autoNudge events near whale lane, maxStill <= 2.4 s, 0 resets
   for (let s = 1; s <= 20; s++) {
     const g = createGame('moby', 'calm', { seed: 400 + s });
     const bot = makeTableBot();
     const r = createRng(s * 31);
     const stillTime = Object.create(null);
     let maxStill = 0;
+    let whaleLaneAutoNudges = 0;
 
     const steps = Math.round(35 / STEP);
     for (let i = 0; i < steps; i++) {
@@ -396,7 +420,16 @@ test('The White Whale: moves only in real play time, surfaces/sounds ~6 s, adds 
         inp.pullAmount = 0.2 + r() * 0.7;
       }
       g.frameEvents = [];
-      stepFixed(g, inp);
+      const ev = stepFixed(g, inp);
+
+      for (const e of ev) {
+        if (e.kind === 'autoNudge') {
+          const bb = g.world.balls.find((x) => x.id === e.ballId);
+          if (!bb || (bb.y >= WHALE_LANE.cy - 110 && bb.y <= WHALE_LANE.cy + 110)) {
+            whaleLaneAutoNudges++;
+          }
+        }
+      }
 
       for (const b of g.world.balls) {
         if (b === g.world.plungerBall || b.scoopId || b.onFlipper || b.x > LANE_X - 6) {
@@ -412,7 +445,12 @@ test('The White Whale: moves only in real play time, surfaces/sounds ~6 s, adds 
         }
       }
     }
-    assert.ok(maxStill <= 3.0, `Seed ${400 + s}: ball still for ${maxStill.toFixed(2)} s (> 3 s)`);
+    assert.equal(
+      whaleLaneAutoNudges,
+      0,
+      `Seed ${400 + s}: expected 0 autoNudge events near whale lane, got ${whaleLaneAutoNudges}`,
+    );
+    assert.ok(maxStill <= 2.4, `Seed ${400 + s}: ball still for ${maxStill.toFixed(2)} s (> 2.4 s)`);
     assert.equal(g.world.resets, 0, `Seed ${400 + s}: expected 0 out-of-bounds resets, got ${g.world.resets}`);
   }
 });
@@ -816,9 +854,9 @@ test('Moby-Dick balance (two disjoint 40-seed whole-game Classic ranges + Calm f
     `classic moby B (501..540): drains=${rB.drains} outlane=${(rB.outlaneRatio * 100).toFixed(1)}% lifeMed=${rB.medianLife.toFixed(1)}s armed=${(rB.armedRatio * 100).toFixed(1)}% ranksMed=${rB.medianRanks}`,
   );
 
-  // Calm bot play: Moby finales/10m + score/min vs other 4 tables
-  const CALM_SEEDS = 10;
-  const CALM_MINS = 10;
+  // Calm bot play: EQUAL windows (8 seeds x 8 min) for ALL 5 tables so score/min comparison is unbiased!
+  const CALM_SEEDS = 8;
+  const CALM_MINS = 8;
   const mobyFinales = [];
   let mobyScoreSum = 0;
   for (let s = 201; s < 201 + CALM_SEEDS; s++) {
@@ -850,13 +888,11 @@ test('Moby-Dick balance (two disjoint 40-seed whole-game Classic ranges + Calm f
   const otherScores = {};
   for (const tid of ['lantern', 'tide', 'atlas', 'alice']) {
     let sum = 0;
-    const SEEDS = 6;
-    const MINS = 6;
-    for (let s = 201; s < 201 + SEEDS; s++) {
+    for (let s = 201; s < 201 + CALM_SEEDS; s++) {
       const g = createGame(tid, 'calm', { seed: s });
       const bot = makeTableBot();
       const r = createRng(s * 17);
-      const steps = Math.round((MINS * 60) / STEP);
+      const steps = Math.round((CALM_MINS * 60) / STEP);
       for (let i = 0; i < steps; i++) {
         const inp = bot(g);
         if (g.phase === 'ready') {
@@ -866,15 +902,15 @@ test('Moby-Dick balance (two disjoint 40-seed whole-game Classic ranges + Calm f
         g.frameEvents = [];
         stepFixed(g, inp);
       }
-      sum += g.score / MINS;
+      sum += g.score / CALM_MINS;
     }
-    otherScores[tid] = sum / SEEDS;
+    otherScores[tid] = sum / CALM_SEEDS;
   }
   const otherMean = (otherScores.lantern + otherScores.tide + otherScores.atlas + otherScores.alice) / 4;
   const scoreDev = Math.abs(mobyScorePerMin - otherMean) / otherMean;
 
   tCtx.diagnostic(
-    `calm (201..210): moby score/min=${mobyScorePerMin.toFixed(0)} vs others mean=${otherMean.toFixed(0)} (L=${otherScores.lantern.toFixed(0)}, T=${otherScores.tide.toFixed(0)}, A=${otherScores.atlas.toFixed(0)}, Al=${otherScores.alice.toFixed(0)}, dev=${(scoreDev * 100).toFixed(1)}%); moby finales/10m med=${mobyMedFinales.toFixed(2)} mean=${mobyMeanFinales.toFixed(2)}`,
+    `calm (201..${200 + CALM_SEEDS}, ${CALM_MINS}m each): moby score/min=${mobyScorePerMin.toFixed(0)} vs others mean=${otherMean.toFixed(0)} (L=${otherScores.lantern.toFixed(0)}, T=${otherScores.tide.toFixed(0)}, A=${otherScores.atlas.toFixed(0)}, Al=${otherScores.alice.toFixed(0)}, dev=${(scoreDev * 100).toFixed(1)}%); moby finales/10m med=${mobyMedFinales.toFixed(2)} mean=${mobyMeanFinales.toFixed(2)}`,
   );
 
   for (const [label, res] of [

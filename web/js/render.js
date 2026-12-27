@@ -43,6 +43,7 @@ import {
   drawMobyRampsOverlay,
   drawMobyBumperBody,
   drawMobySaucer,
+  drawMobySpouterSign,
   drawMobyDynamic,
 } from './tables/moby-draw.js';
 import { t, formatScore } from './i18n.js';
@@ -1196,10 +1197,10 @@ export function createRenderer(canvas) {
       }
     }
     // Orbit entry arrow bezels
-    const leftOrbX = def.id === 'atlas' ? 52 : 66;
-    const leftOrbY = def.id === 'atlas' ? 378 : 300;
-    const rightOrbX = def.id === 'atlas' ? 458 : 444;
-    const rightOrbY = def.id === 'atlas' ? 316 : 300;
+    const leftOrbX = def.id === 'atlas' ? 52 : def.id === 'moby' ? 56 : 66;
+    const leftOrbY = def.id === 'atlas' ? 378 : def.id === 'moby' ? 344 : 300;
+    const rightOrbX = def.id === 'atlas' ? 458 : def.id === 'moby' ? 458 : 444;
+    const rightOrbY = def.id === 'atlas' ? 316 : def.id === 'moby' ? 324 : 300;
     drawArrowInsert(g, leftOrbX, leftOrbY, 11, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.38)', def.palette.accentSoft);
     drawArrowInsert(g, rightOrbX, rightOrbY, 11, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.38)', def.palette.accentSoft);
   }
@@ -1357,7 +1358,7 @@ export function createRenderer(canvas) {
         drawLitArrow(DOUBLOON_TARGET.x, DOUBLOON_TARGET.y + 38, 12, -Math.PI * 0.5, glowSpr, pulse, pal.warmGlow);
       }
       if (wants('whale') && ts.whaleSurfaced) {
-        drawLitArrow(ts.whaleX, ts.whaleY + 34, 12, -Math.PI * 0.5, seaGlowSprite, pulse, pal.ivory);
+        drawLitArrow(ts.whaleX, ts.whaleY + 38, 12, -Math.PI * 0.5, seaGlowSprite, pulse, pal.ivory);
       }
       if (wants('bumpers')) {
         for (const o of geo.circles) {
@@ -1376,10 +1377,10 @@ export function createRenderer(canvas) {
       (def.id === 'tide' && !ts.highTide && !wants('kelpRamp')) ||
       (def.id === 'atlas' && ts.constellationLines === 4);
     if (orbitActive) {
-      const leftOrbX = def.id === 'atlas' ? 52 : 66;
-      const leftOrbY = def.id === 'atlas' ? 378 : 300;
-      const rightOrbX = def.id === 'atlas' ? 458 : 444;
-      const rightOrbY = def.id === 'atlas' ? 316 : 300;
+      const leftOrbX = def.id === 'atlas' ? 52 : def.id === 'moby' ? 56 : 66;
+      const leftOrbY = def.id === 'atlas' ? 378 : def.id === 'moby' ? 344 : 300;
+      const rightOrbX = def.id === 'atlas' ? 458 : def.id === 'moby' ? 458 : 444;
+      const rightOrbY = def.id === 'atlas' ? 316 : def.id === 'moby' ? 324 : 300;
       drawLitArrow(leftOrbX, leftOrbY, 11, -Math.PI * 0.5, orbSpr, pulse * 0.9, pal.warmGlow);
       drawLitArrow(rightOrbX, rightOrbY, 11, -Math.PI * 0.5, orbSpr, pulseAlt * 0.9, pal.accent);
     }
@@ -1593,9 +1594,13 @@ export function createRenderer(canvas) {
       g.restore();
     };
 
+    if (def.id === 'moby') {
+      drawMobySpouterSign(g, geo.standTargets, game.tableState.spouterLit, targetFlash, pal, glowSprites);
+    }
     for (const tg of geo.standTargets) {
       if (game.world.hiddenTargets && game.world.hiddenTargets[tg.id]) continue;
       if (def.id === 'alice' && tg.bank === 'whiteRabbit') continue; // drawn as storybook White Rabbit in alice-draw.js
+      if (def.id === 'moby' && tg.bank === 'spouterInn') continue; // drawn as Spouter-Inn tavern sign in moby-draw.js
       const lit = !!bankState[tg.id];
       const fl = targetFlash[tg.id] || 0;
       drawTargetBlock(tg.a, tg.b, lit, false, fl, false);

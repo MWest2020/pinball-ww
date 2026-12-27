@@ -284,7 +284,7 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
         ts.jackpotValue = 1000 + boost;
         ts.multiballSaverLeft = 10.0; // ~10 s multiball ball saver
         ts.lockBoosted = false;
-        const needed = Math.max(0, 3 - game.world.balls.length);
+        const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
         addScore(3150 + boost);
         emitLabel('label.multiball', 3150 + boost, 254, 340);

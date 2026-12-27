@@ -119,7 +119,7 @@ export const STRINGS = Object.freeze({
     'mission.moby.startMode': 'Shoot Whaleboats Saucer to start',
     'mission.moby.startFinale': 'Shoot Whaleboats for Finale!',
     'mission.moby.finale.title': 'The Chase — Third Day',
-    'mission.moby.finale.goal': 'Whale & Doubloon for Jackpots!',
+    'mission.moby.finale.goal': 'Alternate Whale & Doubloon!',
 
     'hud.score': 'Score',
     'hud.ball': 'Ball',
@@ -246,6 +246,7 @@ export const STRINGS = Object.freeze({
     'label.corposants': "St Elmo's Fire!",
     'label.spouterBonus': 'Spouter-Inn signed on',
     'label.gamFleetClassic': 'All 8 ships met — save & extra ball!',
+    'label.gamFleetBonus': 'All 8 ships met — Grand Gam & save!',
     'label.gamFleetCalm': 'All 8 ships met — Grand Gam!',
     'label.gamSave': 'Gam fleet save',
 
@@ -378,7 +379,7 @@ export const STRINGS = Object.freeze({
     'mission.moby.startMode': 'Schiet Sloepschotel om te starten',
     'mission.moby.startFinale': 'Schiet Sloepschotel voor Finale!',
     'mission.moby.finale.title': 'De Jacht — Derde Dag',
-    'mission.moby.finale.goal': 'Walvis & Dubloen voor Jackpots!',
+    'mission.moby.finale.goal': 'Wissel Walvis & Dubloen af!',
 
     'hud.score': 'Score',
     'hud.ball': 'Bal',
@@ -505,6 +506,7 @@ export const STRINGS = Object.freeze({
     'label.corposants': 'Sint-Elmusvuur!',
     'label.spouterBonus': 'Aangemonsterd in Spouter-Inn',
     'label.gamFleetClassic': 'Alle 8 schepen — redder & extra bal!',
+    'label.gamFleetBonus': 'Alle 8 schepen — Grote Gam & redder!',
     'label.gamFleetCalm': 'Alle 8 schepen ontmoet — Grote Gam!',
     'label.gamSave': 'Scheepsredder',
 

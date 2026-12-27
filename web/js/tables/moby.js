@@ -9,26 +9,30 @@
 // left saucer (3 locks -> 3-ball Whaleboats Multiball), St Elmo's Fire corposant bumpers, Spouter-Inn targets,
 // rope-and-whalebone lower third, and rising centre post during the Finale ball saver.
 
-import { buildTableGeo, sampleCubic } from './common.js';
-import { STEP, R, XC, closestOnSeg } from '../physics.js';
+import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
+import { STEP, R, XC, ARCH, closestOnSeg } from '../physics.js';
 
 export const WHALE_SURFACE_TIME = 6.0; // seconds of real play surfaced
 export const WHALE_SOUND_TIME = 6.0; // seconds of real play sounded (diving)
 export const WHALE_RANK5_DIVE = 1.2; // brief dive after a Rank 5 hit so whale surfaces in a new place
+export const WHALE_FINALE_DIVE = 1.4; // brief dive after a Finale hit so whale crosses from a fresh side
 export const WHALE_MAX_SPEED = 60.0; // hard design ceiling (u/s)
-export const WHALE_HALF_LEN = 25.0; // half segment length (total hump length 74 u)
-export const WHALE_RADIUS = 12.0; // capsule radius (thickness 24 u)
+export const WHALE_HALF_LEN = 47.0; // half segment length (total grand whale length 130 u)
+export const WHALE_RADIUS = 18.0; // capsule radius (thickness 36 u -> ~130x36 u)
 
 export const WHALE_LANE = Object.freeze({
-  cx: 216,
-  cy: 432,
-  halfSpan: 66, // wx in [150, 282] -> tips in [113, 319], >= 60 u clear of all walls/bumpers/targets!
-  archLift: 14, // gentle curved sea swell: y = 418 at centre, 432 at ends
-  omega: 0.78, // peak speed = 66 * 0.78 = 51.48 u/s (strictly <= 60 u/s)
+  cx: 234,
+  cy: 422,
+  halfSpan: 64, // wx in [170, 298] -> tips [123, 345], outer [105, 363] -> >= 61 u clear of ALL walls/bumpers/targets/saucer!
+  archLift: 10, // gentle curved sea swell: y = 412 at centre, 422 at ends
+  omega: 0.78, // peak speed = 64 * 0.78 = 49.92 u/s (strictly <= 60 u/s)
+  finaleOmega: 0.90, // full-lane Finale crossing speed = 64 * 0.90 = 57.60 u/s (strictly <= 60 u/s)
 });
 
 // 3 distinct surfacing zones across the sea lane so each surfacing starts in a new place
 export const WHALE_ZONES = Object.freeze([-1.15, 0.0, 1.15]);
+// Finale full-lane crossing entry phases (left end -> crosses right, right end -> crosses left)
+const WHALE_FINALE_ZONES = Object.freeze([-1.42, 1.42]);
 
 export const SPOUTER_IDS = Object.freeze(['SI1', 'SI2', 'SI3']);
 
@@ -59,23 +63,26 @@ export const DOUBLOON_TARGET = Object.freeze({
   id: 'doubloon',
   bank: 'doubloon',
   x: XC,
-  y: 536,
+  y: 542,
   r: 14.0,
   e: 0.50,
 });
 
-/** Compute whale centre, velocity, orientation and capsule endpoints at continuous phase `p`. */
-export function whalePoseAt(p) {
+/** Compute whale centre, velocity, orientation, smooth turnaround facing, and capsule endpoints at continuous phase `p`. */
+export function whalePoseAt(p, omega = WHALE_LANE.omega) {
   const sinP = Math.sin(p);
   const cosP = Math.cos(p);
   const x = WHALE_LANE.cx + WHALE_LANE.halfSpan * sinP;
   const y = WHALE_LANE.cy - WHALE_LANE.archLift * cosP;
-  const vx = WHALE_LANE.halfSpan * WHALE_LANE.omega * cosP;
-  const vy = WHALE_LANE.archLift * WHALE_LANE.omega * sinP;
+  const vx = WHALE_LANE.halfSpan * omega * cosP;
+  const vy = WHALE_LANE.archLift * omega * sinP;
   // Smooth gentle pitch along the sea swell (stays cleanly horizontal-ish even at turnarounds)
   const ang = Math.atan2(WHALE_LANE.archLift * sinP, WHALE_LANE.halfSpan);
   const ux = Math.cos(ang);
   const uy = Math.sin(ang);
+  // Smooth turnaround facing in [-1, 1] across |cosP| < 0.34 (no 1-frame 180 deg snap!)
+  const clamped = Math.max(-1, Math.min(1, cosP / 0.34));
+  const facing = Math.sin(clamped * Math.PI * 0.5);
   return {
     x,
     y,
@@ -83,6 +90,7 @@ export function whalePoseAt(p) {
     vy,
     ang,
     dir: cosP >= 0 ? 1 : -1,
+    facing,
     ax: x - ux * WHALE_HALF_LEN,
     ay: y - uy * WHALE_HALF_LEN,
     bx: x + ux * WHALE_HALF_LEN,
@@ -91,13 +99,14 @@ export function whalePoseAt(p) {
 }
 
 function makeMastheadRampPts() {
-  // Tall right-side Masthead Ramp climbing to the Crow's Nest at the top-right,
-  // 100% clear of bumpers (x<=265), top lanes (x<=322), whale sea lane (x<=319), saucer & targets!
-  // Enters at [368, 434] (crisp mid-late left-flipper shot), climbs to Crow's Nest crest [382, 186],
-  // loops tightly to [436, 224], and descends cleanly along the outer right into the right inlane [422, 668].
-  const up = sampleCubic([368, 434], [376, 344], [386, 250], [382, 186], 10);
-  const nest = sampleCubic([382, 186], [384, 152], [434, 166], [438, 228], 10);
-  const down = sampleCubic([438, 228], [442, 374], [434, 520], [422, 668], 12);
+  // Tall right-side Masthead Ramp climbing to the Crow's Nest, routed cleanly INSIDE of the right Gam Orbit
+  // (down-leg right rail x<=428 vs right orbit inner wall x=434 & right orbit lane x=439..480 -> 0% overlap!),
+  // 100% clear of bumpers (x<=273), Doubloon, and Whaleboats saucer, with wide R~31 u Crow's Nest loop.
+  // Enters at [340, 434] aligned with left-flipper shots (>= 4-5 cradle windows), climbs to [342, 212],
+  // loops cleanly around the Crow's Nest [342, 152] -> [402, 156] -> [402, 234], and returns to right inlane [412, 668].
+  const up = sampleCubic([340, 434], [348, 358], [346, 282], [342, 212], 10);
+  const nest = sampleCubic([342, 212], [342, 152], [402, 156], [402, 234], 12);
+  const down = sampleCubic([402, 234], [402, 384], [406, 526], [412, 668], 12);
   return [...up, ...nest.slice(1), ...down.slice(1)];
 }
 
@@ -117,11 +126,11 @@ export const MOBY_TABLE = {
     Object.freeze([0.62, 0.80]), // lane 0 (left)
   ]),
   palette: {
-    // Dawn on the open Atlantic: slate-green & storm-grey sea, sail-canvas cream, tar black, whalebone ivory, rust red, old brass
-    bgTop: '#132428',
-    bgMid: '#1a2f34',
-    bgBot: '#112024',
-    vignette: 'rgba(8, 14, 16, 0.40)',
+    // Dawn on the open Atlantic: warm dawn horizon fading to slate-green sea, sail-canvas cream, tar black, whalebone ivory, rust red, old brass
+    bgTop: '#243a3e',
+    bgMid: '#1d363b',
+    bgBot: '#132428',
+    vignette: 'rgba(10, 18, 20, 0.34)',
     wood: '#28211b', // weathered dark ship oak / tar timber
     woodEdge: '#b89048', // old nautical brass
     wall: '#d6ccb4', // carved whalebone ivory & hemp rope
@@ -150,70 +159,90 @@ export const MOBY_TABLE = {
     waterLine: 'rgba(180, 214, 218, 0.16)',
   },
   spec: {
-    // 3 upper top rollover lanes (clean monotonic skill-shot bands)
+    // 3 upper top rollover lanes (clean monotonic skill-shot bands, 0 dead spots)
     topLanes: {
       xs: [172, 222, 272, 322],
       y0s: [146, 158, 170, 182],
       y1: 214,
       sensorY: 194,
     },
-    // Own distinct lower third: pivotX=144, pivotY=870, len=92.6, rest=0.51, up=-0.42
-    flippers: { pivotX: 144, pivotY: 870, len: 92.6, rest: 0.51, up: -0.42 },
+    // Own distinct lower third: pivotX=144.5, pivotY=870, len=92.6, rest=0.51, up=-0.42
+    flippers: { pivotX: 144.5, pivotY: 870, len: 92.6, rest: 0.51, up: -0.42 },
     // Rope-and-whalebone curved inlanes; >= 31 u outlane channel (63.0 - 2.8 - 28 = 32.2 u; post clearance 31.5 u)
-    inlane: { topY: 650, midY: 814, endX: 135, endY: 852, curved: true, outX: 63.0, guideT: 2.8, postR: 3.5, postE: 0.17 },
+    inlane: { topY: 650, midY: 814, endX: 136.5, endY: 852, curved: true, outX: 63.0, guideT: 2.8, postR: 3.5, postE: 0.17 },
     // Distinct angled whalebone-and-rope slingshots
     sling: { a: [123, 676], b: [123, 756], c: [160, 786], upTilt: 0.88, rounded: false },
     // Faceted ship-hull tar-and-brass apron
     apron: { leftPts: [[22, 848], [94, 922], [174, 980]] },
-    // Calibrated outer-wall wave deflectors above outlanes (keeps outlane share squarely ~45-48% & ball life >= 50 s)
+    // Real aimable Gam Orbit entrance & return inner guide walls + calibrated outer-wall wave deflectors above outlanes
     walls: [
-      { a: [22, 560], b: [46.5, 592], kind: 'guide', t: 4.0, e: 0.25 },
-      { a: [46.5, 592], b: [22, 634], kind: 'guide', t: 4.0, e: 0.46 },
-      { a: [486, 560], b: [461.5, 592], kind: 'guide', t: 4.0, e: 0.25 },
-      { a: [461.5, 592], b: [486, 634], kind: 'guide', t: 4.0, e: 0.46 },
+      // Left Gam Orbit flared entrance inner wall (channel ~49-61 u wide; >= 67 u clear of whale!)
+      { a: [94, 336], b: [82, 274], kind: 'guide', t: 5.0, e: 0.24, mu: 0.004 },
+      // Right Gam Orbit return / entrance inner wall (channel ~41-45 u wide; cleanly RIGHT of Masthead Ramp!)
+      { a: [434, 224], b: [430, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
+      // Outer-wall wave deflectors above outlanes
+      { a: [22, 560], b: [52.0, 592], kind: 'guide', t: 4.0, e: 0.24 },
+      { a: [52.0, 592], b: [22, 634], kind: 'guide', t: 4.0, e: 0.46 },
+      { a: [486, 560], b: [456.0, 592], kind: 'guide', t: 4.0, e: 0.24 },
+      { a: [456.0, 592], b: [486, 634], kind: 'guide', t: 4.0, e: 0.46 },
+    ],
+    curves: [
+      // Left Gam Orbit inner arch curve (r = 198 concentric with top arch)
+      { pts: sampleArc(ARCH.cx, ARCH.cy, 198, Math.PI, Math.PI * 1.19, 12), t: 5.0, e: 0.20, mu: 0.004 },
+      // Right Gam Orbit inner arch curve curving smoothly into the right orbit return lane
+      {
+        pts: sampleCubic([422, 146], [431, 168], [434, 194], [434, 224], 8),
+        t: 4.8,
+        e: 0.20,
+        mu: 0.004,
+      },
     ],
     posts: [
+      // Gam Orbit lane rounded mouth & arch posts
+      [94, 336, 5.5, 0.34, 'gam-left-mouth'],
+      [116.3, 162.7, 5.0, 0.30, 'gam-left-top'],
+      [422, 146, 5.0, 0.30, 'gam-right-top'],
+      [430, 304, 5.5, 0.34, 'gam-right-mouth'],
       // Rising brass/whalebone centre post between flippers (active ONLY during Finale ball saver!)
       CENTRE_POST,
     ],
     // Centre mainmast Doubloon circular target
     targetCircles: [DOUBLOON_TARGET],
-    // 3 St Elmo's Fire (corposant) pop bumpers — cleanly above whale sea lane (y<=340 vs whale top 406 -> >= 66 u clear!)
-    // and cleanly left of Masthead Ramp (x<=265 vs ramp left rail 344 -> >= 79 u clear!)
+    // 3 St Elmo's Fire (corposant) pop bumpers — >= 64 u clear above whale sea lane and >= 61 u left of Masthead Ramp!
     bumpers: [
-      { x: 160, y: 272, r: 18.5, kick: 720 },
-      { x: 246, y: 262, r: 18.5, kick: 720 },
-      { x: 206, y: 322, r: 18.0, kick: 700 },
+      { x: 168, y: 262, r: 18.5, kick: 720 },
+      { x: 254, y: 254, r: 18.5, kick: 720 },
+      { x: 214, y: 312, r: 18.0, kick: 700 },
     ],
-    // 3 Spouter-Inn stand-up targets along the mid-left wall (cleanly >= 69 u clear of whale leftmost tip x>=113!)
+    // 3 Spouter-Inn stand-up targets along the mid-left wall (>= 62 u clear of grand whale leftmost tip!)
     standTargets: [
-      { id: 'SI1', bank: 'spouterInn', a: [38, 428], b: [34, 464] },
-      { id: 'SI2', bank: 'spouterInn', a: [36, 470], b: [32, 506] },
-      { id: 'SI3', bank: 'spouterInn', a: [34, 512], b: [30, 548] },
+      { id: 'SI1', bank: 'spouterInn', a: [38, 436], b: [35, 470] },
+      { id: 'SI2', bank: 'spouterInn', a: [36, 476], b: [33, 510] },
+      { id: 'SI3', bank: 'spouterInn', a: [34, 516], b: [31, 550] },
     ],
     dropTargets: [],
-    // Lower the Boats saucer on the left (locks 3 balls -> 3-ball Whaleboats Multiball; also mode-start saucer)
+    // Lower the Boats saucer on the left (>= 81 u clear of grand whale; locks 3 balls -> 3-ball Whaleboats Multiball)
     scoops: [
       {
         id: 'whaleboats',
-        x: 132,
-        y: 526,
+        x: 120,
+        y: 542,
         r: 20.5,
         holdTime: 0.72,
-        ejectVx: 230,
-        ejectVy: 275,
+        ejectVx: 235,
+        ejectVy: 270,
       },
     ],
     spinners: [],
     rollovers: [],
-    // Tall right-side Masthead Ramp to the Crow's Nest
+    // Tall right-side Masthead Ramp to the Crow's Nest (return rail cleanly left of right Gam Orbit!)
     ramps: [
       {
         id: 'mastheadRamp',
         pts: makeMastheadRampPts(),
-        halfWidth: 24,
-        apex: 0.34,
-        minSpeed: 210,
+        halfWidth: 26,
+        apex: 0.36,
+        minSpeed: 185,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 320,
@@ -221,12 +250,12 @@ export const MOBY_TABLE = {
     ],
   },
   // Visual Crow's Nest crest position atop the Masthead Ramp
-  crowsNest: Object.freeze({ x: 404, y: 174 }),
-  // Visual Sighting Ladder (3 brass porthole rungs climbing beside Masthead Ramp)
+  crowsNest: Object.freeze({ x: 372, y: 174 }),
+  // Visual Sighting Ladder (3 brass porthole rungs shifted cleanly left of Masthead Ramp chevrons)
   sightingLadder: Object.freeze([
-    Object.freeze({ x: 344, y: 540 }),
-    Object.freeze({ x: 348, y: 506 }),
-    Object.freeze({ x: 352, y: 472 }),
+    Object.freeze({ x: 308, y: 536 }),
+    Object.freeze({ x: 312, y: 502 }),
+    Object.freeze({ x: 316, y: 468 }),
   ]),
   // 8 Ship Flag inserts arcing gracefully along the Gam Orbit upper sea
   gamFlagPositions: Object.freeze(
@@ -235,8 +264,8 @@ export const MOBY_TABLE = {
       return Object.freeze({
         id,
         index: i,
-        x: Math.round((280 + Math.cos(a) * 204) * 10) / 10,
-        y: Math.round((274 + Math.sin(a) * 204) * 10) / 10,
+        x: Math.round((280 + Math.cos(a) * 224) * 10) / 10,
+        y: Math.round((274 + Math.sin(a) * 224) * 10) / 10,
       });
     }),
   ),
@@ -256,10 +285,13 @@ export function createMobyState() {
     whalePhase: WHALE_ZONES[1],
     whaleX: initPose.x,
     whaleY: initPose.y,
-    whaleVx: initPose.vx,
-    whaleVy: initPose.vy,
+    whaleVx: 0,
+    whaleVy: 0,
     whaleAng: initPose.ang,
     whaleDir: initPose.dir,
+    whaleFacing: initPose.facing,
+    whaleCoast: 0,
+    whaleFinaleSide: 0,
     whaleAx: initPose.ax,
     whaleAy: initPose.ay,
     whaleBx: initPose.bx,
@@ -275,7 +307,7 @@ export function createMobyState() {
     // Masthead Ramp sightings & Doubloon Jackpot
     sightings: 0, // 0..3; 3 lights the Doubloon
     doubloonLit: false,
-    doubloonJackpot: 550, // grows with every whale hit!
+    doubloonJackpot: 650, // grows with every whale hit!
     doubloonJackpotsScored: 0,
 
     // Gam Orbit (8 ships from the book) & earned outlane save
@@ -283,6 +315,7 @@ export function createMobyState() {
     gamFlagsCount: 0,
     gamCompleted: 0,
     lastGamShip: null,
+    gamBannerTimer: 0,
     gamSaveLit: false,
     gamSaveTimer: 0,
 
@@ -291,7 +324,7 @@ export function createMobyState() {
     multiball: false, // true during Whaleboats 3-ball OR Finale 2-ball (for 10 s saver)
     whaleMultiball: false, // true ONLY during 3-lock Whaleboats Multiball
     multiballSaverLeft: 0,
-    multiballJackpot: 360, // grows with whale hits & jackpots
+    multiballJackpot: 500, // grows with whale hits & jackpots
     multiballJackpotsScored: 0,
 
     // St Elmo's Fire (3 corposant bumpers)
@@ -343,7 +376,9 @@ function syncWhaleCapsule(game) {
         vy: ts.whaleVy,
         e: 0.56,
         mu: 0.03,
-        cooldown: 0.25,
+        minVin: 42,
+        cooldown: 0.6,
+        globalCooldown: true,
         active: ts.whaleSurfaced,
       },
     ];
@@ -365,6 +400,7 @@ function applyWhalePose(ts, pose) {
   ts.whaleVy = pose.vy;
   ts.whaleAng = pose.ang;
   ts.whaleDir = pose.dir;
+  ts.whaleFacing = pose.facing;
   ts.whaleAx = pose.ax;
   ts.whaleAy = pose.ay;
   ts.whaleBx = pose.bx;
@@ -376,7 +412,7 @@ export function stepMobyTable(game, events) {
   const isRealPlay = game.phase === 'playing' && !game.tilted;
 
   // 1. Earned outlane save timer & physics sync (Classic mode, earned by completing the Gam flags)
-  if (ts.gamSaveTimer > 0) {
+  if (isRealPlay && ts.gamSaveTimer > 0) {
     ts.gamSaveTimer = Math.max(0, ts.gamSaveTimer - STEP);
     if (ts.gamSaveTimer === 0) ts.gamSaveLit = false;
   }
@@ -404,64 +440,131 @@ export function stepMobyTable(game, events) {
   ts.centrePostUp = game.world.hiddenCircles[CENTRE_POST.id] === false;
 
   // 3. The White Whale: moves, surfaces (~6 s), and sounds (~6 s) in REAL-PLAY TIME ONLY!
+  // During "The Chase — Third Day" Finale, the whale crosses the full sea lane continuously until struck.
+  const isFinale = !!(game.missions && game.missions.phase === 'finale');
+  const activeOmega = isFinale ? WHALE_LANE.finaleOmega : WHALE_LANE.omega;
+  if (isRealPlay && ts.gamBannerTimer > 0) {
+    ts.gamBannerTimer = Math.max(0, ts.gamBannerTimer - STEP);
+  }
   if (isRealPlay) {
     if (ts.whaleSpoutTimer > 0) ts.whaleSpoutTimer = Math.max(0, ts.whaleSpoutTimer - STEP);
     if (ts.whaleRollTimer > 0) ts.whaleRollTimer = Math.max(0, ts.whaleRollTimer - STEP);
 
     if (ts.whaleSurfaced) {
-      ts.whalePhase += WHALE_LANE.omega * STEP;
+      ts.whaleCoast = 1.0;
+      ts.whalePhase += activeOmega * STEP;
       if (ts.whalePhase > Math.PI * 2) ts.whalePhase -= Math.PI * 2;
-      applyWhalePose(ts, whalePoseAt(ts.whalePhase));
+      applyWhalePose(ts, whalePoseAt(ts.whalePhase, activeOmega));
 
-      ts.whaleTimer -= STEP;
-      if (ts.whaleTimer <= 0) {
-        // Sound (dive) cleanly for ~6 s — leaves a fading wake; ball passes freely over where it was
-        ts.whaleSurfaced = false;
-        ts.whaleTimer = WHALE_SOUND_TIME;
-        ts.wakeX = ts.whaleX;
-        ts.wakeY = ts.whaleY;
-        ts.wakeAge = 0;
-        events.push({ kind: 'whaleSound', x: ts.whaleX, y: ts.whaleY });
+      if (!isFinale) {
+        ts.whaleTimer -= STEP;
+        if (ts.whaleTimer <= 0) {
+          // Sound (dive) cleanly for ~6 s — leaves a fading wake; ball passes freely over where it was
+          ts.whaleSurfaced = false;
+          ts.whaleCoast = 0;
+          ts.whaleVx = 0;
+          ts.whaleVy = 0;
+          ts.whaleTimer = WHALE_SOUND_TIME;
+          ts.wakeX = ts.whaleX;
+          ts.wakeY = ts.whaleY;
+          ts.wakeAge = 0;
+          events.push({ kind: 'whaleSound', x: ts.whaleX, y: ts.whaleY });
+        }
       }
     } else {
+      ts.whaleVx = 0;
+      ts.whaleVy = 0;
+      ts.whaleCoast = 0;
       ts.wakeAge += STEP;
       if (ts.whaleWantSurface) {
         ts.whaleTimer = Math.min(ts.whaleTimer, 0.25);
       }
       ts.whaleTimer -= STEP;
       if (ts.whaleTimer <= 0) {
-        // Pick a NEW surfacing zone (always different from last zone, and never overlapping a ball!)
-        let chosenZone = -1;
-        let chosenPose = null;
-        for (let offset = 1; offset <= WHALE_ZONES.length; offset++) {
-          const z = (ts.whaleZone + offset) % WHALE_ZONES.length;
-          const pose = whalePoseAt(WHALE_ZONES[z]);
-          if (!isBallNearCapsule(game.world.balls, pose.ax, pose.ay, pose.bx, pose.by, WHALE_RADIUS, 12)) {
-            chosenZone = z;
-            chosenPose = pose;
-            break;
+        if (isFinale) {
+          // Finale: surface at the opposite end of the sea lane so the whale crosses the FULL lane!
+          let chosenPose = null;
+          let chosenPhase = null;
+          for (let tries = 0; tries < WHALE_FINALE_ZONES.length; tries++) {
+            const sideIdx = (ts.whaleFinaleSide + tries) % WHALE_FINALE_ZONES.length;
+            const phase = WHALE_FINALE_ZONES[sideIdx];
+            const pose = whalePoseAt(phase, WHALE_LANE.finaleOmega);
+            if (!isBallNearCapsule(game.world.balls, pose.ax, pose.ay, pose.bx, pose.by, WHALE_RADIUS, 12)) {
+              ts.whaleFinaleSide = (sideIdx + 1) % WHALE_FINALE_ZONES.length;
+              chosenPhase = phase;
+              chosenPose = pose;
+              break;
+            }
+          }
+          if (chosenPose) {
+            ts.whalePhase = chosenPhase;
+            applyWhalePose(ts, chosenPose);
+            ts.whaleCoast = 1.0;
+            ts.whaleSurfaced = true;
+            ts.whaleWantSurface = false;
+            ts.whaleTimer = WHALE_SURFACE_TIME;
+            ts.whaleSpoutTimer = 1.6;
+            events.push({ kind: 'whaleSurface', x: ts.whaleX, y: ts.whaleY });
+          } else {
+            ts.whaleTimer = 0.15;
+          }
+        } else {
+          // Pick a NEW surfacing zone (always different from last zone, and never overlapping a ball!)
+          let chosenZone = -1;
+          let chosenPose = null;
+          for (let offset = 1; offset <= WHALE_ZONES.length; offset++) {
+            const z = (ts.whaleZone + offset) % WHALE_ZONES.length;
+            const pose = whalePoseAt(WHALE_ZONES[z], WHALE_LANE.omega);
+            if (!isBallNearCapsule(game.world.balls, pose.ax, pose.ay, pose.bx, pose.by, WHALE_RADIUS, 12)) {
+              chosenZone = z;
+              chosenPose = pose;
+              break;
+            }
+          }
+          if (chosenZone >= 0 && chosenPose) {
+            ts.whaleZone = chosenZone;
+            ts.whalePhase = WHALE_ZONES[chosenZone];
+            applyWhalePose(ts, chosenPose);
+            ts.whaleCoast = 1.0;
+            ts.whaleSurfaced = true;
+            ts.whaleWantSurface = false;
+            ts.whaleTimer = WHALE_SURFACE_TIME;
+            ts.whaleSpoutTimer = 1.6;
+            events.push({ kind: 'whaleSurface', x: ts.whaleX, y: ts.whaleY });
+          } else {
+            // All zones momentarily occupied by balls — defer briefly
+            ts.whaleTimer = 0.15;
           }
         }
-        if (chosenZone >= 0 && chosenPose) {
-          ts.whaleZone = chosenZone;
-          ts.whalePhase = WHALE_ZONES[chosenZone];
-          applyWhalePose(ts, chosenPose);
-          ts.whaleSurfaced = true;
-          ts.whaleWantSurface = false;
-          ts.whaleTimer = WHALE_SURFACE_TIME;
-          ts.whaleSpoutTimer = 1.6;
-          events.push({ kind: 'whaleSurface', x: ts.whaleX, y: ts.whaleY });
-        } else {
-          // All zones momentarily occupied by balls — defer briefly
-          ts.whaleTimer = 0.15;
-        }
       }
+    }
+  } else {
+    // Outside real play (plunger, returning, tilt): zero physics velocity immediately and ease smoothly to a stop
+    ts.whaleVx = 0;
+    ts.whaleVy = 0;
+    if (ts.whaleSurfaced && ts.whaleCoast > 0) {
+      ts.whaleCoast = Math.max(0, ts.whaleCoast - STEP * 2.5);
+      ts.whalePhase += activeOmega * ts.whaleCoast * STEP;
+      if (ts.whalePhase > Math.PI * 2) ts.whalePhase -= Math.PI * 2;
+      const easedPose = whalePoseAt(ts.whalePhase, activeOmega);
+      applyWhalePose(ts, easedPose);
+      ts.whaleVx = 0;
+      ts.whaleVy = 0;
     }
   }
   syncWhaleCapsule(game);
 
-  // 4. St Elmo's Fire corposant bank gentle reset after all 3 glow
-  if (ts.corposantResetTimer > 0) {
+  // 4. St Elmo's Fire corposant bank: sync lights strictly to Rank 4 ("The Candles") while active
+  const isRank4 =
+    game.missions &&
+    game.missions.phase === 'active' &&
+    game.missions.rankIndex === 3;
+  if (isRank4) {
+    ts.corposantResetTimer = 0;
+    for (let i = 0; i < 3; i++) {
+      ts.corposantsLit[i] = game.missions.hitKeys.includes(String(i));
+    }
+  } else if (isRealPlay && ts.corposantResetTimer > 0) {
     ts.corposantResetTimer = Math.max(0, ts.corposantResetTimer - STEP);
     if (ts.corposantResetTimer === 0) {
       ts.corposantsLit[0] = false;
@@ -471,7 +574,7 @@ export function stepMobyTable(game, events) {
   }
 
   // 5. Spouter-Inn target bank gentle reset after all 3 hit
-  if (ts.spouterResetTimer > 0) {
+  if (isRealPlay && ts.spouterResetTimer > 0) {
     ts.spouterResetTimer = Math.max(0, ts.spouterResetTimer - STEP);
     if (ts.spouterResetTimer === 0) {
       for (const id of SPOUTER_IDS) ts.spouterLit[id] = false;
@@ -479,7 +582,7 @@ export function stepMobyTable(game, events) {
   }
 
   // 6. Multiball ball saver & end detection
-  if (ts.multiballSaverLeft > 0) {
+  if (isRealPlay && ts.multiballSaverLeft > 0) {
     ts.multiballSaverLeft = Math.max(0, ts.multiballSaverLeft - STEP);
   }
   if ((ts.multiball || ts.whaleMultiball) && game.world.balls.length <= 1 && game.pendingLaunches === 0) {
@@ -487,7 +590,7 @@ export function stepMobyTable(game, events) {
     if (ts.whaleMultiball) {
       ts.whaleMultiball = false;
       ts.locks = 0;
-      ts.multiballJackpot = 360;
+      ts.multiballJackpot = 500;
     }
   }
 
@@ -519,34 +622,34 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(24);
+    addScore(25);
     const idx = ev.index % 3;
     if (ts.corposantResetTimer <= 0) {
       ts.corposantsLit[idx] = true;
       if (ts.corposantsLit[0] && ts.corposantsLit[1] && ts.corposantsLit[2]) {
-        addScore(180);
+        addScore(200);
         ts.corposantResetTimer = 2.2;
-        emitLabel('label.corposants', 180, 206, 290, true);
+        emitLabel('label.corposants', 200, 206, 290, true);
         game.frameEvents.push({ kind: 'chime', step: 4 });
       }
     }
   } else if (ev.kind === 'sling') {
-    addScore(15);
+    addScore(16);
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
     ts.gamSaveLit = false;
     ts.gamSaveTimer = 0;
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
-    addScore(80);
-    emitLabel('label.gamSave', 80, ev.side === 'left' ? 110 : 398, 740);
+    addScore(90);
+    emitLabel('label.gamSave', 90, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'target' && ev.bank === 'spouterInn') {
-    addScore(95);
+    addScore(100);
     ts.spouterLit[ev.id] = true;
     const allLit = SPOUTER_IDS.every((id) => ts.spouterLit[id]);
     if (allLit) {
-      addScore(220);
+      addScore(240);
       ts.spouterResetTimer = 0.8;
-      emitLabel('label.spouterBonus', 220, 128, 488, true);
+      emitLabel('label.spouterBonus', 240, 128, 488, true);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     } else {
       game.frameEvents.push({ kind: 'chime', step: 1 });
@@ -559,45 +662,57 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       ts.doubloonJackpotsScored++;
       ts.doubloonLit = false;
       ts.sightings = 0;
-      ts.doubloonJackpot = 550;
+      ts.doubloonJackpot = 650;
       emitLabel('label.doubloonJackpot', jp, DOUBLOON_TARGET.x, DOUBLOON_TARGET.y - 34, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(80);
-      emitLabel('label.doubloon', 80, DOUBLOON_TARGET.x, DOUBLOON_TARGET.y - 30);
+      addScore(90);
+      emitLabel('label.doubloon', 90, DOUBLOON_TARGET.x, DOUBLOON_TARGET.y - 30);
     }
   } else if (ev.kind === 'whaleHit') {
     // Sighting hits count ONLY while the white whale is surfaced!
-    if (!ts.whaleSurfaced) return;
+    if (!ts.whaleSurfaced) {
+      ev.rejected = true;
+      return;
+    }
+    ev.surfaced = true;
     ts.whaleHits++;
     ts.whaleSpoutTimer = 1.4;
     ts.whaleRollTimer = 0.9;
     // The doubloon jackpot (and multiball jackpot) grow with every whale hit!
-    ts.doubloonJackpot = Math.min(2000, ts.doubloonJackpot + 110);
-    ts.multiballJackpot = Math.min(1350, ts.multiballJackpot + 90);
+    ts.doubloonJackpot = Math.min(2200, ts.doubloonJackpot + 120);
+    ts.multiballJackpot = Math.min(1500, ts.multiballJackpot + 100);
     game.frameEvents.push({ kind: 'whaleSpout', x: ev.x, y: ev.y });
 
     if (ts.whaleMultiball) {
       const jp = ts.multiballJackpot;
       addScore(jp);
       ts.multiballJackpotsScored++;
-      ts.multiballJackpot = Math.min(1350, ts.multiballJackpot + 100);
-      emitLabel('label.whaleboatJackpot', jp, ts.whaleX, ts.whaleY - 34, true);
+      ts.multiballJackpot = Math.min(1500, ts.multiballJackpot + 100);
+      emitLabel('label.whaleboatJackpot', jp, ts.whaleX, ts.whaleY - 36, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(160);
-      emitLabel('label.whaleSighting', 160, ts.whaleX, ts.whaleY - 32);
+      addScore(400);
+      emitLabel('label.whaleSighting', 400, ts.whaleX, ts.whaleY - 36);
     }
 
-    // During Rank 5 ("The Chase"), the whale rolls, spouts and dives briefly so it surfaces in a NEW place each time!
-    if (game.missions && game.missions.phase === 'active' && game.missions.rankIndex === 4) {
+    // During Rank 5 ("The Chase") OR the Finale, the whale rolls, spouts and dives briefly so it never multi-scores!
+    const inFinale = game.missions && game.missions.phase === 'finale';
+    const inRank5 = game.missions && game.missions.phase === 'active' && game.missions.rankIndex === 4;
+    if (inRank5 || inFinale) {
       ts.whaleSurfaced = false;
-      ts.whaleTimer = WHALE_RANK5_DIVE;
+      ts.whaleCoast = 0;
+      ts.whaleVx = 0;
+      ts.whaleVy = 0;
+      ts.whaleTimer = inFinale ? WHALE_FINALE_DIVE : WHALE_RANK5_DIVE;
       ts.wakeX = ts.whaleX;
       ts.wakeY = ts.whaleY;
       ts.wakeAge = 0;
+      if (game.world.kinematicCapsules && game.world.kinematicCapsules[0]) {
+        game.world.kinematicCapsules[0].active = false;
+      }
     }
   } else if (ev.kind === 'ramp' && ev.id === 'mastheadRamp') {
     game.frameEvents.push({ kind: 'sighting' });
@@ -615,16 +730,16 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       const jp = ts.multiballJackpot;
       addScore(jp);
       ts.multiballJackpotsScored++;
-      ts.multiballJackpot = Math.min(1350, ts.multiballJackpot + 100);
+      ts.multiballJackpot = Math.min(1500, ts.multiballJackpot + 100);
       emitLabel('label.whaleboatJackpot', jp, 340, 260, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else if (justLitDoubloon) {
-      addScore(260);
-      emitLabel('label.doubloonLit', 260, 254, 480, true);
+      addScore(300);
+      emitLabel('label.doubloonLit', 300, 254, 480, true);
     } else {
-      addScore(210);
-      emitLabel('label.thereSheBlows', 210, 340, 250);
+      addScore(240);
+      emitLabel('label.thereSheBlows', 240, 340, 250);
     }
   } else if (ev.kind === 'orbit') {
     const idx = Math.min(GAM_SHIPS.length - 1, ts.gamFlagsCount);
@@ -632,7 +747,9 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
     ts.gamFlags[idx] = true;
     ts.gamFlagsCount++;
     ts.lastGamShip = shipId;
-    addScore(165);
+    ts.gamBannerTimer = 2.6;
+    addScore(180);
+    emitLabel(`ship.${shipId}`, 180, 254, 154);
 
     if (ts.gamFlagsCount >= GAM_SHIPS.length) {
       ts.gamCompleted++;
@@ -640,24 +757,34 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       if (game.mode === 'classic') {
         ts.gamSaveLit = true;
         ts.gamSaveTimer = 26.0;
-        game.grantExtraBall();
-        emitLabel('label.gamFleetClassic', 400, 254, 210, true);
-        addScore(400);
+        if (!game.extraBallEarned) {
+          game.grantExtraBall();
+          emitLabel('label.gamFleetClassic', 500, 254, 218, true);
+          addScore(500);
+        } else {
+          emitLabel('label.gamFleetBonus', 1200, 254, 218, true);
+          addScore(1200);
+        }
       } else {
-        addScore(700);
-        emitLabel('label.gamFleetCalm', 700, 254, 210, true);
+        addScore(850);
+        emitLabel('label.gamFleetCalm', 850, 254, 218, true);
       }
       for (let i = 0; i < ts.gamFlags.length; i++) ts.gamFlags[i] = false;
       ts.gamFlagsCount = 0;
       game.frameEvents.push({ kind: 'chime', step: 5 });
-    } else {
-      emitLabel(`ship.${shipId}`, 165, 254, 152);
     }
   } else if (ev.kind === 'scoop' && ev.id === 'whaleboats') {
     game.frameEvents.push({ kind: 'woodCreak' });
-    if (ts.whaleMultiball) {
-      addScore(140);
-      emitLabel('label.lowerAway', 140, ev.x + 28, ev.y - 26);
+    const finaleReady =
+      game.missions &&
+      game.missions.phase === 'readyStart' &&
+      game.missions.rankIndex >= 4;
+    if (finaleReady) {
+      // Finale starts on this saucer visit — do not lock a boat or start 3-ball Whaleboats Multiball!
+      addScore(160);
+    } else if (ts.whaleMultiball) {
+      addScore(160);
+      emitLabel('label.lowerAway', 160, ev.x + 28, ev.y - 26);
     } else {
       ts.locks = Math.min(3, ts.locks + 1);
       game.frameEvents.push({ kind: 'chime', step: ts.locks });
@@ -665,15 +792,15 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
         ts.multiball = true;
         ts.whaleMultiball = true;
         ts.multiballSaverLeft = 10.0;
-        ts.multiballJackpot = Math.max(360, ts.multiballJackpot);
-        const needed = Math.max(0, 3 - game.world.balls.length);
+        ts.multiballJackpot = Math.max(500, ts.multiballJackpot);
+        const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
-        addScore(400);
-        emitLabel('label.whaleboatsMultiball', 400, 254, 330, true);
+        addScore(500);
+        emitLabel('label.whaleboatsMultiball', 500, 254, 330, true);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
-        addScore(160);
-        emitLabel('label.boatLocked', 160, ev.x + 28, ev.y - 26);
+        addScore(180);
+        emitLabel('label.boatLocked', 180, ev.x + 28, ev.y - 26);
       }
     }
   }
