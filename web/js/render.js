@@ -46,6 +46,18 @@ import {
   drawMobySpouterSign,
   drawMobyDynamic,
 } from './tables/moby-draw.js';
+import {
+  drawEightyCabinetFrame,
+  drawEightyStaticBackdrop,
+  drawEightyCentreArt,
+  drawEightyStaticFeatures,
+  drawEightyRampsOverlay,
+  drawEightyBumperBody,
+  drawEightySaucer,
+  drawEightyReformTargets,
+  drawEightyDetourTargets,
+  drawEightyDynamic,
+} from './tables/eighty-draw.js';
 import { t, formatScore } from './i18n.js';
 
 // Tight cabinet bounds inside W x H so phone viewports fill cleanly without large empty bands
@@ -335,6 +347,10 @@ export function createRenderer(canvas) {
       drawMobyCabinetFrame(g, { x0: CAB_X0, y0: CAB_Y0, x1: CAB_X1, y1: CAB_Y1 }, def.palette);
       return;
     }
+    if (def.id === 'eighty') {
+      drawEightyCabinetFrame(g, { x0: CAB_X0, y0: CAB_Y0, x1: CAB_X1, y1: CAB_Y1 }, def.palette);
+      return;
+    }
     const pal = def.palette;
     const frameGrad = g.createLinearGradient(CAB_X0, CAB_Y0, CAB_X1, CAB_Y1);
     if (def.id === 'lantern') {
@@ -391,6 +407,10 @@ export function createRenderer(canvas) {
     }
     if (def.id === 'moby') {
       drawMobyCentreArt(g, pal);
+      return;
+    }
+    if (def.id === 'eighty') {
+      drawEightyCentreArt(g, pal);
       return;
     }
 
@@ -651,6 +671,8 @@ export function createRenderer(canvas) {
       drawAliceStaticBackdrop(sctx, def, imgRec);
     } else if (def.id === 'moby') {
       drawMobyStaticBackdrop(sctx, def, imgRec);
+    } else if (def.id === 'eighty') {
+      drawEightyStaticBackdrop(sctx, def, imgRec);
     } else {
       const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
       fieldGrad.addColorStop(0, pal.bgTop);
@@ -736,6 +758,8 @@ export function createRenderer(canvas) {
       drawAliceStaticFeatures(sctx, def);
     } else if (def.id === 'moby') {
       drawMobyStaticFeatures(sctx, def, geo);
+    } else if (def.id === 'eighty') {
+      drawEightyStaticFeatures(sctx, def, geo);
     }
 
     // Shooter lane recessed wooden/stone trough with inner bevel shadow
@@ -1118,6 +1142,8 @@ export function createRenderer(canvas) {
         drawAliceRampsOverlay(rctx, def);
       } else if (def.id === 'moby') {
         drawMobyRampsOverlay(rctx, def);
+      } else if (def.id === 'eighty') {
+        drawEightyRampsOverlay(rctx, def, geo);
       }
       rctx.restore();
     }
@@ -1197,10 +1223,10 @@ export function createRenderer(canvas) {
       }
     }
     // Orbit entry arrow bezels
-    const leftOrbX = def.id === 'atlas' ? 52 : def.id === 'moby' ? 56 : 66;
-    const leftOrbY = def.id === 'atlas' ? 378 : def.id === 'moby' ? 344 : 300;
-    const rightOrbX = def.id === 'atlas' ? 458 : def.id === 'moby' ? 458 : 444;
-    const rightOrbY = def.id === 'atlas' ? 316 : def.id === 'moby' ? 324 : 300;
+    const leftOrbX = def.id === 'atlas' ? 52 : def.id === 'moby' || def.id === 'eighty' ? 56 : 66;
+    const leftOrbY = def.id === 'atlas' ? 378 : def.id === 'moby' || def.id === 'eighty' ? 344 : 300;
+    const rightOrbX = def.id === 'atlas' ? 458 : def.id === 'moby' || def.id === 'eighty' ? 458 : 444;
+    const rightOrbY = def.id === 'atlas' ? 316 : def.id === 'moby' || def.id === 'eighty' ? 324 : 300;
     drawArrowInsert(g, leftOrbX, leftOrbY, 11, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.38)', def.palette.accentSoft);
     drawArrowInsert(g, rightOrbX, rightOrbY, 11, -Math.PI * 0.5, 'rgba(10, 16, 28, 0.38)', def.palette.accentSoft);
   }
@@ -1334,7 +1360,8 @@ export function createRenderer(canvas) {
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
-        (def.id === 'moby' && ts.whaleMultiball);
+        (def.id === 'moby' && ts.whaleMultiball) ||
+        (def.id === 'eighty' && (ts.fullSteamMultiball || ts.currentLegShot === 'railwayRamp'));
       if (rampActive) {
         const p0 = ramp.pts[0];
         drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, glowSpr, pulseAlt, pal.bumperB);
@@ -1371,18 +1398,26 @@ export function createRenderer(canvas) {
       }
     }
 
-    // 2. Orbit entry arrows
+    // 2. Orbit entry arrows (including Eighty Days left Steamer Orbit & right Date-Line Lane)
     const orbitActive =
       wants('orbits') ||
       (def.id === 'tide' && !ts.highTide && !wants('kelpRamp')) ||
       (def.id === 'atlas' && ts.constellationLines === 4);
-    if (orbitActive) {
-      const leftOrbX = def.id === 'atlas' ? 52 : def.id === 'moby' ? 56 : 66;
-      const leftOrbY = def.id === 'atlas' ? 378 : def.id === 'moby' ? 344 : 300;
-      const rightOrbX = def.id === 'atlas' ? 458 : def.id === 'moby' ? 458 : 444;
-      const rightOrbY = def.id === 'atlas' ? 316 : def.id === 'moby' ? 324 : 300;
-      drawLitArrow(leftOrbX, leftOrbY, 11, -Math.PI * 0.5, orbSpr, pulse * 0.9, pal.warmGlow);
-      drawLitArrow(rightOrbX, rightOrbY, 11, -Math.PI * 0.5, orbSpr, pulseAlt * 0.9, pal.accent);
+    const leftOrbLit =
+      orbitActive ||
+      wants('steamerOrbit') ||
+      (def.id === 'eighty' && (ts.currentLegShot === 'steamerOrbit' || ts.fullSteamMultiball));
+    const rightOrbLit =
+      orbitActive ||
+      wants('dateLine') ||
+      (def.id === 'eighty' && ts.currentLegShot === 'dateLine');
+    if (leftOrbLit || rightOrbLit) {
+      const leftOrbX = def.id === 'atlas' ? 52 : def.id === 'moby' || def.id === 'eighty' ? 56 : 66;
+      const leftOrbY = def.id === 'atlas' ? 378 : def.id === 'moby' || def.id === 'eighty' ? 344 : 300;
+      const rightOrbX = def.id === 'atlas' ? 458 : def.id === 'moby' || def.id === 'eighty' ? 458 : 444;
+      const rightOrbY = def.id === 'atlas' ? 316 : def.id === 'moby' || def.id === 'eighty' ? 324 : 300;
+      if (leftOrbLit) drawLitArrow(leftOrbX, leftOrbY, 11, -Math.PI * 0.5, orbSpr, pulse * 0.9, pal.warmGlow);
+      if (rightOrbLit) drawLitArrow(rightOrbX, rightOrbY, 11, -Math.PI * 0.5, orbSpr, pulseAlt * 0.9, pal.accent);
     }
 
     // 3. Scoop / Mode-Start Saucer arrows & pulsing ring
@@ -1392,7 +1427,8 @@ export function createRenderer(canvas) {
       const scoopActive =
         modeStartLit ||
         wants('scoop') ||
-        (def.id === 'lantern' && !ts.multiball && (ts.lanternsLit >= 2 || ts.lockBoosted));
+        (def.id === 'lantern' && !ts.multiball && (ts.lanternsLit >= 2 || ts.lockBoosted)) ||
+        (def.id === 'eighty' && ts.currentLegShot === 'kiouniScoop');
       if (scoopActive && !(def.id === 'atlas' && ts.telescopeActive)) {
         const aimAng = def.id === 'lantern' ? -Math.PI * 0.35 : -Math.PI * 0.5;
         const ax = def.id === 'lantern' ? sc.x - 18 : sc.x;
@@ -1426,8 +1462,11 @@ export function createRenderer(canvas) {
       const ang = isLeft ? Math.PI : 0;
       drawLitArrow(cx, my, 10, ang, glowSpr, pulseAlt * 0.88, pal.targetLit);
     };
-    if (wants('standTargets')) drawBankCue(geo.standTargets);
-    if (wants('dropTargets')) drawBankCue(geo.dropTargets);
+    if (wants('standTargets')) {
+      const stList = def.id === 'eighty' ? geo.standTargets.filter((tg) => tg.bank === 'reformClub') : geo.standTargets;
+      drawBankCue(stList);
+    }
+    if (wants('dropTargets') || (def.id === 'eighty' && ts.currentLegShot === 'detours')) drawBankCue(geo.dropTargets);
 
     // 5. Top-lane mission glow cues
     if (wants('lanes')) {
@@ -1596,16 +1635,20 @@ export function createRenderer(canvas) {
 
     if (def.id === 'moby') {
       drawMobySpouterSign(g, geo.standTargets, game.tableState.spouterLit, targetFlash, pal, glowSprites);
+    } else if (def.id === 'eighty') {
+      drawEightyReformTargets(g, geo.standTargets, game.tableState.reformLit, targetFlash, pal, glowSprites);
+      drawEightyDetourTargets(g, geo.dropTargets, game.world.dropTargets, targetFlash, pal, glowSprites);
     }
     for (const tg of geo.standTargets) {
       if (game.world.hiddenTargets && game.world.hiddenTargets[tg.id]) continue;
       if (def.id === 'alice' && tg.bank === 'whiteRabbit') continue; // drawn as storybook White Rabbit in alice-draw.js
       if (def.id === 'moby' && tg.bank === 'spouterInn') continue; // drawn as Spouter-Inn tavern sign in moby-draw.js
+      if (def.id === 'eighty' && (tg.bank === 'reformClub' || tg.bank === 'detectiveFix')) continue; // drawn in eighty-draw.js
       const lit = !!bankState[tg.id];
       const fl = targetFlash[tg.id] || 0;
       drawTargetBlock(tg.a, tg.b, lit, false, fl, false);
     }
-    if (def.id !== 'alice') {
+    if (def.id !== 'alice' && def.id !== 'eighty') {
       // Alice's 5 Card-Guard drop targets & rose inserts are drawn in alice-draw.js
       for (const dtg of geo.dropTargets) {
         const dropped = !!game.world.dropTargets[dtg.id];
@@ -1623,6 +1666,10 @@ export function createRenderer(canvas) {
     }
     if (defId === 'moby') {
       drawMobyBumperBody(g, pal, baseCol, index, cx, cy, rr, fl, lit);
+      return;
+    }
+    if (defId === 'eighty') {
+      drawEightyBumperBody(g, pal, baseCol, index, cx, cy, rr, fl);
       return;
     }
     if (defId === 'lantern') {
@@ -1836,7 +1883,8 @@ export function createRenderer(canvas) {
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
-        (def.id === 'moby' && ts.whaleMultiball);
+        (def.id === 'moby' && ts.whaleMultiball) ||
+        (def.id === 'eighty' && (ts.fullSteamMultiball || ts.currentLegShot === 'railwayRamp'));
       if (!rampLit) continue;
       const p0 = ramp.pts[0];
       g.globalAlpha = pulse * 0.72;
@@ -1965,6 +2013,10 @@ export function createRenderer(canvas) {
     }
     if (def.id === 'moby') {
       drawMobyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
+      return;
+    }
+    if (def.id === 'eighty') {
+      drawEightyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
       return;
     }
 
@@ -2353,6 +2405,8 @@ export function createRenderer(canvas) {
         ctx.stroke();
       } else if (def.id === 'moby' && sc.id === 'whaleboats') {
         drawMobySaucer(ctx, sc, game.tableState, time, reducedMotion, pal, glowSprites);
+      } else if (def.id === 'eighty' && sc.id === 'kiouniScoop') {
+        drawEightySaucer(ctx, sc, game.tableState, time, reducedMotion, pal, glowSprites);
       } else {
         ctx.beginPath();
         ctx.arc(sc.x, sc.y, sc.r + 3, 0, Math.PI * 2);

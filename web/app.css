@@ -167,10 +167,10 @@ body {
   color: var(--accent-ink);
 }
 
-/* Portrait / Responsive 5-Card Table Grid */
+/* Portrait / Responsive 6-Card Table Grid (2x3 on desktop & tablet, 1 col on phone) */
 .table-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -350,6 +350,12 @@ body {
     linear-gradient(180deg, #273e44 0%, #192d33 55%, #0f1b1f 100%);
 }
 
+.table-card--eighty .table-card__art {
+  background:
+    radial-gradient(circle at 50% 32%, rgba(243, 231, 204, 0.46) 0%, rgba(207, 161, 76, 0.22) 42%, transparent 72%),
+    linear-gradient(180deg, #4b3925 0%, #2d2217 55%, #1c150e 100%);
+}
+
 .table-card__img {
   position: absolute;
   inset: 0;
@@ -420,6 +426,14 @@ body {
   border-radius: 54% 46% 48% 52%;
   background: radial-gradient(circle at 46% 36%, #faf6ea, #c59b4b 82%);
   border-color: rgba(242, 234, 216, 0.56);
+}
+
+.table-card__emblem--eighty::before {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, #f3e7cc, #c89c4a 76%);
+  border-color: rgba(184, 60, 50, 0.60);
 }
 
 .table-card__body {

@@ -247,6 +247,13 @@ function applyMissionTransition(game, res) {
       ts.whaleWantSurface = !ts.whaleSurfaced;
       const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
       if (needed > 0) game.queueMultiball(needed);
+    } else if (game.tableId === 'eighty') {
+      // "A Day to Spare" finale: 2-ball with ~10 s saver (keeps fullSteamMultiball off so banked steamer locks stay intact)
+      ts.multiball = true;
+      ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
+      ts.finaleStampsLit = 1;
+      const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
+      if (needed > 0) game.queueMultiball(needed);
     }
   } else if (res.type === 'finaleJackpot') {
     game.addScore(res.jackpot);
@@ -405,6 +412,10 @@ function serveNextBall(game) {
     if ('gamSaveLit' in game.tableState) {
       game.tableState.gamSaveLit = false;
       game.tableState.gamSaveTimer = 0;
+    }
+    if ('detourSaveLit' in game.tableState) {
+      game.tableState.detourSaveLit = false;
+      game.tableState.detourSaveTimer = 0;
     }
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;

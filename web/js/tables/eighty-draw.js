@@ -1,0 +1,961 @@
+// Table-specific Victorian travel-atlas drawing for Table 6: Around the World in 80 Days
+// (nl: De reis om de wereld in 80 dagen).
+// Warm parchment & sepia map, Reform-Club green & antique brass, steamship red & black,
+// deep ocean blue sea routes, and railway-ticket cream (1873 book transport only).
+// Story visible on the playfield:
+// - 9 round city-stamp inserts arranged in a route ring around the pocket-watch / calendar dial
+// - Each stamp draws its book means of travel (locomotive, paddle steamer, elephant Kiouni, wind-sledge)
+// - Brass pocket-watch calendar dial shows days used out of 80 + Classic-only leg countdown arc
+// - Brass railway trestle sleepers along the elevated Railway Ramp
+// - Kiouni elephant-howdah saucer + 3 brass steam-lock gauges
+// - Reform Club green baize whist card-table targets (spade/heart/diamond pips)
+// - Passepartout's 3 detour drop targets (Yokohama circus, Medicine Bow bridge, Shanghai fog)
+// - Detective Fix wandering bowler hat & magnifying glass across 3 distant spots
+// - Paddle-wheel / brass steam-vent pop bumpers
+// - Reform Club emerald & railway-ticket cream lower third
+// Zero per-frame gradients or shadowBlur (all glows via pre-rendered sprites).
+
+import { W, H, XL, LANE_X, XC, ARCH } from '../physics.js';
+import {
+  TOTAL_JOURNEY_DAYS,
+  JOURNEY_STOPS,
+  MAP_CENTRE,
+  STAMP_POSITIONS,
+  FIX_IDS,
+  DETOUR_IDS,
+} from './eighty.js';
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.lineTo(x + w - r, y);
+  g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r);
+  g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h);
+  g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+/** Draw mahogany & antique brass Victorian travel-trunk outer cabinet frame. */
+export function drawEightyCabinetFrame(g, bounds, pal) {
+  const { x0, y0, x1, y1 } = bounds;
+  const grad = g.createLinearGradient(x0, y0, x1, y1);
+  grad.addColorStop(0, '#4f3522');
+  grad.addColorStop(0.5, '#332215');
+  grad.addColorStop(1, '#20150d');
+  g.fillStyle = grad;
+  roundRect(g, x0, y0, x1 - x0, y1 - y0, 24);
+  g.fill();
+
+  // Polished Victorian brass rim
+  g.strokeStyle = pal.woodEdge;
+  g.lineWidth = 3.4;
+  g.stroke();
+
+  // Railway-ticket cream inner pin-line
+  g.strokeStyle = 'rgba(243, 231, 204, 0.34)';
+  g.lineWidth = 1.2;
+  roundRect(g, x0 + 3.5, y0 + 3.5, x1 - x0 - 7, y1 - y0 - 7, 21);
+  g.stroke();
+
+  // Brass leather-trunk corner brackets & rivets
+  for (const [rx, ry] of [
+    [x0 + 14, y0 + 16],
+    [x1 - 14, y0 + 16],
+    [x0 + 14, y1 - 16],
+    [x1 - 14, y1 - 16],
+  ]) {
+    g.beginPath();
+    g.arc(rx, ry, 4.0, 0, Math.PI * 2);
+    g.fillStyle = pal.brass;
+    g.fill();
+    g.beginPath();
+    g.arc(rx, ry, 1.6, 0, Math.PI * 2);
+    g.fillStyle = '#24180e';
+    g.fill();
+  }
+}
+
+/** Draw warm Victorian parchment & sepia travel-atlas backdrop with ocean-blue sea routes. */
+export function drawEightyStaticBackdrop(g, def, imgRec) {
+  const pal = def.palette;
+
+  // Warm parchment-sepia base undercoat (distinct from Atlas night indigo & Alice daylight green)
+  const baseGrad = g.createLinearGradient(0, 0, 0, H);
+  baseGrad.addColorStop(0, '#4e3c28');
+  baseGrad.addColorStop(0.32, '#3d2f20');
+  baseGrad.addColorStop(0.68, '#2d2217');
+  baseGrad.addColorStop(1, '#201811');
+  g.fillStyle = baseGrad;
+  g.fillRect(0, 0, W, H);
+
+  if (imgRec && imgRec.ready && imgRec.img) {
+    g.save();
+    g.globalAlpha = 0.82;
+    const iw = imgRec.img.naturalWidth || W;
+    const ih = imgRec.img.naturalHeight || H;
+    const scale = Math.max(W / iw, H / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    g.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
+    g.restore();
+  }
+
+  // Warm parchment sunlit map glaze across upper & middle bands so sepia atlas feels rich & lively
+  const warmMap = g.createRadialGradient(XC, 380, 30, XC, 420, 390);
+  warmMap.addColorStop(0, 'rgba(222, 184, 124, 0.24)');
+  warmMap.addColorStop(0.55, 'rgba(156, 114, 66, 0.14)');
+  warmMap.addColorStop(1, 'rgba(20, 14, 9, 0.26)');
+  g.fillStyle = warmMap;
+  g.fillRect(0, 0, W, H);
+
+  // Fine engraved brass meridian & latitude atlas grid lines
+  g.save();
+  g.strokeStyle = 'rgba(232, 204, 148, 0.10)';
+  g.lineWidth = 1.0;
+  for (let ly = 140; ly <= 640; ly += 84) {
+    g.beginPath();
+    g.moveTo(XL + 10, ly);
+    g.quadraticCurveTo(XC, ly - 10, LANE_X - 10, ly);
+    g.stroke();
+  }
+  for (const mx of [118, 186, 254, 322, 390]) {
+    g.beginPath();
+    g.moveTo(mx, 56);
+    g.lineTo(mx, 660);
+    g.stroke();
+  }
+
+  // Deep ocean-blue curved shipping-route arcs flanking the Steamer Orbit (left) and Date Line (right)
+  g.strokeStyle = 'rgba(42, 118, 158, 0.36)';
+  g.lineWidth = 12;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(ARCH.cx, ARCH.cy, 224, Math.PI * 1.03, Math.PI * 1.24);
+  g.stroke();
+  g.beginPath();
+  g.arc(ARCH.cx, ARCH.cy, 224, Math.PI * 1.72, Math.PI * 1.94);
+  g.stroke();
+
+  // Dashed Victorian chart shipping route lines inside the ocean-blue channels
+  g.strokeStyle = 'rgba(243, 231, 204, 0.34)';
+  g.lineWidth = 1.6;
+  g.setLineDash([6, 6]);
+  g.beginPath();
+  g.arc(ARCH.cx, ARCH.cy, 224, Math.PI * 1.03, Math.PI * 1.24);
+  g.stroke();
+  g.beginPath();
+  g.arc(ARCH.cx, ARCH.cy, 224, Math.PI * 1.72, Math.PI * 1.94);
+  g.stroke();
+  g.setLineDash([]);
+
+  // Engraved 180th Meridian ("Date Line") vertical dashed brass-and-blue seam on the right orbit mouth
+  g.strokeStyle = 'rgba(130, 198, 228, 0.44)';
+  g.lineWidth = 2.0;
+  g.setLineDash([5, 5]);
+  g.beginPath();
+  g.moveTo(454, 212);
+  g.lineTo(454, 334);
+  g.stroke();
+  g.setLineDash([]);
+  g.restore();
+
+  // Calm vignette for crisp steel-ball readability
+  const vig = g.createRadialGradient(XC, 460, 145, XC, 480, 520);
+  vig.addColorStop(0, 'rgba(14, 10, 6, 0.02)');
+  vig.addColorStop(1, pal.vignette);
+  g.fillStyle = vig;
+  g.fillRect(0, 0, W, H);
+}
+
+/** Pre-rendered centre Journey Map parchment medallion + Reform-Club green & brass lower third. */
+export function drawEightyCentreArt(g, pal) {
+  const { x: cx, y: cy, ringR, dialR } = MAP_CENTRE;
+
+  // --- REFORM CLUB GREEN & BRASS LOWER THIRD (distinct from all 5 other tables) ---
+  g.save();
+  const baizeTop = 648;
+  g.beginPath();
+  g.moveTo(XL, baizeTop + 10);
+  g.lineTo(148, baizeTop - 10);
+  g.lineTo(2 * XC - 148, baizeTop - 10);
+  g.lineTo(LANE_X, baizeTop + 10);
+  g.lineTo(LANE_X, H);
+  g.lineTo(XL, H);
+  g.closePath();
+
+  const clubGrad = g.createLinearGradient(0, baizeTop - 10, 0, H);
+  clubGrad.addColorStop(0, 'rgba(28, 68, 50, 0.72)');
+  clubGrad.addColorStop(0.55, 'rgba(20, 50, 38, 0.80)');
+  clubGrad.addColorStop(1, 'rgba(15, 34, 26, 0.88)');
+  g.fillStyle = clubGrad;
+  g.fill();
+
+  // Subtle brass double-fillet wainscoting trim along the Reform Club baize edge
+  g.beginPath();
+  g.moveTo(XL + 6, baizeTop + 10);
+  g.lineTo(148, baizeTop - 10);
+  g.lineTo(2 * XC - 148, baizeTop - 10);
+  g.lineTo(LANE_X - 6, baizeTop + 10);
+  g.strokeStyle = 'rgba(207, 161, 76, 0.62)';
+  g.lineWidth = 2.6;
+  g.stroke();
+
+  // Subtle brass diamond brass-inlay corner motifs on the Reform Club baize flanks
+  g.strokeStyle = 'rgba(243, 231, 204, 0.16)';
+  g.lineWidth = 1.2;
+  for (const bx of [96, 2 * XC - 96]) {
+    g.beginPath();
+    g.moveTo(bx, 712);
+    g.lineTo(bx + 10, 724);
+    g.lineTo(bx, 736);
+    g.lineTo(bx - 10, 724);
+    g.closePath();
+    g.stroke();
+  }
+  g.restore();
+
+  // --- CENTRE VICTORIAN JOURNEY MAP & BRASS POCKET-WATCH DIAL MEDALLION ---
+  g.save();
+  // Warm parchment-and-ocean outer map plate behind the 9 city stamps
+  const plateR = ringR + 20;
+  const plateGrad = g.createRadialGradient(cx, cy, dialR * 0.5, cx, cy, plateR);
+  plateGrad.addColorStop(0, 'rgba(32, 68, 92, 0.74)'); // deep ocean blue core
+  plateGrad.addColorStop(0.62, 'rgba(54, 42, 28, 0.72)'); // sepia atlas ring
+  plateGrad.addColorStop(1, 'rgba(28, 21, 14, 0.82)');
+  g.beginPath();
+  g.arc(cx, cy, plateR, 0, Math.PI * 2);
+  g.fillStyle = plateGrad;
+  g.fill();
+
+  // Double antique brass atlas bezel
+  g.strokeStyle = 'rgba(207, 161, 76, 0.64)';
+  g.lineWidth = 2.4;
+  g.stroke();
+  g.beginPath();
+  g.arc(cx, cy, plateR - 6, 0, Math.PI * 2);
+  g.strokeStyle = 'rgba(243, 231, 204, 0.24)';
+  g.lineWidth = 1.0;
+  g.stroke();
+
+  // Engraved dotted globe route circle connecting all 9 city stamps
+  g.beginPath();
+  g.arc(cx, cy, ringR, 0, Math.PI * 2);
+  g.strokeStyle = 'rgba(243, 231, 204, 0.28)';
+  g.lineWidth = 2.0;
+  g.setLineDash([5, 5]);
+  g.stroke();
+  g.setLineDash([]);
+
+  // Subtle 16-point compass rose hairlines between calendar dial and stamp ring
+  g.strokeStyle = 'rgba(207, 161, 76, 0.22)';
+  g.lineWidth = 1.0;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * (dialR + 4), cy + Math.sin(a) * (dialR + 4));
+    g.lineTo(cx + Math.cos(a) * (ringR - 14), cy + Math.sin(a) * (ringR - 14));
+    g.stroke();
+  }
+
+  // Pocket-watch crown loop sitting atop the brass calendar dial
+  g.beginPath();
+  g.arc(cx, cy - dialR - 5, 5.5, Math.PI, Math.PI * 2);
+  g.strokeStyle = pal.brass;
+  g.lineWidth = 2.0;
+  g.stroke();
+  g.restore();
+}
+
+/** Pre-rendered static lower apron railway-ticket cream borders & brass railway sleepers on inlanes. */
+export function drawEightyStaticFeatures(g, def, geo) {
+  const pal = def.palette;
+  g.save();
+
+  // 1. Railway-ticket cream perforated ticket-stub trim on the lower Reform-Club apron
+  g.strokeStyle = 'rgba(243, 231, 204, 0.42)';
+  g.lineWidth = 2.0;
+  g.setLineDash([7, 4]);
+  g.beginPath();
+  g.moveTo(XL + 12, 868);
+  g.lineTo(68, 916);
+  g.lineTo(124, 956);
+  g.lineTo(162, 984);
+  g.moveTo(LANE_X - 12, 868);
+  g.lineTo(2 * XC - 68, 916);
+  g.lineTo(2 * XC - 124, 956);
+  g.lineTo(2 * XC - 162, 984);
+  g.stroke();
+  g.setLineDash([]);
+
+  // Brass trunk studs on the stepped apron corners
+  g.fillStyle = pal.brass;
+  for (const [bx, by] of [
+    [46, 914],
+    [98, 954],
+    [2 * XC - 46, 914],
+    [2 * XC - 98, 954],
+  ]) {
+    g.beginPath();
+    g.arc(bx, by, 3.2, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // 2. Miniature brass railway sleepers drawn along the straight inlane tracks
+  if (geo && geo.segs) {
+    g.strokeStyle = 'rgba(207, 161, 76, 0.46)';
+    g.lineWidth = 2.0;
+    for (const s of geo.segs) {
+      if (s.kind !== 'inlane') continue;
+      const dx = s.b[0] - s.a[0];
+      const dy = s.b[1] - s.a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const steps = Math.max(2, Math.floor(len / 11));
+      for (let k = 1; k < steps; k++) {
+        const u = k / steps;
+        const mx = s.a[0] + dx * u;
+        const my = s.a[1] + dy * u;
+        g.beginPath();
+        g.moveTo(mx - nx * 4.5, my - ny * 4.5);
+        g.lineTo(mx + nx * 4.5, my + ny * 4.5);
+        g.stroke();
+      }
+    }
+  }
+
+  // 3. Subtle brass spot medallions marking Detective Fix's 3 watchpoints
+  for (const tg of geo.standTargets) {
+    if (tg.bank !== 'detectiveFix') continue;
+    const mx = (tg.a[0] + tg.b[0]) * 0.5;
+    const my = (tg.a[1] + tg.b[1]) * 0.5;
+    g.beginPath();
+    g.arc(mx, my, 12, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(20, 15, 10, 0.45)';
+    g.fill();
+    g.strokeStyle = 'rgba(207, 161, 76, 0.34)';
+    g.lineWidth = 1.2;
+    g.setLineDash([3, 3]);
+    g.stroke();
+    g.setLineDash([]);
+  }
+
+  g.restore();
+}
+
+/** Draw brass railway trestle sleepers & crest plaque on the elevated Railway Ramp overlay canvas. */
+export function drawEightyRampsOverlay(rctx, def, geo) {
+  const pal = def.palette;
+  const ramp = geo && geo.ramps && geo.ramps[0];
+  if (!ramp) return;
+
+  rctx.save();
+  // Dense dark-timber railway sleepers/ties spanning between the twin brass railway rails!
+  const left = ramp.leftRail;
+  const right = ramp.rightRail;
+  for (let i = 1; i < left.length - 1; i++) {
+    rctx.beginPath();
+    rctx.moveTo(left[i][0], left[i][1]);
+    rctx.lineTo(right[i][0], right[i][1]);
+    rctx.strokeStyle = 'rgba(38, 24, 14, 0.72)';
+    rctx.lineWidth = 4.2;
+    rctx.stroke();
+    rctx.strokeStyle = 'rgba(207, 161, 76, 0.52)';
+    rctx.lineWidth = 1.2;
+    rctx.stroke();
+  }
+
+  // Brass trestle bridge arch crest badge at the apex of the Railway Ramp
+  const apexIdx = Math.floor(ramp.pts.length * 0.36);
+  const ap = ramp.pts[apexIdx] || [134, 184];
+  rctx.beginPath();
+  rctx.arc(ap[0], ap[1], 11, 0, Math.PI * 2);
+  rctx.fillStyle = pal.steamBlack;
+  rctx.fill();
+  rctx.strokeStyle = pal.brass;
+  rctx.lineWidth = 2.2;
+  rctx.stroke();
+  // Miniature spoked locomotive wheel inside crest
+  rctx.strokeStyle = pal.warmGlow;
+  rctx.lineWidth = 1.2;
+  rctx.beginPath();
+  rctx.arc(ap[0], ap[1], 6.5, 0, Math.PI * 2);
+  rctx.stroke();
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI;
+    rctx.beginPath();
+    rctx.moveTo(ap[0] - Math.cos(a) * 6.5, ap[1] - Math.sin(a) * 6.5);
+    rctx.lineTo(ap[0] + Math.cos(a) * 6.5, ap[1] + Math.sin(a) * 6.5);
+    rctx.stroke();
+  }
+  rctx.restore();
+}
+
+/** Draw paddle-wheel / brass steam-vent pop bumper body. */
+export function drawEightyBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
+  // Outer brass paddle-wheel rim with 8 paddle-blade notches
+  g.beginPath();
+  g.arc(cx, cy, rr, 0, Math.PI * 2);
+  g.fillStyle = pal.steamBlack;
+  g.fill();
+  g.strokeStyle = fl > 0.2 ? pal.warmGlow : pal.brass;
+  g.lineWidth = 2.6;
+  g.stroke();
+
+  // 8 radiating brass paddle-wheel spokes
+  g.strokeStyle = fl > 0.2 ? '#fff8df' : pal.brass;
+  g.lineWidth = 2.0;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + index * 0.22;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * (rr * 0.34), cy + Math.sin(a) * (rr * 0.34));
+    g.lineTo(cx + Math.cos(a) * (rr - 2.2), cy + Math.sin(a) * (rr - 2.2));
+    g.stroke();
+  }
+
+  // Enamel inner wheel ring (steamship red, antique brass, or Reform-Club green)
+  g.beginPath();
+  g.arc(cx, cy, rr * 0.58, 0, Math.PI * 2);
+  g.fillStyle = fl > 0.2 ? pal.warmGlow : baseCol;
+  g.fill();
+  g.strokeStyle = pal.parchment;
+  g.lineWidth = 1.5;
+  g.stroke();
+
+  // Central brass steam-vent cap stud
+  g.beginPath();
+  g.arc(cx, cy, rr * 0.24, 0, Math.PI * 2);
+  g.fillStyle = fl > 0.15 ? '#ffffff' : pal.brass;
+  g.fill();
+}
+
+/** Draw miniature means-of-travel icon inside each city stamp insert (train, steamer, elephant, sledge). */
+function drawTransportIcon(g, transport, x, y, col, scale = 1) {
+  g.save();
+  g.translate(x, y);
+  g.scale(scale, scale);
+  g.fillStyle = col;
+  g.strokeStyle = col;
+  g.lineWidth = 1.25;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+
+  if (transport === 'train') {
+    // Victorian steam locomotive silhouette (boiler, funnel, cab, 2 wheels)
+    g.fillRect(-5.5, -2.5, 7.5, 4.5);
+    g.fillRect(1.5, -5.0, 3.8, 7.0);
+    g.fillRect(-4.6, -5.5, 2.2, 3.2);
+    g.beginPath();
+    g.arc(-3.2, 3.2, 1.8, 0, Math.PI * 2);
+    g.arc(2.6, 3.2, 1.8, 0, Math.PI * 2);
+    g.fill();
+  } else if (transport === 'steamer') {
+    // Twin-funnel ocean paddle steamer silhouette
+    g.beginPath();
+    g.moveTo(-6.2, 1.2);
+    g.lineTo(6.2, 1.2);
+    g.lineTo(4.4, 4.4);
+    g.lineTo(-4.6, 4.4);
+    g.closePath();
+    g.fill();
+    g.fillRect(-3.6, -3.6, 2.0, 4.8);
+    g.fillRect(0.8, -3.6, 2.0, 4.8);
+    // Paddle wheel half-circle
+    g.beginPath();
+    g.arc(-0.4, 2.2, 2.2, Math.PI, Math.PI * 2);
+    g.stroke();
+  } else if (transport === 'elephant') {
+    // Gentle Kiouni elephant silhouette (rounded back, head, curved trunk, legs)
+    g.beginPath();
+    g.ellipse(-1.0, -0.5, 4.8, 3.4, 0, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.arc(3.6, -1.6, 2.4, 0, Math.PI * 2);
+    g.fill();
+    // Friendly curved trunk
+    g.beginPath();
+    g.moveTo(5.2, -1.2);
+    g.quadraticCurveTo(6.6, 1.8, 4.6, 3.2);
+    g.stroke();
+    // Legs
+    g.fillRect(-4.2, 1.8, 1.8, 3.0);
+    g.fillRect(0.6, 1.8, 1.8, 3.0);
+  } else {
+    // Land-yacht wind-sledge across Nebraska (runners + triangular canvas sail)
+    g.beginPath();
+    g.moveTo(-5.8, 3.6);
+    g.lineTo(5.6, 3.6);
+    g.quadraticCurveTo(7.0, 3.4, 6.4, 1.8);
+    g.stroke();
+    g.fillRect(-4.5, 1.2, 8.2, 1.8);
+    g.beginPath();
+    g.moveTo(-0.8, 1.2);
+    g.lineTo(-0.8, -5.6);
+    g.lineTo(5.0, 0.6);
+    g.closePath();
+    g.fill();
+  }
+  g.restore();
+}
+
+/** Draw Kiouni Scoop saucer on the right with elephant-howdah medallion & 3 brass steam-lock gauges. */
+export function drawEightySaucer(g, sc, ts, time, reducedMotion, pal, sprites) {
+  const pulse = reducedMotion ? 0.68 : 0.48 + 0.36 * Math.sin(time * 4.4);
+  if (ts.locks >= 2 && !ts.fullSteamMultiball) {
+    g.globalAlpha = pulse * 0.85;
+    g.drawImage(sprites.warm, sc.x - 36, sc.y - 36, 72, 72);
+    g.globalAlpha = 1;
+  }
+
+  // Mahogany & brass saucer surround
+  g.beginPath();
+  g.arc(sc.x, sc.y, sc.r + 4, 0, Math.PI * 2);
+  g.fillStyle = pal.wood;
+  g.fill();
+  g.strokeStyle = pal.brass;
+  g.lineWidth = 2.2;
+  g.stroke();
+
+  // Deep Reform-Club emerald basin
+  g.beginPath();
+  g.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
+  g.fillStyle = '#122920';
+  g.fill();
+  g.strokeStyle = ts.fullSteamMultiball ? pal.warmGlow : pal.parchment;
+  g.lineWidth = 2.4;
+  g.stroke();
+
+  // Friendly Kiouni elephant silhouette & brass saddle cloth inside the saucer
+  drawTransportIcon(g, 'elephant', sc.x, sc.y + 1, ts.fullSteamMultiball ? pal.warmGlow : pal.parchment, 1.75);
+  // Tiny steamship-red howdah blanket on Kiouni's back
+  g.fillStyle = pal.steamRed;
+  g.fillRect(sc.x - 6, sc.y - 5.5, 7, 3.6);
+
+  // 3 brass steam-lock gauge portholes curving beneath Kiouni Scoop
+  for (let i = 0; i < 3; i++) {
+    const lx = sc.x - 19 + i * 19;
+    const ly = sc.y + sc.r + 14;
+    const lit = ts.fullSteamMultiball || i < ts.locks;
+    if (lit) {
+      g.globalAlpha = 0.64;
+      g.drawImage(sprites.warm, lx - 14, ly - 14, 28, 28);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(lx, ly, 5.2, 0, Math.PI * 2);
+    g.fillStyle = lit ? pal.warmGlow : 'rgba(14, 12, 9, 0.78)';
+    g.fill();
+    g.strokeStyle = lit ? pal.steamRed : 'rgba(207, 161, 76, 0.52)';
+    g.lineWidth = 1.6;
+    g.stroke();
+  }
+}
+
+/** Draw Reform Club whist card-table targets (3 ivory whist cards on Reform-Club green baize). */
+export function drawEightyReformTargets(g, standTargets, reformLit, targetFlash, pal, sprites) {
+  const targets = standTargets.filter((tg) => tg.bank === 'reformClub');
+  if (!targets.length) return;
+
+  const suits = ['♠', '♥', '♦'];
+  g.save();
+  for (let i = 0; i < targets.length; i++) {
+    const tg = targets[i];
+    const lit = !!(reformLit && reformLit[tg.id]);
+    const fl = (targetFlash && targetFlash[tg.id]) || 0;
+    const mx = (tg.a[0] + tg.b[0]) * 0.5;
+    const my = (tg.a[1] + tg.b[1]) * 0.5;
+    const dx = tg.b[0] - tg.a[0];
+    const dy = tg.b[1] - tg.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+
+    // Whist card-suit insert in front of each target
+    const ix = mx + 22;
+    const iy = my;
+    if (lit || fl > 0.05) {
+      g.globalAlpha = Math.max(lit ? 0.68 : 0, fl * 0.9);
+      g.drawImage(sprites.warm, ix - 20, iy - 20, 40, 40);
+      g.globalAlpha = 1;
+    }
+    roundRect(g, ix - 7, iy - 10, 14, 20, 3);
+    g.fillStyle = lit || fl > 0.1 ? pal.parchment : 'rgba(18, 42, 30, 0.80)';
+    g.fill();
+    g.strokeStyle = lit ? pal.brass : 'rgba(207, 161, 76, 0.45)';
+    g.lineWidth = 1.5;
+    g.stroke();
+
+    g.fillStyle = i === 0 ? (lit ? '#1c1b19' : pal.parchment) : pal.steamRed;
+    g.font = '700 11px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(suits[i % 3], ix, iy + 0.5);
+
+    // Chunky mahogany & baize card-table target pad
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    roundRect(g, -len * 0.5 + 2.5, -9 + 3.5, len, 18, 4.5);
+    g.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    g.fill();
+
+    roundRect(g, -len * 0.5, -9, len, 18, 4.5);
+    g.fillStyle = pal.clubGreen;
+    g.fill();
+    g.strokeStyle = pal.brass;
+    g.lineWidth = 1.8;
+    g.stroke();
+
+    roundRect(g, -len * 0.5 + 2.4, -6.6, len - 4.8, 13.2, 3.2);
+    g.fillStyle = fl > 0.15 ? '#fff8df' : lit ? pal.warmGlow : pal.parchment;
+    g.fill();
+
+    // Inner brass card-table trim stripe
+    roundRect(g, -len * 0.28, -2.5, len * 0.56, 5, 2.2);
+    g.fillStyle = lit || fl > 0.1 ? pal.steamRed : pal.clubGreen;
+    g.fill();
+    g.restore();
+  }
+  g.restore();
+}
+
+/** Draw Passepartout's 3 Detour drop targets (Yokohama circus, Medicine Bow bridge, Shanghai fog). */
+export function drawEightyDetourTargets(g, dropTargets, droppedMap, targetFlash, pal, sprites) {
+  const targets = dropTargets.filter((dt) => dt.bank === 'detours');
+  if (!targets.length) return;
+
+  const icons = ['circus', 'bridge', 'fog'];
+  g.save();
+  for (let i = 0; i < targets.length; i++) {
+    const dt = targets[i];
+    const dropped = !!(droppedMap && droppedMap[dt.id]);
+    const fl = (targetFlash && targetFlash[dt.id]) || 0;
+    const mx = (dt.a[0] + dt.b[0]) * 0.5;
+    const my = (dt.a[1] + dt.b[1]) * 0.5;
+    const dx = dt.b[0] - dt.a[0];
+    const dy = dt.b[1] - dt.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+
+    // Detour ticket insert to the left of each drop target
+    const ix = mx - 24;
+    const iy = my;
+    if (dropped || fl > 0.05) {
+      g.globalAlpha = Math.max(dropped ? 0.68 : 0, fl * 0.88);
+      g.drawImage(sprites.warm, ix - 18, iy - 18, 36, 36);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(ix, iy, 9.5, 0, Math.PI * 2);
+    g.fillStyle = dropped ? pal.warmGlow : 'rgba(18, 14, 10, 0.72)';
+    g.fill();
+    g.strokeStyle = dropped ? pal.steamRed : pal.brass;
+    g.lineWidth = 1.6;
+    g.stroke();
+
+    // Miniature detour emblem inside each ticket insert
+    const ic = dropped ? '#2a1d12' : pal.parchment;
+    g.strokeStyle = ic;
+    g.fillStyle = ic;
+    g.lineWidth = 1.2;
+    if (icons[i] === 'circus') {
+      // Yokohama circus pavilion peak
+      g.beginPath();
+      g.moveTo(ix - 5, iy + 3.5);
+      g.lineTo(ix, iy - 4.5);
+      g.lineTo(ix + 5, iy + 3.5);
+      g.closePath();
+      g.stroke();
+    } else if (icons[i] === 'bridge') {
+      // Medicine Bow railway trestle bridge
+      g.beginPath();
+      g.moveTo(ix - 5.5, iy - 1.5);
+      g.lineTo(ix + 5.5, iy - 1.5);
+      g.moveTo(ix - 3.5, iy - 1.5);
+      g.lineTo(ix - 4.5, iy + 4.5);
+      g.moveTo(ix + 3.5, iy - 1.5);
+      g.lineTo(ix + 4.5, iy + 4.5);
+      g.stroke();
+    } else {
+      // Shanghai harbour fog waves
+      g.beginPath();
+      g.moveTo(ix - 5, iy - 2);
+      g.quadraticCurveTo(ix, iy - 4, ix + 5, iy - 2);
+      g.moveTo(ix - 5, iy + 2.5);
+      g.quadraticCurveTo(ix, iy + 0.5, ix + 5, iy + 2.5);
+      g.stroke();
+    }
+
+    // Drop target physical body
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    if (dropped) {
+      roundRect(g, -len * 0.5, -5.5, len, 11, 3.5);
+      g.fillStyle = 'rgba(10, 8, 6, 0.78)';
+      g.fill();
+      g.strokeStyle = 'rgba(207, 161, 76, 0.30)';
+      g.lineWidth = 1.4;
+      g.stroke();
+    } else {
+      roundRect(g, -len * 0.5 + 2.5, -9 + 3.5, len, 18, 4.5);
+      g.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      g.fill();
+      roundRect(g, -len * 0.5, -9, len, 18, 4.5);
+      g.fillStyle = pal.wood;
+      g.fill();
+      g.strokeStyle = pal.brass;
+      g.lineWidth = 1.7;
+      g.stroke();
+      roundRect(g, -len * 0.5 + 2.4, -6.6, len - 4.8, 13.2, 3.2);
+      g.fillStyle = fl > 0.15 ? '#fff7dc' : pal.steamRed;
+      g.fill();
+      roundRect(g, -len * 0.30, -2.8, len * 0.60, 5.6, 2.4);
+      g.fillStyle = pal.parchment;
+      g.fill();
+    }
+    g.restore();
+  }
+  g.restore();
+}
+
+/** Draw Detective Fix's wandering stand-up target (Victorian bowler hat & brass magnifying glass). */
+export function drawEightyFixTarget(g, standTargets, ts, targetFlash, time, reducedMotion, pal, sprites) {
+  const activeId = FIX_IDS[ts.fixPos] || FIX_IDS[0];
+  const tg = standTargets.find((x) => x.id === activeId);
+  if (!tg) return;
+
+  const mx = (tg.a[0] + tg.b[0]) * 0.5;
+  const my = (tg.a[1] + tg.b[1]) * 0.5;
+  const dx = tg.b[0] - tg.a[0];
+  const dy = tg.b[1] - tg.a[1];
+  const len = Math.hypot(dx, dy);
+  const ang = Math.atan2(dy, dx);
+  const fl = (targetFlash && targetFlash[tg.id]) || 0;
+  const pulse = reducedMotion ? 0.65 : 0.45 + 0.35 * Math.sin(time * 4.8);
+
+  g.save();
+  // Soft brass warrant glow behind Detective Fix's active spot
+  g.globalAlpha = Math.max(pulse * 0.55, fl * 0.9);
+  g.drawImage(sprites.warm, mx - 28, my - 28, 56, 56);
+  g.globalAlpha = 1;
+
+  // Physical stand-up target housing
+  g.save();
+  g.translate(mx, my);
+  g.rotate(ang);
+  roundRect(g, -len * 0.5 + 2, -8.5 + 3, len, 17, 4.5);
+  g.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  g.fill();
+  roundRect(g, -len * 0.5, -8.5, len, 17, 4.5);
+  g.fillStyle = pal.steamBlack;
+  g.fill();
+  g.strokeStyle = fl > 0.1 ? '#fff7d4' : pal.brass;
+  g.lineWidth = 2.0;
+  g.stroke();
+  roundRect(g, -len * 0.5 + 2.5, -6, len - 5, 12, 3);
+  g.fillStyle = fl > 0.15 ? '#fff7dc' : '#3a4a5e';
+  g.fill();
+  g.restore();
+
+  // Victorian bowler hat & magnifying glass emblem centred right on Fix's badge (upright!)
+  g.save();
+  g.translate(mx, my);
+  // Bowler dome
+  g.beginPath();
+  g.arc(0, -1, 7.2, Math.PI, Math.PI * 2);
+  g.fillStyle = '#1b1d20';
+  g.fill();
+  g.strokeStyle = pal.brass;
+  g.lineWidth = 1.3;
+  g.stroke();
+  // Curved bowler brim
+  g.beginPath();
+  g.ellipse(0, -0.5, 10.5, 2.5, 0, 0, Math.PI * 2);
+  g.fillStyle = '#25282c';
+  g.fill();
+  g.strokeStyle = pal.brass;
+  g.lineWidth = 1.1;
+  g.stroke();
+  // Small golden magnifying glass beside brim
+  g.beginPath();
+  g.arc(7.5, 4.5, 3.6, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(182, 226, 244, 0.85)';
+  g.fill();
+  g.strokeStyle = pal.brass;
+  g.lineWidth = 1.4;
+  g.stroke();
+  g.beginPath();
+  g.moveTo(10.0, 7.0);
+  g.lineTo(13.2, 10.2);
+  g.stroke();
+  g.restore();
+  g.restore();
+}
+
+/** Draw all Eighty Days dynamic playfield features per frame (zero per-frame gradients or shadowBlur). */
+export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, targetFlash) {
+  const def = game.tableDef;
+  const pal = def.palette;
+  const ts = game.tableState;
+  const ms = game.missions;
+  const { x: cx, y: cy, ringR, dialR } = MAP_CENTRE;
+  const pulse = reducedMotion ? 0.78 : 0.56 + 0.36 * Math.sin(time * 4.6);
+  const isFinale = !!(ms && ms.phase === 'finale');
+
+  // 1. Calm warm golden glow during Full Steam Multiball (the Henrietta burning her woodwork for fuel)
+  if (ts.fullSteamMultiball) {
+    const warmPulse = reducedMotion ? 0.36 : 0.28 + 0.16 * Math.sin(time * 2.8);
+    g.globalAlpha = warmPulse;
+    g.drawImage(sprites.lantern, cx - 122, cy - 122, 244, 244);
+    g.globalAlpha = 1;
+  }
+
+  // 2. Illuminated golden route arc connecting stamped cities around the Journey Map ring
+  const stampedCount = isFinale
+    ? Math.min(JOURNEY_STOPS.length, 1 + (ms.finaleRunJackpots || 0) * 2)
+    : ts.currentStop;
+  if (stampedCount > 1) {
+    g.save();
+    const startA = STAMP_POSITIONS[0].angle;
+    const endIdx = Math.min(JOURNEY_STOPS.length - 1, stampedCount - 1);
+    const span = (endIdx / JOURNEY_STOPS.length) * Math.PI * 2;
+    g.beginPath();
+    g.arc(cx, cy, ringR, startA, startA + span);
+    g.strokeStyle = isFinale ? pal.warmGlow : pal.brass;
+    g.lineWidth = 4.2;
+    g.lineCap = 'round';
+    g.stroke();
+    g.restore();
+  }
+
+  // 3. The 9 City Stamp inserts around the Journey Map ring (with means-of-travel icon on every insert!)
+  for (let i = 0; i < STAMP_POSITIONS.length; i++) {
+    const sp = STAMP_POSITIONS[i];
+    const stamped = isFinale ? i <= (ms.finaleRunJackpots || 0) * 2 : !!ts.stamps[i];
+    const isDest = !isFinale && i === ts.currentStop;
+
+    if (stamped || isDest) {
+      g.globalAlpha = isDest ? pulse * 0.85 : 0.55;
+      g.drawImage(sprites.warm, sp.x - 22, sp.y - 22, 44, 44);
+      g.globalAlpha = 1;
+    }
+
+    // Round Victorian passport-stamp insert
+    g.beginPath();
+    g.arc(sp.x, sp.y, isDest ? 13.0 : 11.4, 0, Math.PI * 2);
+    g.fillStyle = isDest
+      ? pal.warmGlow
+      : stamped
+        ? '#d9ae54'
+        : 'rgba(18, 22, 26, 0.82)';
+    g.fill();
+    g.strokeStyle = isDest
+      ? pal.steamRed
+      : stamped
+        ? pal.parchment
+        : 'rgba(207, 161, 76, 0.52)';
+    g.lineWidth = isDest ? 2.4 : 1.5;
+    g.stroke();
+
+    // Inner postal-cancellation ring on stamped cities
+    if (stamped && !isDest) {
+      g.beginPath();
+      g.arc(sp.x, sp.y, 8.6, 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(42, 26, 14, 0.45)';
+      g.lineWidth = 1.0;
+      g.stroke();
+    }
+
+    // Means of travel drawn crisply right on the stamp insert!
+    const iconCol = isDest ? '#26180d' : stamped ? '#26180d' : 'rgba(243, 231, 204, 0.62)';
+    drawTransportIcon(g, sp.transport, sp.x, sp.y, iconCol, isDest ? 1.08 : 0.92);
+  }
+
+  // 4. THE BRASS POCKET-WATCH / CALENDAR DIAL in the centre of the Journey Map
+  {
+    const daysShown = Math.max(0, Math.floor(ts.daysUsed || 0));
+    const dayFrac = Math.min(1, daysShown / TOTAL_JOURNEY_DAYS);
+
+    // Subtle celebration halo when a city is stamped
+    if (ts.stampCelebration > 0) {
+      g.globalAlpha = Math.min(0.8, ts.stampCelebration * 0.55);
+      g.drawImage(sprites.warm, cx - 54, cy - 54, 108, 108);
+      g.globalAlpha = 1;
+    }
+
+    // Pocket-watch cream enamel dial face & antique brass case
+    g.beginPath();
+    g.arc(cx, cy, dialR, 0, Math.PI * 2);
+    g.fillStyle = '#f3e7cc';
+    g.fill();
+    g.strokeStyle = pal.brass;
+    g.lineWidth = 3.2;
+    g.stroke();
+
+    // Inner dial track ring
+    g.beginPath();
+    g.arc(cx, cy, dialR - 5.5, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(94, 70, 48, 0.36)';
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    // 8 major 10-day ticks around the 80-day dial
+    g.strokeStyle = '#3b2b1d';
+    g.lineWidth = 1.4;
+    for (let k = 0; k < 8; k++) {
+      const a = -Math.PI * 0.5 + (k / 8) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * (dialR - 10.5), cy + Math.sin(a) * (dialR - 10.5));
+      g.lineTo(cx + Math.cos(a) * (dialR - 5.8), cy + Math.sin(a) * (dialR - 5.8));
+      g.stroke();
+    }
+
+    // Days-used progress arc around the inner enamel dial (deep ocean blue if <= 80, steamship red if > 80)
+    if (dayFrac > 0) {
+      g.beginPath();
+      g.arc(cx, cy, dialR - 8.2, -Math.PI * 0.5, -Math.PI * 0.5 + dayFrac * Math.PI * 2);
+      g.strokeStyle = daysShown > TOTAL_JOURNEY_DAYS ? pal.steamRed : pal.oceanBlue;
+      g.lineWidth = 3.6;
+      g.lineCap = 'round';
+      g.stroke();
+    }
+
+    // CLASSIC MODE ONLY: visible outer leg-countdown arc around the brass pocket-watch bezel!
+    // (Never shown in Calm mode — Calm has no leg timers!)
+    if (game.mode === 'classic' && ts.legTimer !== null && ts.legDuration > 0) {
+      const legFrac = Math.max(0, Math.min(1, ts.legTimer / ts.legDuration));
+      g.beginPath();
+      g.arc(cx, cy, dialR + 4.5, -Math.PI * 0.5, -Math.PI * 0.5 + legFrac * Math.PI * 2);
+      g.strokeStyle = legFrac < 0.25 ? pal.steamRed : '#f6d268';
+      g.lineWidth = 3.2;
+      g.lineCap = 'round';
+      g.stroke();
+    }
+
+    // Pocket-watch brass hand pointing to current day out of 80
+    const handAng = -Math.PI * 0.5 + dayFrac * Math.PI * 2;
+    g.strokeStyle = pal.steamRed;
+    g.lineWidth = 2.0;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.lineTo(cx + Math.cos(handAng) * (dialR - 13), cy + Math.sin(handAng) * (dialR - 13));
+    g.stroke();
+
+    // Central crisp day counter ("0/80" .. "80/80") inside the watch face
+    g.fillStyle = '#241910';
+    g.font = '700 13px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(`${daysShown}/${TOTAL_JOURNEY_DAYS}`, cx, cy + 2);
+  }
+
+  // 5. Detective Fix wandering stand-up target
+  drawEightyFixTarget(g, game.world.geo.standTargets, ts, targetFlash, time, reducedMotion, pal, sprites);
+}
+
+export { DETOUR_IDS, FIX_IDS };

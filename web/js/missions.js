@@ -446,7 +446,7 @@ export const TABLE_MISSIONS = Object.freeze({
       goalKey: 'mission.moby.finale.goal',
       summaryKey: 'label.mobyFinaleSummary',
       summaryKeyOne: 'label.mobyFinaleSummaryOne',
-      jackpotBase: 2400,
+      jackpotBase: 1950,
       classicDuration: FINALE_CLASSIC_DURATION,
       calmMaxJackpots: FINALE_CALM_JACKPOTS,
       goalShots: Object.freeze(['whale', 'doubloon']),
@@ -464,6 +464,106 @@ export const TABLE_MISSIONS = Object.freeze({
       ]),
       match: (ev) =>
         (ev.kind === 'whaleHit' && !ev.rejected) || (ev.kind === 'target' && ev.id === 'doubloon'),
+    }),
+  }),
+
+  eighty: Object.freeze({
+    storyKey: 'story.eighty',
+    modeStartScoop: 'kiouniScoop',
+    modeStartShot: 'scoop',
+    modeStartGoalKey: 'mission.eighty.startMode',
+    finaleStartGoalKey: 'mission.eighty.startFinale',
+    finaleExtraTrigger: (ev) => ev.kind === 'londonArrival' || (ev.kind === 'orbit' && ev.side === 'right'),
+    londonFinaleTrigger: true,
+    ranks: Object.freeze([
+      Object.freeze({
+        rank: 1,
+        titleKey: 'mission.eighty.r1.title',
+        goalKey: 'mission.eighty.r1.goal',
+        type: 'count',
+        target: 3, // Reform Club whist card-table targets
+        reward: 550,
+        classicDuration: 72,
+        goalShots: Object.freeze(['standTargets']),
+        match: (ev) => ev.kind === 'target' && ev.bank === 'reformClub',
+      }),
+      Object.freeze({
+        rank: 2,
+        titleKey: 'mission.eighty.r2.title',
+        goalKey: 'mission.eighty.r2.goal',
+        type: 'count',
+        target: 2, // 2 steamer orbits around the top sea routes
+        reward: 650,
+        classicDuration: 72,
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 3,
+        titleKey: 'mission.eighty.r3.title',
+        goalKey: 'mission.eighty.r3.goal',
+        type: 'sequence', // ride Kiouni (scoop) then the Railway Ramp
+        target: 2,
+        reward: 750,
+        classicDuration: 72,
+        refreshTimer: true,
+        goalShots: Object.freeze(['scoop', 'railwayRamp']),
+        steps: Object.freeze([
+          Object.freeze({
+            goalShots: Object.freeze(['scoop']),
+            match: (ev) => ev.kind === 'scoop' && ev.id === 'kiouniScoop',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['railwayRamp']),
+            match: (ev) => ev.kind === 'ramp' && ev.id === 'railwayRamp',
+          }),
+        ]),
+      }),
+      Object.freeze({
+        rank: 4,
+        titleKey: 'mission.eighty.r4.title',
+        goalKey: 'mission.eighty.r4.goal',
+        type: 'checklist', // Yokohama to San Francisco: 2 steamer orbits and the date-line lane (in any order!)
+        target: 3,
+        reward: 900,
+        classicDuration: 78,
+        refreshTimer: true,
+        goalShots: Object.freeze(['steamerOrbit', 'dateLine']),
+        checklist: Object.freeze({ steamerOrbit: 2, dateLine: 1 }),
+        checklistKey: (ev, hitKeys) => {
+          if (ev.kind !== 'orbit') return null;
+          if (ev.side === 'right') {
+            return hitKeys && hitKeys.includes('dateLine') ? 'steamerOrbit' : 'dateLine';
+          }
+          return 'steamerOrbit';
+        },
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 5,
+        titleKey: 'mission.eighty.r5.title',
+        goalKey: 'mission.eighty.r5.goal',
+        type: 'count',
+        target: 3, // land-yacht sledge across America: 3 railway ramps
+        reward: 1050,
+        classicDuration: 80,
+        refreshTimer: true,
+        goalShots: Object.freeze(['railwayRamp']),
+        match: (ev) => ev.kind === 'ramp' && ev.id === 'railwayRamp',
+      }),
+    ]),
+    finale: Object.freeze({
+      titleKey: 'mission.eighty.finale.title',
+      goalKey: 'mission.eighty.finale.goal',
+      summaryKey: 'label.eightyFinaleSummary',
+      summaryKeyOne: 'label.eightyFinaleSummaryOne',
+      jackpotBase: 1950,
+      classicDuration: FINALE_CLASSIC_DURATION,
+      calmMaxJackpots: FINALE_CALM_JACKPOTS,
+      goalShots: Object.freeze(['railwayRamp', 'dateLine']),
+      match: (ev) =>
+        (ev.kind === 'ramp' && ev.id === 'railwayRamp') ||
+        (ev.kind === 'orbit' && ev.side === 'right'),
     }),
   }),
 });
@@ -520,6 +620,13 @@ export function getActiveGoalShots(ms) {
   if (rank.type === 'sequence' && rank.steps && rank.steps.length > 0) {
     const step = rank.steps[Math.min(ms.progress, rank.steps.length - 1)];
     if (step && step.goalShots) return step.goalShots;
+  }
+  if (rank.type === 'checklist' && rank.checklist) {
+    const remaining = Object.keys(rank.checklist).filter((tag) => {
+      const done = (ms.hitKeys || []).filter((k) => k === tag).length;
+      return done < rank.checklist[tag];
+    });
+    if (remaining.length > 0) return remaining;
   }
   if (rank.type === 'alternate' && ms.hitKeys && ms.hitKeys.length > 0 && rank.goalShots.length > 1) {
     const remaining = rank.goalShots.filter((tag) => !ms.hitKeys.includes(tag));
@@ -698,6 +805,28 @@ export function handleMissionEvent(ms, ev) {
   const mult = cycleMultiplier(ms.cycle);
 
   if (ms.phase === 'active') {
+    // Arriving back in London with days to spare on the Journey Map triggers "A Day to Spare" Finale!
+    if (def.londonFinaleTrigger && ev.kind === 'londonArrival' && (ev.daysSpare || 0) >= 1) {
+      ms.phase = 'finale';
+      ms.completedRanks = def.ranks.length;
+      ms.rankIndex = def.ranks.length - 1;
+      ms.progress = 0;
+      ms.comboTimer = null;
+      ms.hitKeys = [];
+      ms.skipStartFire = false;
+      ms.finaleRunJackpots = 0;
+      ms.finaleRunScore = 0;
+      ms.finaleDuration = 0;
+      ms.finaleStep = 0;
+      ms.target = def.finale.calmMaxJackpots || FINALE_CALM_JACKPOTS;
+      ms.timer = ms.mode === 'classic' ? (def.finale.classicDuration || FINALE_CLASSIC_DURATION) : null;
+      return {
+        type: 'finaleStart',
+        cycle: ms.cycle,
+        titleKey: def.finale.titleKey,
+      };
+    }
+
     const rank = def.ranks[ms.rankIndex];
     if (!rank) return null;
 
@@ -758,6 +887,15 @@ export function handleMissionEvent(ms, ev) {
       return null;
     }
 
+    // Checklist mission (e.g., 2 steamer orbits + 1 date-line lane in any order)
+    if (rank.type === 'checklist' && rank.checklist && typeof rank.checklistKey === 'function') {
+      const key = rank.checklistKey(ev, ms.hitKeys);
+      if (!key || !(key in rank.checklist)) return null;
+      const done = ms.hitKeys.filter((k) => k === key).length;
+      if (done >= rank.checklist[key]) return null;
+      ms.hitKeys.push(key);
+    }
+
     // Alternating / distinct-shot mission: ignore duplicate side or ramp id
     if (rank.type === 'alternate' && typeof rank.distinctKey === 'function') {
       const key = rank.distinctKey(ev);
@@ -806,7 +944,12 @@ export function handleMissionEvent(ms, ev) {
   }
 
   if (ms.phase === 'readyStart') {
-    if (ev.kind !== 'scoop' || ev.id !== def.modeStartScoop) return null;
+    const isScoopStart = ev.kind === 'scoop' && ev.id === def.modeStartScoop;
+    const isFinaleExtra =
+      ms.rankIndex >= def.ranks.length - 1 &&
+      typeof def.finaleExtraTrigger === 'function' &&
+      def.finaleExtraTrigger(ev);
+    if (!isScoopStart && !isFinaleExtra) return null;
     ms.hintTimer = 0;
     ms.hintActive = false;
     if (ms.rankIndex < def.ranks.length - 1) {

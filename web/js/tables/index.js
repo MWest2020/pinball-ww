@@ -5,6 +5,7 @@ import { TIDE_TABLE, buildTideGeo, createTideState, stepTideTable, onTideEvent }
 import { ATLAS_TABLE, buildAtlasGeo, createAtlasState, stepAtlasTable, onAtlasEvent, CONSTELLATIONS } from './atlas.js';
 import { ALICE_TABLE, buildAliceGeo, createAliceState, stepAliceTable, onAliceEvent } from './alice.js';
 import { MOBY_TABLE, buildMobyGeo, createMobyState, stepMobyTable, onMobyEvent } from './moby.js';
+import { EIGHTY_TABLE, buildEightyGeo, createEightyState, stepEightyTable, onEightyEvent } from './eighty.js';
 
 export const TABLES = Object.freeze({
   lantern: {
@@ -42,9 +43,16 @@ export const TABLES = Object.freeze({
     step: stepMobyTable,
     onEvent: onMobyEvent,
   },
+  eighty: {
+    def: EIGHTY_TABLE,
+    buildGeo: buildEightyGeo,
+    createState: createEightyState,
+    step: stepEightyTable,
+    onEvent: onEightyEvent,
+  },
 });
 
-export const TABLE_IDS = Object.freeze(['lantern', 'tide', 'atlas', 'alice', 'moby']);
+export const TABLE_IDS = Object.freeze(['lantern', 'tide', 'atlas', 'alice', 'moby', 'eighty']);
 export const TABLE_LIST = Object.freeze(TABLE_IDS.map((id) => TABLES[id].def));
 
 export function getTable(id) {

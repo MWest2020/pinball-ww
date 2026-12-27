@@ -87,8 +87,8 @@ function makeTableBot() {
 }
 
 test('Moby-Dick is registered after Alice with own geometry, lower third, whale >= 2-ball-width clearance, clean wireforms, and monotonic skill shot', () => {
-  assert.deepEqual(TABLE_IDS, ['lantern', 'tide', 'atlas', 'alice', 'moby']);
-  assert.equal(TABLE_LIST.length, 5);
+  assert.deepEqual(TABLE_IDS.slice(0, 5), ['lantern', 'tide', 'atlas', 'alice', 'moby']);
+  assert.ok(TABLE_LIST.length >= 5);
   assert.equal(TABLE_LIST[4].id, 'moby');
 
   const moby = createGame('moby', 'classic', { seed: 1 }).world.geo;
@@ -157,6 +157,43 @@ test('Moby-Dick is registered after Alice with own geometry, lower third, whale 
           clear >= twoBallWidths,
           `Whale clearance to scoop ${sc.id} must be >= ${twoBallWidths} u, got ${clear.toFixed(1)} u`,
         );
+      }
+
+      // Check clearance against Masthead Ramp entry mouth and rails at EVERY surfaced lane position
+      for (const ramp of moby.ramps) {
+        const { x0, x1, y: ey } = ramp.entry;
+        assert.ok(
+          maxX < x0,
+          `Surfaced whale (maxX=${maxX.toFixed(1)}) must never cover ${ramp.id} entry mouth (x0=${x0.toFixed(1)}) at phase ${p.toFixed(2)}`,
+        );
+        for (const end of [[x0, ey], [x1, ey]]) {
+          const cl = closestOnSeg(end[0], end[1], pose.ax, pose.ay, pose.bx, pose.by);
+          const clear = Math.hypot(end[0] - cl.x, end[1] - cl.y) - WHALE_RADIUS;
+          assert.ok(
+            clear >= 2 * R,
+            `Surfaced whale clearance to ${ramp.id} entry must be >= ${2 * R} u, got ${clear.toFixed(1)} u at phase ${p.toFixed(2)}`,
+          );
+        }
+        for (const rail of [ramp.leftRail, ramp.rightRail]) {
+          for (let ri = 0; ri < rail.length - 1; ri++) {
+            for (const end of [rail[ri], rail[ri + 1]]) {
+              const cl = closestOnSeg(end[0], end[1], pose.ax, pose.ay, pose.bx, pose.by);
+              const clear = Math.hypot(end[0] - cl.x, end[1] - cl.y) - 5 - WHALE_RADIUS;
+              assert.ok(
+                clear >= 2 * R,
+                `Surfaced whale clearance to ${ramp.id} rail must be >= ${2 * R} u, got ${clear.toFixed(1)} u at phase ${p.toFixed(2)}`,
+              );
+            }
+            for (const wEnd of [[pose.ax, pose.ay], [pose.bx, pose.by]]) {
+              const cl = closestOnSeg(wEnd[0], wEnd[1], rail[ri][0], rail[ri][1], rail[ri + 1][0], rail[ri + 1][1]);
+              const clear = Math.hypot(wEnd[0] - cl.x, wEnd[1] - cl.y) - 5 - WHALE_RADIUS;
+              assert.ok(
+                clear >= 2 * R,
+                `Surfaced whale endpoint clearance to ${ramp.id} rail must be >= ${2 * R} u, got ${clear.toFixed(1)} u at phase ${p.toFixed(2)}`,
+              );
+            }
+          }
+        }
       }
     }
   }

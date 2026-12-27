@@ -79,6 +79,21 @@ const TABLE_VOICES = Object.freeze({
     dropFreq: 330,
     fanfare: [293.66, 349.23, 440.0, 523.25, 587.33],
   }),
+  eighty: Object.freeze({
+    lpFreq: 3650,
+    chimeNotes: [466.16, 523.25, 587.33, 698.46, 783.99, 932.33], // warm Victorian brass Bb major
+    chimeType: 'triangle',
+    chimeHarmonic: 1.5,
+    bumperBase: 164,
+    bumperStep: 24,
+    bumperType: 'sine',
+    bumperOver: 'triangle',
+    slingFreq: 218,
+    targetFreq: 587.33,
+    targetType: 'triangle',
+    dropFreq: 392,
+    fanfare: [466.16, 587.33, 698.46, 783.99, 932.33],
+  }),
 });
 
 export function createAudio(initialEnabled = true) {
@@ -222,6 +237,10 @@ export function createAudio(initialEnabled = true) {
       // Low ship-timber hull thump with calm pale-blue corposant harmonic shimmer
       tone(base, 0.14, 'sine', 0.36, base * 0.62);
       tone(base * 3.5, 0.15, 'sine', 0.12, base * 3.45);
+    } else if (currentTable === 'eighty') {
+      // Warm brass steam-vent / paddle-wheel puff & thump
+      tone(base, 0.12, 'sine', 0.34, base * 0.68);
+      noiseBurst(0.05, 1100, 620, 1.8, 0.10);
     } else {
       // Warm wooden lantern drum thump
       tone(base, 0.13, v.bumperType, 0.40, base * 0.52);
@@ -302,6 +321,48 @@ export function createAudio(initialEnabled = true) {
   function playWoodCreak() {
     tone(118, 0.16, 'triangle', 0.16, 86);
     noiseBurst(0.12, 420, 260, 2.2, 0.11);
+  }
+
+  // Soft two-note Victorian steam locomotive whistle (never shrill)
+  function playSteamWhistle() {
+    tone(587.33, 0.32, 'sine', 0.14, 576);
+    tone(739.99, 0.32, 'sine', 0.11, 728);
+    noiseBurst(0.24, 980, 740, 2.4, 0.06);
+  }
+
+  // Rhythmic railway sleeper clack-clack on the Railway Ramp
+  function playRailClack() {
+    noiseBurst(0.022, 1300, 760, 1.8, 0.12, 0);
+    noiseBurst(0.022, 1180, 680, 1.8, 0.11, 0.075);
+    noiseBurst(0.022, 1280, 740, 1.8, 0.10, 0.21);
+    noiseBurst(0.022, 1160, 660, 1.8, 0.09, 0.285);
+  }
+
+  // Warm deep steamer ship's horn for Steamer Orbits & Date Line
+  function playShipHorn() {
+    tone(146.83, 0.50, 'triangle', 0.18, 144);
+    tone(220.0, 0.46, 'sine', 0.11, 217);
+  }
+
+  // Gentle pocket-watch / calendar dial tick
+  function playCalendarTick() {
+    tone(1260, 0.022, 'triangle', 0.13, 960);
+    tone(940, 0.024, 'triangle', 0.10, 740, 0.09);
+  }
+
+  // Quiet, friendly Kiouni elephant trumpet call
+  function playElephantTrumpet() {
+    tone(293.66, 0.22, 'triangle', 0.15, 466.16);
+    tone(466.16, 0.24, 'sine', 0.12, 392.0, 0.18);
+  }
+
+  // Cheerful brass-band 3-note fanfare for each stamped city on the Journey Map
+  function playCityFanfare() {
+    const notes = [466.16, 587.33, 698.46];
+    notes.forEach((f, i) => {
+      tone(f, 0.24, 'triangle', 0.17, null, i * 0.085);
+      tone(f * 1.5, 0.16, 'sine', 0.07, null, i * 0.085);
+    });
   }
 
   function playSling() {
@@ -526,6 +587,24 @@ export function createAudio(initialEnabled = true) {
           break;
         case 'woodCreak':
           playWoodCreak();
+          break;
+        case 'steamWhistle':
+          playSteamWhistle();
+          break;
+        case 'railClack':
+          playRailClack();
+          break;
+        case 'shipHorn':
+          playShipHorn();
+          break;
+        case 'calendarTick':
+          playCalendarTick();
+          break;
+        case 'elephantTrumpet':
+          playElephantTrumpet();
+          break;
+        case 'cityFanfare':
+          playCityFanfare();
           break;
         default:
           break;
