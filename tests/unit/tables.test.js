@@ -810,7 +810,7 @@ test('earned Classic outlane save features activate only on completed bank/goal,
   }
 });
 
-test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER TABLE, median ball life >= 40 s PER TABLE, save armed <= 30% PER TABLE, Tide classic ranks >= 3), Tide calm progression (>= 1 finale/10 min), and calm score balance (Atlas within +-15% of Lantern & Tide)', (tCtx) => {
+test('classic outlane balance (>= 40 seeds whole-game: Lantern 40-55%/life>=40s/armed<=30%; Tide & Atlas 42-53%/life 45-90s/armed<=25%/ranks>=3), Tide calm progression (>= 1 finale/10 min), and calm score balance (Atlas within +-15% of Lantern & Tide)', (tCtx) => {
   function makeBot() {
     const st = { left: 0, right: 0, cool: { left: 0, right: 0 } };
     return (g) => {
@@ -844,9 +844,10 @@ test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER 
     };
   }
 
-  // 1. Classic full-game per-table balance over 40 seeds (seeds 101..140)
+  // 1. Classic whole-game per-table balance over 40 seeds (seeds 101..140, cap 1500 s)
   const CLASSIC_SEEDS = 40;
   const CLASSIC_SEED_START = 101;
+  const MAX_GAME_SEC = 1500;
   for (const tableId of ['lantern', 'tide', 'atlas']) {
     let tableOutlane = 0;
     let tableDrains = 0;
@@ -861,8 +862,9 @@ test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER 
       const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
       let zone = 'centre';
       let t0 = 0;
+      let maxRanks = 0;
       const prevY = Object.create(null);
-      for (let i = 0; i < Math.round(420 / STEP); i++) {
+      for (let i = 0; i < Math.round(MAX_GAME_SEC / STEP); i++) {
         const inp = bot(g);
         if (g.phase === 'ready') {
           inp.pull = i % 200 < 60;
@@ -874,6 +876,8 @@ test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER 
           playSteps++;
           if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
         }
+        const curRanks = (g.missions.cycle - 1) * 5 + g.missions.completedRanks;
+        if (curRanks > maxRanks) maxRanks = curRanks;
         for (const b of g.world.balls) {
           const py = prevY[b.id] ?? b.y;
           if (py < 800 && b.y >= 800 && b.layer === 0) {
@@ -895,7 +899,7 @@ test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER 
         }
         if (g.phase === 'gameover') break;
       }
-      ranksDone.push(g.missions.completedRanks + (g.missions.cycle - 1) * 5);
+      ranksDone.push(maxRanks);
     }
     lives.sort((a, b) => a - b);
     ranksDone.sort((a, b) => a - b);
@@ -906,17 +910,30 @@ test('classic outlane balance (>= 40 seeds full-game: 40-55% outlane drains PER 
     tCtx.diagnostic(
       `classic ${tableId} (seeds ${CLASSIC_SEED_START}..${CLASSIC_SEED_START + CLASSIC_SEEDS - 1}): drains=${tableDrains} outlane=${(outlaneRatio * 100).toFixed(1)}% lifeMed=${median.toFixed(1)}s armed=${(armedRatio * 100).toFixed(1)}% ranksMed=${medRanks}`,
     );
-    assert.ok(median >= 40, `${tableId}: classic bot median ball life must be >= 40 s, got ${median.toFixed(1)} s`);
-    assert.ok(
-      outlaneRatio >= 0.40 && outlaneRatio <= 0.55,
-      `${tableId}: classic outlane-drain ratio must be 40-55%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
-    );
-    assert.ok(
-      armedRatio <= 0.30,
-      `${tableId}: classic earned save armed time must be <= 30%, got ${(armedRatio * 100).toFixed(1)}%`,
-    );
-    if (tableId === 'tide') {
-      assert.ok(medRanks >= 3, `tide: classic median completed ranks must be >= 3, got ${medRanks}`);
+    if (tableId === 'lantern') {
+      assert.ok(median >= 40, `${tableId}: classic bot median ball life must be >= 40 s, got ${median.toFixed(1)} s`);
+      assert.ok(
+        outlaneRatio >= 0.40 && outlaneRatio <= 0.55,
+        `${tableId}: classic outlane-drain ratio must be 40-55%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
+      );
+      assert.ok(
+        armedRatio <= 0.30,
+        `${tableId}: classic earned save armed time must be <= 30%, got ${(armedRatio * 100).toFixed(1)}%`,
+      );
+    } else {
+      assert.ok(
+        median >= 45 && median <= 90,
+        `${tableId}: classic bot median ball life must be 45-90 s, got ${median.toFixed(1)} s`,
+      );
+      assert.ok(
+        outlaneRatio >= 0.42 && outlaneRatio <= 0.53,
+        `${tableId}: classic outlane-drain ratio must be 42-53%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
+      );
+      assert.ok(
+        armedRatio <= 0.25,
+        `${tableId}: classic earned save armed time must be <= 25%, got ${(armedRatio * 100).toFixed(1)}%`,
+      );
+      assert.ok(medRanks >= 3, `${tableId}: classic median completed ranks must be >= 3, got ${medRanks}`);
     }
   }
 

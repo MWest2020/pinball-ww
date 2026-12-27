@@ -313,7 +313,8 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence', // "Move down!" — lit shot shifts 1 seat round the table each time hit
         target: 4,
         reward: 1500,
-        classicDuration: 68,
+        classicDuration: 95,
+        refreshTimer: true,
         goalShots: Object.freeze(['mushroomShrink', 'orbits', 'mushroomGrow', 'scoop']),
         steps: Object.freeze([
           Object.freeze({
@@ -341,7 +342,8 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence', // drop all 5 card guards, then 2 orbits through the standing card arches
         target: 3,
         reward: 1700,
-        classicDuration: 64,
+        classicDuration: 95,
+        refreshTimer: true,
         goalShots: Object.freeze(['dropTargets', 'orbits']),
         steps: Object.freeze([
           Object.freeze({
@@ -708,6 +710,9 @@ export function handleMissionEvent(ms, ev) {
       ms.progress++;
       ms.hintTimer = 0;
       ms.hintActive = false;
+      if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target) {
+        ms.timer = rank.classicDuration;
+      }
       if (rank.comboWindow > 0 && ms.progress < ms.target && !(rank.tieToShrink && ms.mode === 'calm')) {
         ms.comboTimer = rank.comboWindow;
       }
@@ -763,6 +768,9 @@ export function handleMissionEvent(ms, ev) {
     ms.progress++;
     ms.hintTimer = 0;
     ms.hintActive = false;
+    if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target) {
+      ms.timer = rank.classicDuration;
+    }
 
     if (
       rank.comboWindow > 0 &&
