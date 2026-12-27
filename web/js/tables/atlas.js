@@ -136,7 +136,7 @@ export const ATLAS_TABLE = {
     // Narrower gap with steeper flippers on Star Atlas
     flippers: { pivotX: 147, pivotY: 868, len: 88.5, rest: 0.56, up: -0.39 },
     // Longer straight inlanes, >= 31 u outlane channel (63.2 - 2.8 - 28 = 32.4 u; post clearance 31.6 u), steeper slings, left kickback lane
-    inlane: { topY: 626, midY: 812, endX: 138, endY: 850, curved: false, outX: 63.2, guideT: 2.8, postR: 3.6, postE: 0.20 },
+    inlane: { topY: 626, midY: 794, endX: 138, endY: 850, curved: false, outX: 63.2, guideT: 2.8, postR: 3.6, postE: 0.20 },
     sling: { a: [123, 642], b: [123, 748], c: [163, 780], upTilt: 0.80, rounded: false },
     apron: { leftPts: [[22, 842], [108, 910], [180, 980]], leftKickbackLane: true },
     // True LONG orbit lane: funnelled left entry + inner wall arc r ~ 200 concentric with top arch + angled outer-wall deflectors
@@ -359,7 +359,7 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(60);
+    addScore(68);
   } else if (ev.kind === 'sling') {
     addScore(34);
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
@@ -385,7 +385,7 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
   } else if (ev.kind === 'orbit') {
     ts.constellationLines++;
     ts.cometGateLit = true; // completing a constellation line lights the outlane comet gate briefly (one use)
-    ts.cometGateTimer = 8.5;
+    ts.cometGateTimer = 3.2;
     if (ts.constellationLines >= 5) {
       // Constellation Complete -> Observatory Star Jackpot!
       const jackpot = ts.jackpotValue;
@@ -399,8 +399,8 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(305);
-      emitLabel('label.starLine', 305, 254, 175);
+      addScore(335);
+      emitLabel('label.starLine', 335, 254, 175);
       game.frameEvents.push({ kind: 'chime', step: ts.constellationLines });
     }
   } else if (ev.kind === 'ramp' && (ev.id === 'orreryRamp' || ev.id === 'cometRamp')) {
@@ -412,12 +412,12 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.telescopeJackpot', pts, 254, 290, true);
       game.frameEvents.push({ kind: 'jackpot' });
     } else if (ev.id === 'orreryRamp') {
-      addScore(420);
-      emitLabel('label.orreryRamp', 420, 170, 290);
+      addScore(460);
+      emitLabel('label.orreryRamp', 460, 170, 290);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     } else {
-      addScore(465);
-      emitLabel('label.cometRamp', 465, 350, 290);
+      addScore(510);
+      emitLabel('label.cometRamp', 510, 350, 290);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     }
   } else if (ev.kind === 'target' && ev.bank === 'lens') {

@@ -676,15 +676,18 @@ test('Alice missions advance in exact story order (5 ranks -> The Trial finale -
   assert.ok(sumNl.includes('rivieroever'), `Expected rivieroever summary in nl, got "${sumNl}"`);
 });
 
-test('Alice balance: classic outlane 40-55%, median ball life >= 40 s, save armed <= 30% (>= 40 seeds), calm finale reachable, calm score within +-20% of other tables', (tCtx) => {
-  // 1. Classic 40-seed balance (seeds 101..140)
+test('Alice balance: classic outlane 42-53%, median ball life 45-90 s, save armed <= 25%, ranks >= 3, finales >= 0.2/game (40 seeds whole games), calm finale reachable, calm score within +-20% of other tables', (tCtx) => {
+  // 1. Classic 40-seed whole-game balance (seeds 101..140, cap 1500 s)
   const CLASSIC_SEEDS = 40;
   const CLASSIC_SEED_START = 101;
+  const MAX_GAME_SEC = 1500;
   let tableOutlane = 0;
   let tableDrains = 0;
   let armedSteps = 0;
   let playSteps = 0;
+  let classicFinales = 0;
   const lives = [];
+  const ranksDone = [];
 
   for (let s = CLASSIC_SEED_START; s < CLASSIC_SEED_START + CLASSIC_SEEDS; s++) {
     const g = createGame('alice', 'classic', { seed: s });
@@ -693,9 +696,10 @@ test('Alice balance: classic outlane 40-55%, median ball life >= 40 s, save arme
     const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
     let zone = 'centre';
     let t0 = 0;
+    let maxRanks = 0;
     const prevY = Object.create(null);
 
-    for (let i = 0; i < Math.round(420 / STEP); i++) {
+    for (let i = 0; i < Math.round(MAX_GAME_SEC / STEP); i++) {
       const inp = bot(g);
       if (g.phase === 'ready') {
         inp.pull = i % 200 < 60;
@@ -707,6 +711,8 @@ test('Alice balance: classic outlane 40-55%, median ball life >= 40 s, save arme
         playSteps++;
         if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
       }
+      const curRanks = (g.missions.cycle - 1) * 5 + g.missions.completedRanks;
+      if (curRanks > maxRanks) maxRanks = curRanks;
       for (const b of g.world.balls) {
         const py = prevY[b.id] ?? b.y;
         if (py < 800 && b.y >= 800 && b.layer === 0) {
@@ -725,16 +731,21 @@ test('Alice balance: classic outlane 40-55%, median ball life >= 40 s, save arme
           t0 = i * STEP;
         }
         if (e.kind === 'ballReady') t0 = i * STEP;
+        if (e.kind === 'finaleStart') classicFinales++;
       }
       if (g.phase === 'gameover') break;
     }
+    ranksDone.push(maxRanks);
   }
   lives.sort((a, b) => a - b);
+  ranksDone.sort((a, b) => a - b);
   const medianLife = lives[lives.length >> 1];
   const outlaneRatio = tableDrains > 0 ? tableOutlane / tableDrains : 0;
   const armedRatio = playSteps > 0 ? armedSteps / playSteps : 0;
+  const medRanks = ranksDone[ranksDone.length >> 1];
+  const finalesPerGame = classicFinales / CLASSIC_SEEDS;
   tCtx.diagnostic(
-    `classic alice (seeds ${CLASSIC_SEED_START}..${CLASSIC_SEED_START + CLASSIC_SEEDS - 1}): drains=${tableDrains} outlane=${(outlaneRatio * 100).toFixed(1)}% lifeMed=${medianLife.toFixed(1)}s armed=${(armedRatio * 100).toFixed(1)}%`,
+    `classic alice (seeds ${CLASSIC_SEED_START}..${CLASSIC_SEED_START + CLASSIC_SEEDS - 1}): drains=${tableDrains} outlane=${(outlaneRatio * 100).toFixed(1)}% lifeMed=${medianLife.toFixed(1)}s armed=${(armedRatio * 100).toFixed(1)}% ranksMed=${medRanks} fin/g=${finalesPerGame.toFixed(2)}`,
   );
 
   // 2. Calm bot play: Alice finale reachability (10 seeds x 10 min) + calm score/min vs Lantern/Tide/Atlas (6 seeds x 6 min)
@@ -799,14 +810,22 @@ test('Alice balance: classic outlane 40-55%, median ball life >= 40 s, save arme
     `calm (seeds 201..210): alice score/min=${aliceScorePerMin.toFixed(0)} vs others mean=${otherMean.toFixed(0)} (L=${otherScores.lantern.toFixed(0)}, T=${otherScores.tide.toFixed(0)}, A=${otherScores.atlas.toFixed(0)}, dev=${(scoreDev * 100).toFixed(1)}%); alice finales/10m med=${aliceMedFinales.toFixed(2)} mean=${aliceMeanFinales.toFixed(2)}`,
   );
 
-  assert.ok(medianLife >= 40, `alice classic median ball life must be >= 40 s, got ${medianLife.toFixed(1)} s`);
   assert.ok(
-    outlaneRatio >= 0.40 && outlaneRatio <= 0.55,
-    `alice classic outlane share must be 40-55%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
+    medianLife >= 45 && medianLife <= 90,
+    `alice classic median ball life must be 45-90 s, got ${medianLife.toFixed(1)} s`,
   );
   assert.ok(
-    armedRatio <= 0.30,
-    `alice classic earned save armed must be <= 30%, got ${(armedRatio * 100).toFixed(1)}%`,
+    outlaneRatio >= 0.42 && outlaneRatio <= 0.53,
+    `alice classic outlane share must be 42-53%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
+  );
+  assert.ok(
+    armedRatio <= 0.25,
+    `alice classic earned save armed must be <= 25%, got ${(armedRatio * 100).toFixed(1)}%`,
+  );
+  assert.ok(medRanks >= 3, `alice classic median ranks completed must be >= 3, got ${medRanks}`);
+  assert.ok(
+    finalesPerGame >= 0.2,
+    `alice classic finales per game must be >= 0.2, got ${finalesPerGame.toFixed(2)} (${classicFinales}/${CLASSIC_SEEDS})`,
   );
   assert.ok(
     aliceMeanFinales >= 0.5 && aliceFinales.some((f) => f >= 1),

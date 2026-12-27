@@ -147,8 +147,8 @@ export const ALICE_TABLE = {
       y1: 212,
       sensorY: 194,
     },
-    // Distinct lower third: tighter flipper-tip gap (~40 u) cuts r=10 centre drains while passing r=17 cleanly
-    flippers: { pivotX: 148, pivotY: 868, len: 92.2, rest: 0.52, up: -0.41 },
+    // Distinct lower third: tighter flipper-tip gap (~38 u) cuts r=10 centre drains while passing r=17 cleanly
+    flippers: { pivotX: 149.0, pivotY: 868, len: 92.2, rest: 0.52, up: -0.41 },
     // Wider outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
     inlane: { topY: 674, midY: 810, endX: 140, endY: 850, curved: true, outX: 68.5, guideT: 2.8, postR: 3.5, postE: 0.14 },
     // Rounded rose-bush slingshots (outer edge at 126-5.5=120.5 -> 49 u wide inlane for r=17!; steep upward tilt reduces cross-table outlane kicks)
@@ -163,11 +163,11 @@ export const ALICE_TABLE = {
       // Short flush flared funnel cheeks guiding shrunk balls smoothly into the 26.4 u Little Door mouth
       { a: LITTLE_DOOR.leftFunnel, b: LITTLE_DOOR.leftPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
       { a: LITTLE_DOOR.rightFunnel, b: LITTLE_DOOR.rightPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
-      // Outer-wall hedge deflectors above outlanes: deflect wall-huggers cleanly into the inlane (59 u clear to outpost!)
-      { a: [22, 578], b: [63.5, 612], kind: 'guide', t: 4.0, e: 0.22 },
-      { a: [63.5, 612], b: [22, 646], kind: 'guide', t: 4.0, e: 0.46 },
-      { a: [486, 578], b: [444.5, 612], kind: 'guide', t: 4.0, e: 0.22 },
-      { a: [444.5, 612], b: [486, 646], kind: 'guide', t: 4.0, e: 0.46 },
+      // Outer-wall hedge deflectors above outlanes: deflect wall-huggers cleanly into the inlane (54 u clear to outpost!)
+      { a: [22, 578], b: [71.0, 612], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [71.0, 612], b: [22, 646], kind: 'guide', t: 4.0, e: 0.46 },
+      { a: [486, 578], b: [437.0, 612], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [437.0, 612], b: [486, 646], kind: 'guide', t: 4.0, e: 0.46 },
     ],
     // Two Little Door posts (r=4.0, 34.4 u apart -> 26.4 u clear gap: passes r=10, blocks r=14 & r=17!) + funnel tips
     posts: [
