@@ -202,6 +202,18 @@ function applyMissionTransition(game, res) {
       game.tableState.corposantsLit[2] = false;
       game.tableState.corposantResetTimer = 0;
     }
+    if (game.tableId === 'eighty' && res.rank === 5 && game.tableState && game.tableState.finaleShortcutLit) {
+      game.tableState.finaleShortcutLit = false;
+      game.missions.progress = Math.min(game.missions.target - 1, game.missions.progress + 1);
+      game.frameEvents.push({
+        kind: 'label',
+        key: 'label.wagerShortcut',
+        points: 0,
+        x: 254,
+        y: 380,
+        important: true,
+      });
+    }
     game.frameEvents.push({
       kind: 'label',
       key: res.titleKey,

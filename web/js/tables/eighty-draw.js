@@ -22,6 +22,7 @@ import {
   TOTAL_JOURNEY_DAYS,
   KIOUNI_FOLLOWUP_SEC,
   JOURNEY_STOPS,
+  RING_CITY_COUNT,
   MAP_CENTRE,
   STAMP_POSITIONS,
   FIX_IDS,
@@ -82,22 +83,22 @@ export function drawEightyCabinetFrame(g, bounds, pal) {
   }
 }
 
-/** Draw warm Victorian parchment & sepia travel-atlas backdrop with ocean-blue sea routes. */
+/** Draw bright warm Victorian parchment travel-atlas backdrop with ocean-blue sea routes. */
 export function drawEightyStaticBackdrop(g, def, imgRec) {
   const pal = def.palette;
 
-  // Warm parchment-sepia base undercoat (works gracefully with any playfield image or fallback)
+  // Warm parchment base undercoat matching brightened field-eighty.webp
   const baseGrad = g.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#5a452d');
-  baseGrad.addColorStop(0.32, '#473623');
-  baseGrad.addColorStop(0.68, '#332619');
-  baseGrad.addColorStop(1, '#231a12');
+  baseGrad.addColorStop(0, '#cfc1a4');
+  baseGrad.addColorStop(0.38, '#bdb095');
+  baseGrad.addColorStop(0.74, '#a69a83');
+  baseGrad.addColorStop(1, '#8c816d');
   g.fillStyle = baseGrad;
   g.fillRect(0, 0, W, H);
 
   if (imgRec && imgRec.ready && imgRec.img) {
     g.save();
-    g.globalAlpha = 0.88;
+    g.globalAlpha = 0.96;
     const iw = imgRec.img.naturalWidth || W;
     const ih = imgRec.img.naturalHeight || H;
     const scale = Math.max(W / iw, H / ih);
@@ -107,17 +108,17 @@ export function drawEightyStaticBackdrop(g, def, imgRec) {
     g.restore();
   }
 
-  // Light warm sunlit glaze (never muddies parchment artwork)
-  const warmMap = g.createRadialGradient(XC, 380, 30, XC, 420, 410);
-  warmMap.addColorStop(0, 'rgba(232, 198, 138, 0.14)');
-  warmMap.addColorStop(0.6, 'rgba(156, 118, 72, 0.08)');
-  warmMap.addColorStop(1, 'rgba(18, 12, 8, 0.22)');
+  // Light warm sunlit paper glaze (keeps map reading clearly as warm parchment!)
+  const warmMap = g.createRadialGradient(XC, 380, 30, XC, 420, 420);
+  warmMap.addColorStop(0, 'rgba(255, 240, 206, 0.14)');
+  warmMap.addColorStop(0.65, 'rgba(244, 224, 182, 0.06)');
+  warmMap.addColorStop(1, 'rgba(42, 32, 20, 0.06)');
   g.fillStyle = warmMap;
   g.fillRect(0, 0, W, H);
 
   // Fine engraved brass meridian & latitude atlas grid lines
   g.save();
-  g.strokeStyle = 'rgba(232, 204, 148, 0.12)';
+  g.strokeStyle = 'rgba(104, 82, 54, 0.14)';
   g.lineWidth = 1.0;
   for (let ly = 140; ly <= 640; ly += 84) {
     g.beginPath();
@@ -133,7 +134,7 @@ export function drawEightyStaticBackdrop(g, def, imgRec) {
   }
 
   // Deep ocean-blue curved shipping-route arcs flanking the Steamer Orbit (left) and Date Line (right)
-  g.strokeStyle = 'rgba(42, 118, 158, 0.36)';
+  g.strokeStyle = 'rgba(34, 96, 134, 0.34)';
   g.lineWidth = 12;
   g.lineCap = 'round';
   g.beginPath();
@@ -144,7 +145,7 @@ export function drawEightyStaticBackdrop(g, def, imgRec) {
   g.stroke();
 
   // Dashed Victorian chart shipping route lines inside the ocean-blue channels
-  g.strokeStyle = 'rgba(243, 231, 204, 0.36)';
+  g.strokeStyle = 'rgba(250, 242, 224, 0.42)';
   g.lineWidth = 1.6;
   g.setLineDash([6, 6]);
   g.beginPath();
@@ -156,7 +157,7 @@ export function drawEightyStaticBackdrop(g, def, imgRec) {
   g.setLineDash([]);
 
   // Engraved 180th Meridian ("Date Line") vertical dashed brass-and-blue seam on the right orbit mouth
-  g.strokeStyle = 'rgba(130, 198, 228, 0.48)';
+  g.strokeStyle = 'rgba(42, 118, 158, 0.46)';
   g.lineWidth = 2.0;
   g.setLineDash([5, 5]);
   g.beginPath();
@@ -166,9 +167,9 @@ export function drawEightyStaticBackdrop(g, def, imgRec) {
   g.setLineDash([]);
   g.restore();
 
-  // Calm vignette for crisp steel-ball readability
-  const vig = g.createRadialGradient(XC, 460, 155, XC, 480, 520);
-  vig.addColorStop(0, 'rgba(14, 10, 6, 0.01)');
+  // Very gentle edge vignette so warm parchment stays luminous while ball & rails stay crisp
+  const vig = g.createRadialGradient(XC, 460, 175, XC, 480, 540);
+  vig.addColorStop(0, 'rgba(24, 18, 10, 0)');
   vig.addColorStop(1, pal.vignette);
   g.fillStyle = vig;
   g.fillRect(0, 0, W, H);
@@ -191,9 +192,9 @@ export function drawEightyCentreArt(g, pal) {
   g.closePath();
 
   const clubGrad = g.createLinearGradient(0, baizeTop - 10, 0, H);
-  clubGrad.addColorStop(0, 'rgba(28, 68, 50, 0.74)');
-  clubGrad.addColorStop(0.55, 'rgba(20, 50, 38, 0.82)');
-  clubGrad.addColorStop(1, 'rgba(15, 34, 26, 0.90)');
+  clubGrad.addColorStop(0, 'rgba(28, 68, 50, 0.58)');
+  clubGrad.addColorStop(0.55, 'rgba(20, 50, 38, 0.68)');
+  clubGrad.addColorStop(1, 'rgba(15, 34, 26, 0.78)');
   g.fillStyle = clubGrad;
   g.fill();
 
@@ -223,12 +224,12 @@ export function drawEightyCentreArt(g, pal) {
 
   // --- CENTRE VICTORIAN JOURNEY MAP & BRASS POCKET-WATCH DIAL MEDALLION ---
   g.save();
-  // Warm parchment-and-ocean outer map plate behind the 9 city stamps
+  // Warm parchment-and-ocean outer map plate behind the 8 unique city stamps
   const plateR = ringR + 23;
   const plateGrad = g.createRadialGradient(cx, cy, dialR * 0.5, cx, cy, plateR);
-  plateGrad.addColorStop(0, 'rgba(28, 62, 86, 0.78)'); // deep ocean blue core
-  plateGrad.addColorStop(0.62, 'rgba(54, 42, 28, 0.74)'); // sepia atlas ring
-  plateGrad.addColorStop(1, 'rgba(26, 19, 13, 0.86)');
+  plateGrad.addColorStop(0, 'rgba(28, 62, 86, 0.66)'); // deep ocean blue core
+  plateGrad.addColorStop(0.62, 'rgba(64, 50, 34, 0.58)'); // warm sepia atlas ring
+  plateGrad.addColorStop(1, 'rgba(34, 25, 17, 0.68)');
   g.beginPath();
   g.arc(cx, cy, plateR, 0, Math.PI * 2);
   g.fillStyle = plateGrad;
@@ -331,20 +332,25 @@ export function drawEightyStaticFeatures(g, def, geo) {
     }
   }
 
-  // 3. Subtle brass spot medallions marking Detective Fix's 3 watchpoints
+  // 3. Faint sepia detective shoe-print marks for Detective Fix's 3 watchpoints (never dark holes/burn marks!)
   for (const tg of geo.standTargets) {
     if (tg.bank !== 'detectiveFix') continue;
     const mx = (tg.a[0] + tg.b[0]) * 0.5;
     const my = (tg.a[1] + tg.b[1]) * 0.5;
-    g.beginPath();
-    g.arc(mx, my, 12, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(20, 15, 10, 0.45)';
-    g.fill();
-    g.strokeStyle = 'rgba(207, 161, 76, 0.34)';
-    g.lineWidth = 1.2;
-    g.setLineDash([3, 3]);
-    g.stroke();
-    g.setLineDash([]);
+    g.save();
+    g.translate(mx, my);
+    g.fillStyle = 'rgba(78, 58, 38, 0.16)';
+    for (const [ox, oy, rot] of [[-4.5, -2.5, -0.2], [4.5, 2.5, 0.15]]) {
+      g.save();
+      g.translate(ox, oy);
+      g.rotate(rot);
+      g.beginPath();
+      g.ellipse(0, -1.8, 2.2, 3.6, 0, 0, Math.PI * 2);
+      g.ellipse(0, 3.0, 1.7, 1.6, 0, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+    g.restore();
   }
 
   g.restore();
@@ -1068,20 +1074,20 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
     g.globalAlpha = 1;
   }
 
-  // 2. Illuminated golden route arc connecting stamped cities around the Journey Map ring
+  // 2. Illuminated golden route arc connecting stamped cities around the 8-city Journey Map ring
   // Uses ts.finaleStampsLit (1 stamp per Finale jackpot) during Finale!
   const stampedCount = isFinale
-    ? Math.max(1, Math.min(JOURNEY_STOPS.length, ts.finaleStampsLit || 1))
+    ? Math.max(1, Math.min(RING_CITY_COUNT, ts.finaleStampsLit || 1))
     : inLondonCelebrate
-      ? JOURNEY_STOPS.length
-      : ts.currentStop;
-  if (stampedCount > 1) {
+      ? RING_CITY_COUNT
+      : Math.min(RING_CITY_COUNT, ts.currentStop);
+  if (stampedCount > 1 || inLondonCelebrate) {
     g.save();
     const startA = STAMP_POSITIONS[0].angle;
-    const endIdx = Math.min(JOURNEY_STOPS.length - 1, stampedCount - 1);
-    const span = inLondonCelebrate
-      ? Math.PI * 2
-      : (endIdx / JOURNEY_STOPS.length) * Math.PI * 2;
+    const span =
+      inLondonCelebrate || (isFinale && (ts.finaleStampsLit || 0) >= RING_CITY_COUNT)
+        ? Math.PI * 2
+        : ((stampedCount - 1) / RING_CITY_COUNT) * Math.PI * 2;
     g.beginPath();
     g.arc(cx, cy, ringR, startA, startA + span);
     g.strokeStyle = isFinale || inLondonCelebrate ? pal.warmGlow : pal.brass;
@@ -1091,13 +1097,20 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
     g.restore();
   }
 
-  // 3. The 9 City Stamp inserts around the Journey Map ring (3-letter city code + distinct icon on every stamp!)
-  for (let i = 0; i < STAMP_POSITIONS.length; i++) {
+  // 3. The 8 unique City Stamp inserts around the Journey Map ring (London shown ONCE at 12 o'clock as start & finish!)
+  for (let i = 0; i < RING_CITY_COUNT; i++) {
     const sp = STAMP_POSITIONS[i];
+    const isLondonReturnLeg = i === 0 && !isFinale && !inLondonCelebrate && ts.currentStop === RING_CITY_COUNT;
     const stamped = isFinale
-      ? i < Math.max(1, Math.min(JOURNEY_STOPS.length, ts.finaleStampsLit || 1))
-      : !!ts.stamps[i];
-    const isDest = !isFinale && !inLondonCelebrate && i === ts.currentStop;
+      ? i < Math.max(1, Math.min(RING_CITY_COUNT, ts.finaleStampsLit || 1))
+      : i === 0
+        ? !!(ts.stamps[0] || ts.stamps[RING_CITY_COUNT])
+        : !!ts.stamps[i];
+    const isDest = !isFinale && !inLondonCelebrate && (i === ts.currentStop || isLondonReturnLeg);
+    const stampIcon =
+      i === 0 && (isLondonReturnLeg || inLondonCelebrate || ts.stamps[RING_CITY_COUNT])
+        ? STAMP_POSITIONS[RING_CITY_COUNT].stampIcon
+        : sp.stampIcon || sp.transport;
 
     if (stamped || isDest) {
       g.globalAlpha = isDest ? pulse * 0.88 : 0.52;
@@ -1133,7 +1146,7 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
 
     // Distinct icon drawn crisply in the stamp centre!
     const iconCol = isDest ? '#eaf8ff' : stamped ? '#26180d' : 'rgba(243, 231, 204, 0.66)';
-    drawTransportIcon(g, sp.stampIcon || sp.transport, sp.x, sp.y - 2.0, iconCol, isDest ? 0.94 : 0.84);
+    drawTransportIcon(g, stampIcon, sp.x, sp.y - 2.0, iconCol, isDest ? 0.94 : 0.84);
 
     // Crisp 3-letter city code badge (LON, SUE, BOM, CAL, HKG, YOK, SFO, NYC) at lower rim of stamp!
     roundRect(g, sp.x - 12.5, sp.y + 6.4, 25, 9.6, 4.2);
@@ -1276,6 +1289,17 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
       g.arc(cx, cy - dialR - 4.5, 3.2, 0, Math.PI * 2);
       g.fillStyle = '#4ec5e8';
       g.fill();
+    }
+
+    // Warm golden jewel at 6-o'clock bezel when a Wager Win has armed the Finale shortcut
+    if (ts.finaleShortcutLit) {
+      g.beginPath();
+      g.arc(cx, cy + dialR + 4.5, 3.4, 0, Math.PI * 2);
+      g.fillStyle = pal.warmGlow;
+      g.fill();
+      g.strokeStyle = pal.brass;
+      g.lineWidth = 1.1;
+      g.stroke();
     }
   }
 

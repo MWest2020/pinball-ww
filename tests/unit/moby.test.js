@@ -110,7 +110,8 @@ test('Moby-Dick is registered after Alice with own geometry, lower third, whale 
   assert.ok(chanW >= 31, `Moby outlane channel must be >= 31 u, got ${chanW.toFixed(1)} u`);
   assert.ok(postW >= 31, `Moby outlane post clearance must be >= 31 u, got ${postW.toFixed(1)} u`);
 
-  // Whale speed <= 60 u/s and >= 2 ball widths (56 u) clearance along its ENTIRE sea lane path
+  // Whale lane widened grandly (halfSpan >= 48) while speed <= 60 u/s and >= 2 ball widths (56 u) clearance along its ENTIRE sea lane path
+  assert.ok(WHALE_LANE.halfSpan >= 48, `Widened whale lane halfSpan must be >= 48, got ${WHALE_LANE.halfSpan}`);
   const twoBallWidths = 4 * R; // 56 u
   for (let i = 0; i <= 120; i++) {
     const p = (Math.PI * 2 * i) / 120;
@@ -253,9 +254,9 @@ test('Moby-Dick is registered after Alice with own geometry, lower third, whale 
   }
 });
 
-test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, doubloon, Spouter-Inn targets, and whale each >= 3 distinct 20 ms windows', (tCtx) => {
+test('Moby-Dick reachability from a cradle: masthead ramp (>= 5 windows), windSpinner, gam orbit, saucer, doubloon, Spouter-Inn targets, and whale', (tCtx) => {
   const fSpec = createGame('moby', 'classic', { seed: 7 }).world.geo.flippers;
-  const best = { mastheadRamp: 0, orbit: 0, whaleboats: 0, doubloon: 0, spouterInn: 0, whale: 0 };
+  const best = { mastheadRamp: 0, windSpinner: 0, orbit: 0, whaleboats: 0, doubloon: 0, spouterInn: 0, whale: 0 };
 
   for (const side of ['left', 'right']) {
     const g0 = createGame('moby', 'classic', { seed: 7 });
@@ -276,6 +277,7 @@ test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, do
     for (const whaleOn of [false, true]) {
       const wins = {
         mastheadRamp: new Set(),
+        windSpinner: new Set(),
         orbit: new Set(),
         whaleboats: new Set(),
         doubloon: new Set(),
@@ -305,6 +307,7 @@ test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, do
           for (const e of ev) {
             if (!whaleOn) {
               if (e.kind === 'ramp' && e.id === 'mastheadRamp') wins.mastheadRamp.add(bucket);
+              if (e.kind === 'spinner' && e.id === 'windSpinner') wins.windSpinner.add(bucket);
               if (e.kind === 'orbit') wins.orbit.add(bucket);
               if (e.kind === 'scoop' && e.id === 'whaleboats') wins.whaleboats.add(bucket);
               if (e.kind === 'target' && e.id === 'doubloon') wins.doubloon.add(bucket);
@@ -323,7 +326,8 @@ test('Moby-Dick reachability from a cradle: masthead ramp, gam orbit, saucer, do
   }
 
   tCtx.diagnostic(`Moby cradle 20ms windows: ${JSON.stringify(best)}`);
-  assert.ok(best.mastheadRamp >= 3, `mastheadRamp windows must be >= 3, got ${best.mastheadRamp}`);
+  assert.ok(best.mastheadRamp >= 5, `mastheadRamp windows must be >= 5, got ${best.mastheadRamp}`);
+  assert.ok(best.windSpinner >= 3, `windSpinner lane windows must be >= 3, got ${best.windSpinner}`);
   assert.ok(best.orbit >= 3, `gam orbit windows must be >= 3, got ${best.orbit}`);
   assert.ok(best.whaleboats >= 3, `whaleboats saucer windows must be >= 3, got ${best.whaleboats}`);
   assert.ok(best.doubloon >= 3, `doubloon target windows must be >= 3, got ${best.doubloon}`);
@@ -612,6 +616,29 @@ test('Moby-Dick mechanics: 3-lock Whaleboats multiball, Doubloon jackpot grows w
     assert.ok(gCalm.score - before8 >= 700, '8th Gam flag in Calm must award Grand Gam bonus');
   }
 
+  // 3b. Try-the-Wind left-centre spinner lane: grows Doubloon Jackpot, spots a Gam ship every 3rd rip, and counts toward Rank 3 (The Gam)
+  {
+    const gWind = createGame('moby', 'classic', { seed: 26 });
+    const jp0 = gWind.tableState.doubloonJackpot;
+    gWind.tableEntry.onEvent(gWind, { kind: 'spinner', id: 'windSpinner', speed: 800, x: 192, y: 540 }, (p) => gWind.addScore(p), () => {});
+    assert.ok(gWind.tableState.doubloonJackpot > jp0, 'Try-the-Wind spinner must grow Doubloon Jackpot');
+    assert.equal(gWind.tableState.windPips, 1);
+    assert.equal(gWind.tableState.gamFlagsCount, 0);
+    gWind.tableEntry.onEvent(gWind, { kind: 'spinner', id: 'windSpinner', speed: 800, x: 192, y: 540 }, (p) => gWind.addScore(p), () => {});
+    assert.equal(gWind.tableState.windPips, 2);
+    assert.equal(gWind.tableState.gamFlagsCount, 0);
+    gWind.tableEntry.onEvent(gWind, { kind: 'spinner', id: 'windSpinner', speed: 800, x: 192, y: 540 }, (p) => gWind.addScore(p), () => {});
+    assert.equal(gWind.tableState.windPips, 0, '3rd spinner rip resets Fair Wind pips');
+    assert.equal(gWind.tableState.gamFlagsCount, 1, '3rd spinner rip spots the next Gam ship flag');
+
+    // Also verify Rank 3 (The Gam) accepts Try-the-Wind spinner shots
+    const msWind = createMissionState('moby', 'classic');
+    msWind.rankIndex = 2;
+    msWind.target = 2;
+    assert.equal(handleMissionEvent(msWind, { kind: 'spinner', id: 'windSpinner' }).type, 'missionProgress');
+    assert.equal(handleMissionEvent(msWind, { kind: 'spinner', id: 'windSpinner' }).type, 'missionComplete');
+  }
+
   // 4. Centre post between flippers rises ONLY during Finale ball saver
   {
     const g = createGame('moby', 'classic', { seed: 25 });
@@ -818,6 +845,7 @@ function measureClassicRange(seedStart, count) {
   let tableDrains = 0;
   let armedSteps = 0;
   let playSteps = 0;
+  let totalFinales = 0;
   const lives = [];
   const ranksCompletedList = [];
   const MAX_GAME_SEC = 1500;
@@ -855,6 +883,7 @@ function measureClassicRange(seedStart, count) {
       }
       for (const e of ev) {
         if (e.kind === 'missionComplete') ranksCompleted++;
+        if (e.kind === 'finaleStart') totalFinales++;
         if (e.kind === 'drain' && e.calm === false) {
           tableDrains++;
           if (zone === 'outlane') tableOutlane++;
@@ -875,6 +904,7 @@ function measureClassicRange(seedStart, count) {
     medianLife: lives[lives.length >> 1] || 0,
     armedRatio: playSteps > 0 ? armedSteps / playSteps : 0,
     medianRanks: ranksCompletedList[ranksCompletedList.length >> 1] || 0,
+    finalesPerGame: totalFinales / count,
   };
 }
 
@@ -884,10 +914,10 @@ test('Moby-Dick balance (two disjoint 40-seed whole-game Classic ranges + Calm f
   const rB = measureClassicRange(501, 40);
 
   tCtx.diagnostic(
-    `classic moby A (101..140): drains=${rA.drains} outlane=${(rA.outlaneRatio * 100).toFixed(1)}% lifeMed=${rA.medianLife.toFixed(1)}s armed=${(rA.armedRatio * 100).toFixed(1)}% ranksMed=${rA.medianRanks}`,
+    `classic moby A (101..140): drains=${rA.drains} outlane=${(rA.outlaneRatio * 100).toFixed(1)}% lifeMed=${rA.medianLife.toFixed(1)}s armed=${(rA.armedRatio * 100).toFixed(1)}% ranksMed=${rA.medianRanks} finales/g=${rA.finalesPerGame.toFixed(2)}`,
   );
   tCtx.diagnostic(
-    `classic moby B (501..540): drains=${rB.drains} outlane=${(rB.outlaneRatio * 100).toFixed(1)}% lifeMed=${rB.medianLife.toFixed(1)}s armed=${(rB.armedRatio * 100).toFixed(1)}% ranksMed=${rB.medianRanks}`,
+    `classic moby B (501..540): drains=${rB.drains} outlane=${(rB.outlaneRatio * 100).toFixed(1)}% lifeMed=${rB.medianLife.toFixed(1)}s armed=${(rB.armedRatio * 100).toFixed(1)}% ranksMed=${rB.medianRanks} finales/g=${rB.finalesPerGame.toFixed(2)}`,
   );
 
   // Calm bot play: EQUAL windows (8 seeds x 8 min) for ALL 5 tables so score/min comparison is unbiased!
@@ -953,13 +983,14 @@ test('Moby-Dick balance (two disjoint 40-seed whole-game Classic ranges + Calm f
     ['range 101..140', rA],
     ['range 501..540', rB],
   ]) {
-    assert.ok(res.medianLife >= 40, `moby ${label} median ball life must be >= 40 s, got ${res.medianLife.toFixed(1)} s`);
+    assert.ok(res.medianLife >= 42, `moby ${label} median ball life must be >= 42 s, got ${res.medianLife.toFixed(1)} s`);
     assert.ok(
       res.outlaneRatio >= 0.40 && res.outlaneRatio <= 0.55,
       `moby ${label} outlane share must be 40-55%, got ${(res.outlaneRatio * 100).toFixed(1)}%`,
     );
     assert.ok(res.armedRatio <= 0.30, `moby ${label} armed save must be <= 30%, got ${(res.armedRatio * 100).toFixed(1)}%`);
     assert.ok(res.medianRanks >= 3, `moby ${label} classic median ranks completed must be >= 3, got ${res.medianRanks}`);
+    assert.ok(res.finalesPerGame >= 0.2, `moby ${label} classic finales must be >= 0.2/game, got ${res.finalesPerGame.toFixed(2)}`);
   }
   assert.ok(
     mobyMeanFinales >= 1.0,

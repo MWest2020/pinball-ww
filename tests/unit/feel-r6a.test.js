@@ -38,26 +38,30 @@ test('per-table flipper feel: minimum pairwise differences across all six tables
     `Expected at least 3 distinct flipper strength values across the 6 tables, got ${distinctStrengths.size}`,
   );
 
-  // Behavioral feel checks: snappy Atlas/80 Days angular sweep rate is faster than heavy Moby / gentle Tide,
-  // and strong Atlas hits harder than gentle Tide at the same contact fraction.
-  function measureSweepRate(tableId) {
+  // Behavioral feel checks: compare stroke time DIRECTLY between snappy (Atlas, 80 Days) and soft/heavy (Tide, Moby),
+  // and verify soft Tide hits softer than Lantern & Atlas even at the tip!
+  function measureStrokeTime(tableId) {
     const g = createGame(tableId, 'classic', { seed: 1 });
     const fSpec = g.world.geo.flippers;
     for (let i = 1; i <= 60; i++) {
       stepFixed(g, { left: true });
       if (g.world.flippers.left.a <= fSpec.up + 1e-6) {
-        return (fSpec.rest - fSpec.up) / (i * STEP);
+        return i * STEP;
       }
     }
-    return 0;
+    return Infinity;
   }
+  const strokeAtlas = measureStrokeTime('atlas');
+  const strokeEighty = measureStrokeTime('eighty');
+  const strokeTide = measureStrokeTime('tide');
+  const strokeMoby = measureStrokeTime('moby');
   assert.ok(
-    measureSweepRate('eighty') > measureSweepRate('moby'),
-    '80 Days quick flipper sweep rate must exceed Moby-Dick heavy flipper sweep rate',
+    strokeEighty < strokeMoby,
+    `80 Days quick stroke (${(strokeEighty * 1000).toFixed(1)} ms) must be strictly faster than Moby heavy stroke (${(strokeMoby * 1000).toFixed(1)} ms)`,
   );
   assert.ok(
-    measureSweepRate('atlas') > measureSweepRate('tide'),
-    'Atlas snappy flipper sweep rate must exceed Tide gentle flipper sweep rate',
+    strokeAtlas < strokeTide,
+    `Atlas snappy stroke (${(strokeAtlas * 1000).toFixed(1)} ms) must be strictly faster than Tide gentle stroke (${(strokeTide * 1000).toFixed(1)} ms)`,
   );
 
   function shotSpeedAt(tableId, tPos) {
@@ -80,6 +84,12 @@ test('per-table flipper feel: minimum pairwise differences across all six tables
   assert.ok(
     shotSpeedAt('atlas', 0.72) > shotSpeedAt('tide', 0.72) + 80,
     'Strong Atlas flippers must hit noticeably harder than gentle Tide flippers',
+  );
+  const tideTip = shotSpeedAt('tide', 0.88);
+  const lanternTip = shotSpeedAt('lantern', 0.88);
+  assert.ok(
+    tideTip < lanternTip,
+    `Gentle Tide tip shot (${tideTip.toFixed(0)} u/s) must be strictly softer than Lantern tip shot (${lanternTip.toFixed(0)} u/s)`,
   );
 });
 
@@ -130,6 +140,38 @@ test('distinct lower thirds across all six tables: inlanes, outlanes, slings, ap
   const lTip = flipperLine('left', geos.lantern.flippers.rest, geos.lantern.flippers).q;
   const clear = Math.hypot(lPost.x - lTip.x, lPost.y - lTip.y) - lPost.r - FLIP_R1;
   assert.ok(clear >= 2 * R, `Lantern centre post side clearance must pass ball (>= ${2 * R} u), got ${clear.toFixed(1)} u`);
+
+  // Verify Moby finale centre post leaves >= 30 u clear room to lowered flipper tip (no wedge!)
+  const mPost = geos.moby.circles.find((c) => c.id === 'centre-post');
+  const mTip = flipperLine('left', geos.moby.flippers.rest, geos.moby.flippers).q;
+  const mobyClear = Math.hypot(mPost.x - mTip.x, mPost.y - mTip.y) - mPost.r - FLIP_R1;
+  assert.ok(mobyClear >= 30, `Moby finale centre post must leave >= 30 u room to lowered flipper tip, got ${mobyClear.toFixed(1)} u`);
+
+  // Verify a ball dropping at exact x=254 onto Lantern's centre post deflects off without balancing/auto-nudging
+  {
+    const g = createGame('lantern', 'classic', { seed: 42 });
+    const b = g.world.balls[0];
+    g.world.plungerBall = null;
+    g.phase = 'playing';
+    b.gate = true;
+    b.x = 254;
+    b.y = lPost.y - lPost.r - R - 20;
+    b.vx = 0;
+    b.vy = 180;
+    let autoNudges = 0;
+    let deflected = false;
+    for (let i = 0; i < Math.round(1.5 / STEP); i++) {
+      g.frameEvents = [];
+      const ev = stepFixed(g, {});
+      if (ev.some((e) => e.kind === 'autoNudge')) autoNudges++;
+      if (Math.abs(b.x - 254) > 12) {
+        deflected = true;
+        break;
+      }
+    }
+    assert.equal(autoNudges, 0, 'Exact x=254 drop onto Lantern centre post must not need auto-nudge');
+    assert.equal(deflected, true, 'Exact x=254 drop onto Lantern centre post must deflect sideways promptly');
+  }
 
   // 5. Distinct apron shapes (all 6 tables have unique apron polylines)
   const apronSigs = TABLE_IDS.map((id) =>

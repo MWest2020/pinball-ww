@@ -496,25 +496,23 @@ body {
   }
   .table-card__art {
     width: 100%;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 16 / 8.6;
   }
   .table-card__body {
-    padding: 6px 8px 7px;
+    padding: 5px 8px 6px;
     gap: 2px;
   }
   .table-card__title {
     font-size: 0.8rem;
-    line-height: 1.16;
+    line-height: 1.15;
     white-space: normal;
     overflow-wrap: break-word;
   }
   .table-card__tagline {
-    font-size: 0.68rem;
-    line-height: 1.2;
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    font-size: 0.67rem;
+    line-height: 1.18;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   /* Best score stays visible in footer on phones so all 6 cards fit cleanly at 390x844 */
   .table-card__scores {

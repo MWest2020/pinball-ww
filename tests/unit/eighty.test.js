@@ -35,6 +35,7 @@ import {
 import { STRINGS, t, formatFinaleSummary } from '../../web/js/i18n.js';
 import { createAudio } from '../../web/js/audio.js';
 import { insertTopScore, TOP_SCORE_LIMIT } from '../../web/js/storage.js';
+import { drawEightyDynamic } from '../../web/js/tables/eighty-draw.js';
 
 function runSteps(game, steps, input = {}) {
   const all = [];
@@ -794,6 +795,153 @@ test('Around the World in 80 Days 5 story ranks, shared A Day to Spare finale, t
   }
   assert.equal(top.length, 5);
   assert.equal(top[0].score, 10500);
+});
+
+test('80 Days R6b: real 80-day wager (won / lost / calm), single London stamp on ring, no Kiouni lock farming, and unclamped menu card subtitles', () => {
+  // 1. Legs total ~70 days so timeouts genuinely matter
+  const legSum = JOURNEY_STOPS.reduce((acc, s) => acc + s.legDays, 0);
+  assert.ok(legSum >= 66 && legSum <= 74, `Journey leg days must total ~70 days, got ${legSum}`);
+
+  const finishVoyage = (g, emitLabel = () => {}) => {
+    const addScore = (p) => g.addScore(p);
+    g.tableEntry.onEvent(g, { kind: 'ramp', id: 'railwayRamp' }, addScore, emitLabel); // 1 Suez
+    g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left' }, addScore, emitLabel); // 2 Bombay
+    g.tableEntry.onEvent(g, { kind: 'scoop', id: 'kiouniScoop' }, addScore, emitLabel); // 3 Calcutta step 0
+    g.tableEntry.onEvent(g, { kind: 'ramp', id: 'railwayRamp' }, addScore, emitLabel); // 3 Calcutta step 1
+    g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left' }, addScore, emitLabel); // 4 Hong Kong
+    for (const id of DETOUR_IDS) {
+      g.world.dropTargets[id] = true;
+      g.tableEntry.onEvent(g, { kind: 'dropTarget', id, bank: 'detours' }, addScore, emitLabel); // 5 Yokohama
+    }
+    g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left' }, addScore, emitLabel); // 6 SF step 0
+    g.tableEntry.onEvent(g, { kind: 'orbit', side: 'right' }, addScore, emitLabel); // 6 SF step 1
+    g.tableEntry.onEvent(g, { kind: 'ramp', id: 'railwayRamp' }, addScore, emitLabel); // 7 New York
+    g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left' }, addScore, emitLabel); // 8 London
+  };
+
+  // 2a. Classic WAGER WON (<= 80 days): big bonus + lights Finale shortcut (next Rank 5 needs 1 shot less!)
+  {
+    const g = createGame('eighty', 'classic', { seed: 601 });
+    const labels = [];
+    const sBefore = g.score;
+    finishVoyage(g, (k, pts) => labels.push({ k, pts }));
+    assert.ok(g.tableState.daysUsed <= TOTAL_JOURNEY_DAYS, `Expected <= 80 days, got ${g.tableState.daysUsed}`);
+    assert.equal(g.tableState.wagersWon, 1);
+    assert.equal(g.tableState.wagersLost, 0);
+    assert.equal(g.tableState.lastWagerResult, 'won');
+    assert.equal(g.tableState.finaleShortcutLit, true, 'Winning wager must light Finale shortcut');
+    const wonLbl = labels.find((l) => l.k === 'label.wagerWon');
+    assert.ok(wonLbl && wonLbl.pts >= 2400, 'Wager won must emit big bonus label');
+    assert.ok(g.score > sBefore + 5000);
+
+    // Starting Rank 5 consumes finaleShortcutLit -> Rank 5 starts at 1/3 and needs only 2 ramps (1 shot less)!
+    g.missions.rankIndex = 3;
+    g.missions.completedRanks = 4;
+    g.missions.phase = 'readyStart';
+    g.notifyMissionEvent({ kind: 'scoop', id: 'kiouniScoop' });
+    assert.equal(g.missions.rankIndex, 4, 'Should now be on Rank 5');
+    assert.equal(g.missions.progress, 1, 'Finale shortcut must spot 1 shot on Rank 5');
+    assert.equal(g.tableState.finaleShortcutLit, false, 'Finale shortcut must be consumed on Rank 5 start');
+    g.notifyMissionEvent({ kind: 'ramp', id: 'railwayRamp' });
+    assert.equal(g.missions.progress, 2);
+    g.notifyMissionEvent({ kind: 'ramp', id: 'railwayRamp' });
+    assert.equal(g.missions.phase, 'readyStart', 'Rank 5 completes in 2 shots instead of 3 thanks to Wager shortcut');
+    assert.equal(g.missions.completedRanks, 5);
+  }
+
+  // 2b. Classic WAGER LOST (> 80 days via timeouts): gentle consolation, NO Finale shortcut, NO penalty
+  {
+    const g = createGame('eighty', 'classic', { seed: 602 });
+    const labels = [];
+    // Simulate 7 leg timeouts (+14 days -> 70 + 14 - 1 Date Line = 83 days > 80)
+    g.tableState.daysUsed = 14;
+    g.tableState.daysLost = 14;
+    finishVoyage(g, (k, pts) => labels.push({ k, pts }));
+    assert.ok(g.tableState.daysUsed > TOTAL_JOURNEY_DAYS, `Expected > 80 days, got ${g.tableState.daysUsed}`);
+    assert.equal(g.tableState.wagersWon, 0);
+    assert.equal(g.tableState.wagersLost, 1);
+    assert.equal(g.tableState.lastWagerResult, 'lost');
+    assert.equal(g.tableState.finaleShortcutLit, false, 'Losing wager must NOT light Finale shortcut');
+    const lostLbl = labels.find((l) => l.k === 'label.wagerLost');
+    assert.ok(lostLbl && lostLbl.pts > 0 && lostLbl.pts < 1200, 'Wager lost must award gentle consolation');
+    assert.ok(STRINGS.en['label.wagerLost'].toLowerCase().includes('journey'));
+  }
+
+  // 2c. Calm mode: NO timers, NO penalty, ALWAYS wins the wager gently
+  {
+    const g = createGame('eighty', 'calm', { seed: 603 });
+    const labels = [];
+    finishVoyage(g, (k, pts) => labels.push({ k, pts }));
+    assert.equal(g.tableState.legTimer, null, 'Calm mode must have no leg timers');
+    assert.equal(g.tableState.daysLost, 0, 'Calm mode must lose 0 days');
+    assert.equal(g.tableState.wagersWon, 1, 'Calm mode must always win the wager gently');
+    assert.equal(g.tableState.wagersLost, 0);
+    assert.ok(labels.some((l) => l.k === 'label.wagerWonCalm'));
+  }
+
+  // 3. London shown ONCE on the route ring (start & finish share the same stamp position & single 'LON' drawn)
+  assert.equal(STAMP_POSITIONS[0].x, STAMP_POSITIONS[8].x, 'London start & finish X must coincide');
+  assert.equal(STAMP_POSITIONS[0].y, STAMP_POSITIONS[8].y, 'London start & finish Y must coincide');
+  {
+    const g = createGame('eighty', 'classic', { seed: 604 });
+    const drawnTexts = [];
+    const noop = () => {};
+    const mockCtx = new Proxy(
+      {
+        fillText(txt) {
+          drawnTexts.push(String(txt));
+        },
+        measureText: () => ({ width: 20 }),
+      },
+      {
+        get: (obj, prop) => (prop in obj ? obj[prop] : noop),
+        set: (obj, prop, val) => {
+          obj[prop] = val;
+          return true;
+        },
+      },
+    );
+    const spr = { warm: {}, sea: {}, lantern: {} };
+    drawEightyDynamic(mockCtx, g, 1 / 60, 1.0, false, spr, {});
+    const lonCount = drawnTexts.filter((txt) => txt === 'LON').length;
+    assert.equal(lonCount, 1, `Route ring must draw 'LON' exactly ONCE, got ${lonCount} (${drawnTexts.join(',')})`);
+  }
+
+  // 4. No Kiouni lock farming: mission-start Kiouni visits on Ranks 1..5 readyStart NEVER increment locks
+  for (let rankIdx = 0; rankIdx < 5; rankIdx++) {
+    const g = createGame('eighty', 'classic', { seed: 610 + rankIdx });
+    g.missions.rankIndex = rankIdx;
+    g.missions.completedRanks = rankIdx + 1;
+    g.missions.phase = 'readyStart';
+    g.tableState.locks = 2; // one short of Full Steam Multiball!
+    g.tableEntry.onEvent(g, { kind: 'scoop', id: 'kiouniScoop', x: 382, y: 504 }, (p) => g.addScore(p), () => {});
+    assert.equal(
+      g.tableState.locks,
+      2,
+      `Mission-start Kiouni visit at rankIndex=${rankIdx} readyStart must NOT increment locks`,
+    );
+    assert.equal(
+      g.tableState.fullSteamMultiball,
+      false,
+      `Mission-start Kiouni visit at rankIndex=${rankIdx} readyStart must NOT start Full Steam Multiball`,
+    );
+  }
+
+  // 5. Menu card subtitles at 390x844: no 1-line clamp/ellipsis in app.css & concise taglines in en + nl
+  const css = fs.readFileSync(new URL('../../web/app.css', import.meta.url), 'utf8');
+  const tagBlocks = [...css.matchAll(/\.table-card__tagline\s*\{([^}]*)\}/g)];
+  assert.ok(tagBlocks.length >= 2, 'Expected base and phone .table-card__tagline rules');
+  for (const m of tagBlocks) {
+    assert.equal(/-webkit-line-clamp\s*:\s*1\b/i.test(m[1]), false, 'Table card subtitle must not clamp to 1 line');
+    assert.equal(/white-space\s*:\s*nowrap/i.test(m[1]), false, 'Table card subtitle must not use nowrap');
+    assert.equal(/text-overflow\s*:\s*ellipsis/i.test(m[1]), false, 'Table card subtitle must not clip with ellipsis');
+  }
+  for (const tid of TABLE_IDS) {
+    for (const lang of ['en', 'nl']) {
+      const sub = STRINGS[lang][`table.${tid}.tagline`];
+      assert.ok(sub && sub.length <= 50, `${lang} tagline for ${tid} too long (${sub?.length}): "${sub}"`);
+    }
+  }
 });
 
 /** Run whole-game Classic balance measurement on a 40-seed range (cap 1500 s per game). */

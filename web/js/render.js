@@ -883,6 +883,21 @@ export function createRenderer(canvas) {
     sctx.fill();
 
     // Subtle per-table apron trim ornament (timber pin-stripe on Lantern, sea-glass arc on Tide, brass plates & left kickback housing on Atlas)
+    const strokeApronTrim = (style, lineWidth, yOffset) => {
+      sctx.strokeStyle = style;
+      sctx.lineWidth = lineWidth;
+      for (const pts of [apronL, apronR]) {
+        sctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const px = pts[i][0];
+          const py = pts[i][1] + yOffset;
+          if (i === 0) sctx.moveTo(px, py);
+          else sctx.lineTo(px, py);
+        }
+        sctx.stroke();
+      }
+    };
+
     if (def.id === 'lantern') {
       sctx.strokeStyle = 'rgba(244, 181, 88, 0.28)';
       sctx.lineWidth = 1.6;
@@ -893,18 +908,7 @@ export function createRenderer(canvas) {
       sctx.lineTo(mirrorX(156), 986);
       sctx.stroke();
     } else if (def.id === 'tide') {
-      sctx.strokeStyle = 'rgba(158, 224, 204, 0.30)';
-      sctx.lineWidth = 1.8;
-      for (const pts of [apronL, apronR]) {
-        sctx.beginPath();
-        for (let i = 0; i < pts.length; i++) {
-          const px = pts[i][0];
-          const py = pts[i][1] + 12;
-          if (i === 0) sctx.moveTo(px, py);
-          else sctx.lineTo(px, py);
-        }
-        sctx.stroke();
-      }
+      strokeApronTrim('rgba(158, 224, 204, 0.30)', 1.8, 12);
     } else if (def.id === 'atlas') {
       // Brass corner rivets on Atlas faceted apron + recessed left kickback solenoid housing
       sctx.fillStyle = pal.accent;
@@ -937,18 +941,7 @@ export function createRenderer(canvas) {
       }
     } else if (def.id === 'alice') {
       // Storybook gold-leaf curved apron border + rose emblem dots
-      sctx.strokeStyle = 'rgba(200, 155, 68, 0.45)';
-      sctx.lineWidth = 1.8;
-      for (const pts of [apronL, apronR]) {
-        sctx.beginPath();
-        for (let i = 0; i < pts.length; i++) {
-          const px = pts[i][0];
-          const py = pts[i][1] + 10;
-          if (i === 0) sctx.moveTo(px, py);
-          else sctx.lineTo(px, py);
-        }
-        sctx.stroke();
-      }
+      strokeApronTrim('rgba(200, 155, 68, 0.45)', 1.8, 10);
       sctx.fillStyle = pal.roseRed || '#c43b42';
       for (const [rx, ry] of [[52, 938], [mirrorX(52), 938]]) {
         sctx.beginPath();
@@ -957,18 +950,7 @@ export function createRenderer(canvas) {
       }
     } else if (def.id === 'moby') {
       // Ship-hull oak plank seams & nautical brass studs on Moby's steep prow apron
-      sctx.strokeStyle = 'rgba(200, 160, 82, 0.34)';
-      sctx.lineWidth = 1.6;
-      for (const pts of [apronL, apronR]) {
-        sctx.beginPath();
-        for (let i = 0; i < pts.length; i++) {
-          const px = pts[i][0];
-          const py = pts[i][1] + 11;
-          if (i === 0) sctx.moveTo(px, py);
-          else sctx.lineTo(px, py);
-        }
-        sctx.stroke();
-      }
+      strokeApronTrim('rgba(200, 160, 82, 0.34)', 1.6, 11);
       sctx.fillStyle = pal.accent;
       for (const [rx, ry] of [[46, 948], [84, 966], [mirrorX(46), 948], [mirrorX(84), 966]]) {
         sctx.beginPath();
@@ -977,18 +959,7 @@ export function createRenderer(canvas) {
       }
     } else if (def.id === 'eighty') {
       // Victorian brass trunk corner straps & Reform-Club gold pinstripe on 3-stepped apron
-      sctx.strokeStyle = 'rgba(207, 161, 76, 0.42)';
-      sctx.lineWidth = 1.8;
-      for (const pts of [apronL, apronR]) {
-        sctx.beginPath();
-        for (let i = 0; i < pts.length; i++) {
-          const px = pts[i][0];
-          const py = pts[i][1] + 10;
-          if (i === 0) sctx.moveTo(px, py);
-          else sctx.lineTo(px, py);
-        }
-        sctx.stroke();
-      }
+      strokeApronTrim('rgba(207, 161, 76, 0.42)', 1.8, 10);
       sctx.fillStyle = pal.brass || pal.accent;
       for (const [rx, ry] of [[42, 902], [86, 948], [mirrorX(42), 902], [mirrorX(86), 948]]) {
         sctx.fillRect(rx - 3, ry - 3, 6, 6);
@@ -1449,10 +1420,14 @@ export function createRenderer(canvas) {
       }
     }
 
-    // 1c. Moby-Dick Doubloon, White Whale & Corposant Bumper mission/jackpot cues
+    // 1c. Moby-Dick Doubloon, White Whale, Try-the-Wind spinner & Corposant Bumper mission/jackpot cues
     if (def.id === 'moby') {
       if (wants('doubloon') || ts.doubloonLit) {
         drawLitArrow(DOUBLOON_TARGET.x, DOUBLOON_TARGET.y + 38, 12, -Math.PI * 0.5, glowSpr, pulse, pal.warmGlow);
+      }
+      if (wants('windSpinner') && geo.spinners && geo.spinners[0]) {
+        const sp = geo.spinners[0];
+        drawLitArrow((sp.x0 + sp.x1) * 0.5, sp.y + 44, 11, -Math.PI * 0.5, glowSpr, pulseAlt, pal.warmGlow);
       }
       if (wants('whale') && ts.whaleSurfaced) {
         drawLitArrow(ts.whaleX, ts.whaleY + 38, 12, -Math.PI * 0.5, seaGlowSprite, pulse, pal.ivory);
@@ -2681,7 +2656,7 @@ export function createRenderer(canvas) {
       const p = 1 - Math.max(0, Math.min(1, game.returnTimer / dur));
       const ry = H + 12 - p * (H + 12 - (PLUNGER_TOP - R));
       ctx.globalAlpha = 0.25 + p * 0.75;
-      const retSpr = def.daylight ? daylightBallSprite : ballSprite;
+      const retSpr = def.daylight || def.id === 'moby' || def.id === 'eighty' ? daylightBallSprite : ballSprite;
       const half = retSpr.halfDraw;
       ctx.drawImage(retSpr.canvas, LANE_CX - half, ry - half, half * 2, half * 2);
       ctx.globalAlpha = 1;
@@ -2692,7 +2667,7 @@ export function createRenderer(canvas) {
     drawFlipper(ctx, 'right', game.world.flippers.right.a, pal, geo.flippers);
 
     // 13. Playfield balls (layer === 0) drawn UNDER the raised wireform ramp rails
-    const isDaylight = !!def.daylight;
+    const isDaylight = !!(def.daylight || def.id === 'moby' || def.id === 'eighty');
     for (let i = 0; i < game.world.balls.length; i++) {
       const b = game.world.balls[i];
       if (b.layer === 0) drawSteelBall(ctx, b, false, isDaylight);

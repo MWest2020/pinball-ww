@@ -70,9 +70,9 @@ export const LANTERN_TABLE = {
       sensorY: 202,
     },
     // Classic medium flippers balanced by permanent brass/amber rubber centre post
-    flippers: { pivotX: 147, pivotY: 868, len: 86.5, rest: 0.54, up: -0.40, omegaUp: 36, alphaUp: 6200, transfer: 0.57 },
-    // Medium straight inlanes, >= 31 u outlane channel (62.6 - 2.8 - 28 = 31.8 u; post clearance 31.1 u)
-    inlane: { topY: 662, midY: 814, endX: 138, endY: 850, curved: false, outX: 62.6, guideT: 2.8, postR: 3.5, postE: 0.14 },
+    flippers: { pivotX: 147, pivotY: 868, len: 86.5, rest: 0.54, up: -0.40, omegaUp: 38, alphaUp: 6900, transfer: 0.582 },
+    // Medium straight inlanes, >= 31 u outlane channel (63.6 - 2.8 - 28 = 32.8 u; post clearance 32.1 u)
+    inlane: { topY: 662, midY: 814, endX: 138, endY: 850, curved: false, outX: 63.6, guideT: 2.8, postR: 3.5, postE: 0.14 },
     sling: { a: [116, 682], b: [116, 756], c: [163, 784], upTilt: 0.90, rounded: false },
     apron: { leftPts: [[22, 854], [172, 980]] },
     // Compact upper-left orbit shoulder & upper-right deflector
@@ -86,10 +86,10 @@ export const LANTERN_TABLE = {
       [162, 224, 6.5],
       [374, 206, 6.5],
       [376, 246, 6.5],
-      [38.5, 592, 7.5, 0.30],
-      [469.5, 592, 7.5, 0.30],
-      [32.5, 624, 7.5, 0.40],
-      [475.5, 624, 7.5, 0.40],
+      [38.0, 592, 7.5, 0.25],
+      [470.0, 592, 7.5, 0.25],
+      [32.1, 624, 7.5, 0.35],
+      [475.9, 624, 7.5, 0.35],
       { id: 'centre-post', x: 254, y: 938, r: 5.5, e: 0.58 },
     ],
     // 3 paper-lantern bumpers clustered in the upper right (x > 300), cleanly above the Bridge Ramp arc
@@ -227,62 +227,62 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(145);
+    addScore(150);
   } else if (ev.kind === 'sling') {
-    addScore(95);
+    addScore(98);
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
     ts.kickbackLit = false;
     ts.kickbackTimer = 0;
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
-    addScore(380);
-    emitLabel('label.kickback', 380, ev.side === 'left' ? 110 : 398, 740);
+    addScore(390);
+    emitLabel('label.kickback', 390, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'target' && ev.bank === 'river') {
-    addScore(360);
+    addScore(370);
     ts.riverLit[ev.id] = true;
     if (ts.riverLit.L1 && ts.riverLit.L2) {
-      addScore(1080);
+      addScore(1100);
       const newlyLit = !ts.kickbackLit;
       ts.kickbackLit = true;
-      ts.kickbackTimer = 8.0;
-      emitLabel(newlyLit ? 'label.kickbackLit' : 'label.riverBonus', 1080, 120, 440);
+      ts.kickbackTimer = 13.5;
+      emitLabel(newlyLit ? 'label.kickbackLit' : 'label.riverBonus', 1100, 120, 440);
       ts.riverLit.L1 = false;
       ts.riverLit.L2 = false;
     }
   } else if (ev.kind === 'dropTarget' && ev.bank === 'lockBank') {
-    addScore(430);
+    addScore(440);
     const dt = game.world.dropTargets;
     if (dt.D1 && dt.D2 && dt.D3) {
-      addScore(1240);
+      addScore(1260);
       ts.dropResetTimer = 0.7;
       // Drop-target bank of 3 lights the lock faster (and arms a boosted lock at 2 lanterns)!
       if (game.isTableMultiballBlocked()) {
         if (ts.multiball) ts.jackpotValue += 500;
-        emitLabel(ts.multiball ? 'label.jackpot' : 'label.lanternBonus', 1240, 390, 560);
+        emitLabel(ts.multiball ? 'label.jackpot' : 'label.lanternBonus', 1260, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: 3 });
       } else if (!ts.multiball && ts.lanternsLit < 2) {
         ts.lanternsLit++;
-        emitLabel('label.lanternLit', 1240, 390, 560);
+        emitLabel('label.lanternLit', 1260, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: ts.lanternsLit });
       } else if (!ts.multiball) {
         ts.lockBoosted = true;
-        emitLabel('label.lockReady', 1240, 390, 560);
+        emitLabel('label.lockReady', 1260, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: 3 });
       } else {
         ts.jackpotValue += 500;
-        emitLabel('label.jackpot', 1240, 390, 560);
+        emitLabel('label.jackpot', 1260, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: 3 });
       }
     }
   } else if (ev.kind === 'scoop' && ev.id === 'lanternLock') {
     if (game.isTableMultiballBlocked()) {
-      addScore(880);
+      addScore(900);
     } else if (ts.multiball) {
-      addScore(880);
-      emitLabel('label.lanternBonus', 880, ev.x - 20, ev.y - 24);
+      addScore(900);
+      emitLabel('label.lanternBonus', 900, ev.x - 20, ev.y - 24);
     } else {
       ts.lanternsLit = Math.min(3, ts.lanternsLit + 1);
-      addScore(960);
+      addScore(980);
       game.frameEvents.push({ kind: 'chime', step: ts.lanternsLit });
       if (ts.lanternsLit >= 3) {
         // Start 3-ball Festival Multiball! Boosted lock starts jackpot higher + extra bonus.
@@ -293,11 +293,11 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
         ts.lockBoosted = false;
         const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
-        addScore(2400 + boost);
-        emitLabel('label.multiball', 2400 + boost, 254, 340);
+        addScore(2450 + boost);
+        emitLabel('label.multiball', 2450 + boost, 254, 340);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
-        emitLabel('label.lanternLocked', 960, ev.x - 20, ev.y - 26);
+        emitLabel('label.lanternLocked', 980, ev.x - 20, ev.y - 26);
       }
     }
   } else if (ev.kind === 'ramp' && ev.id === 'bridgeRamp') {
@@ -310,11 +310,11 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(1300);
-      emitLabel('label.bridgeRamp', 1300, 240, 320);
+      addScore(1350);
+      emitLabel('label.bridgeRamp', 1350, 240, 320);
     }
   } else if (ev.kind === 'orbit') {
-    addScore(880);
-    emitLabel('label.orbit', 880, 254, 150);
+    addScore(900);
+    emitLabel('label.orbit', 900, 254, 150);
   }
 }
