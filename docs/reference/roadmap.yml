@@ -47,6 +47,17 @@ items:
     title: Balance on held-out seeds for Atlas, Tide and Alice (outlane 40-55%, ball life >= 40 s, finales reachable in Classic)
     status: done
     evidence: "PR #8: held-out 19001-19040 and 21001-21040, whole games - Atlas 45-49% / 76-83 s, Tide 42-45% / 58-65 s, Alice 50-52% / 45-53 s, 0.17-0.20 finales/game"
+  - id: feel-r6
+    title: A distinct feel per table (flipper geometry and strength, lower thirds, honest dead-flipper catch), lighter Moby-Dick, 80 Days wager, menu subtitles
+    status: done
+    evidence: "PR #11, #12, #14 (118 tests green on the agent host, Opus pre-merge checks GO); final reviews after round 6: Opus 6.5-7.5, agy 6.9-8.1 per score (ref/reviews/final-r6-*.md)"
+  - id: balance-multibot
+    title: Balance that holds for different players - every table playable under three bot models (early, flipper-length and late flippers); 80 Days and Moby-Dick depend on one bot today, late flippers lose balls fast on four tables
+    status: todo
+  - id: playtest-phone
+    title: Real players on a phone (Mark first), 10 minutes per table, to settle the feel and which bot model matches people
+    status: todo
+    blocked_by: mark
   - id: classic-later
     title: Frankenstein and Dracula tables (optional, atmospheric, all-ages; the book looks, not the studio ones)
     status: todo
