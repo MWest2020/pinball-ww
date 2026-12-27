@@ -167,10 +167,10 @@ body {
   color: var(--accent-ink);
 }
 
-/* Portrait / Responsive 5-Card Table Grid */
+/* Portrait / Responsive 6-Card Table Grid (2x3 on desktop & tablet, 1 col on phone) */
 .table-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -191,31 +191,32 @@ body {
 
 @media (max-width: 720px) {
   .menu-screen {
-    padding: max(8px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+    padding: max(8px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
     gap: 7px;
   }
   .brand__title {
-    font-size: 1.28rem;
+    font-size: 1.24rem;
   }
   .brand__subtitle {
     margin-top: 1px;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
   }
   .pill-btn {
-    padding: 6px 10px;
-    font-size: 0.78rem;
+    padding: 5px 10px;
+    font-size: 0.76rem;
   }
   .mode-bar {
     padding: 7px 11px;
     gap: 4px;
   }
   .mode-bar__desc {
-    font-size: 0.74rem;
+    font-size: 0.73rem;
     line-height: 1.24;
   }
+  /* Compact 2x3 grid so all 6 table cards are immediately discoverable above the fold at 390x844 */
   .table-grid {
-    grid-template-columns: 1fr;
-    gap: 7px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 }
 
@@ -248,77 +249,6 @@ body {
   overflow: hidden;
 }
 
-@media (max-width: 1120px) and (min-width: 721px) {
-  .table-card__art {
-    aspect-ratio: 16 / 10;
-  }
-  .table-card__body {
-    padding: 10px 12px 11px;
-    gap: 4px;
-  }
-  .table-card__title {
-    font-size: 1.05rem;
-  }
-  .table-card__tagline {
-    font-size: 0.8rem;
-    line-height: 1.3;
-  }
-  .table-card__scores {
-    margin-top: 3px;
-    padding: 4px 7px;
-  }
-  .table-card__footer {
-    margin-top: 4px;
-  }
-}
-
-@media (max-width: 720px) {
-  .table-card {
-    flex-direction: row;
-    align-items: stretch;
-  }
-  .table-card__art {
-    width: 74px;
-    flex-shrink: 0;
-    aspect-ratio: 4 / 5;
-  }
-  .table-card__body {
-    padding: 6px 10px 7px;
-    gap: 2px;
-  }
-  .table-card__title {
-    font-size: 0.94rem;
-    line-height: 1.2;
-  }
-  .table-card__tagline {
-    font-size: 0.73rem;
-    line-height: 1.22;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .table-card__scores {
-    margin-top: 2px;
-    padding: 2px 6px;
-  }
-  .card-scores__row,
-  .card-scores__empty {
-    font-size: 0.67rem;
-    line-height: 1.18;
-  }
-  .card-scores__row:nth-child(n + 3) {
-    display: none;
-  }
-  .table-card__footer {
-    margin-top: 2px;
-  }
-  .table-card__best,
-  .table-card__cta {
-    font-size: 0.72rem;
-  }
-}
-
 /* Rich painterly fallback gradients when cover-*.webp is not yet loaded */
 .table-card--lantern .table-card__art {
   background:
@@ -348,6 +278,12 @@ body {
   background:
     radial-gradient(circle at 50% 32%, rgba(239, 228, 204, 0.42) 0%, rgba(143, 216, 245, 0.16) 40%, transparent 70%),
     linear-gradient(180deg, #273e44 0%, #192d33 55%, #0f1b1f 100%);
+}
+
+.table-card--eighty .table-card__art {
+  background:
+    radial-gradient(circle at 50% 32%, rgba(243, 231, 204, 0.46) 0%, rgba(207, 161, 76, 0.22) 42%, transparent 72%),
+    linear-gradient(180deg, #4b3925 0%, #2d2217 55%, #1c150e 100%);
 }
 
 .table-card__img {
@@ -420,6 +356,14 @@ body {
   border-radius: 54% 46% 48% 52%;
   background: radial-gradient(circle at 46% 36%, #faf6ea, #c59b4b 82%);
   border-color: rgba(242, 234, 216, 0.56);
+}
+
+.table-card__emblem--eighty::before {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, #f3e7cc, #c89c4a 76%);
+  border-color: rgba(184, 60, 50, 0.60);
 }
 
 .table-card__body {
@@ -519,6 +463,70 @@ body {
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--accent);
+}
+
+@media (max-width: 1120px) and (min-width: 721px) {
+  .table-card__art {
+    aspect-ratio: 16 / 10;
+  }
+  .table-card__body {
+    padding: 10px 12px 11px;
+    gap: 4px;
+  }
+  .table-card__title {
+    font-size: 1.05rem;
+  }
+  .table-card__tagline {
+    font-size: 0.8rem;
+    line-height: 1.3;
+  }
+  .table-card__scores {
+    margin-top: 3px;
+    padding: 4px 7px;
+  }
+  .table-card__footer {
+    margin-top: 4px;
+  }
+}
+
+@media (max-width: 720px) {
+  .table-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .table-card__art {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+  }
+  .table-card__body {
+    padding: 6px 8px 7px;
+    gap: 2px;
+  }
+  .table-card__title {
+    font-size: 0.8rem;
+    line-height: 1.16;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  .table-card__tagline {
+    font-size: 0.68rem;
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  /* Best score stays visible in footer on phones so all 6 cards fit cleanly at 390x844 */
+  .table-card__scores {
+    display: none;
+  }
+  .table-card__footer {
+    margin-top: 2px;
+  }
+  .table-card__best,
+  .table-card__cta {
+    font-size: 0.68rem;
+  }
 }
 
 .menu-footer {

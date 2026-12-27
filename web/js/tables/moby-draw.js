@@ -21,19 +21,15 @@ import {
 
 // 8 unmistakably distinct nautical flag hues for the 8 ships gammed with in Melville's 1851 novel
 export const SHIP_FLAG_STYLES = Object.freeze([
-  { base: '#e0483e', stripe: '#fff7e4', swallow: false, name: 'Town-Ho' },
-  { base: '#f0b83a', stripe: '#182d40', swallow: true, name: 'Jeroboam' },
-  { base: '#f6f0de', stripe: '#d44438', swallow: false, name: 'Virgin' },
-  { base: '#eb6e7a', stripe: '#fce08b', swallow: true, name: 'Rose-bud' },
-  { base: '#2eb8a8', stripe: '#f8f3e3', swallow: false, name: 'Samuel Enderby' },
-  { base: '#3c7ee0', stripe: '#f7d674', swallow: false, name: 'Bachelor' },
-  { base: '#3ca864', stripe: '#f8f3e3', swallow: true, name: 'Rachel' },
-  { base: '#9b5cc4', stripe: '#f7d87a', swallow: true, name: 'Delight' },
+  { base: '#e0483e', stripe: '#fff7e4', swallow: false },
+  { base: '#f0b83a', stripe: '#182d40', swallow: true },
+  { base: '#f6f0de', stripe: '#d44438', swallow: false },
+  { base: '#eb6e7a', stripe: '#fce08b', swallow: true },
+  { base: '#2eb8a8', stripe: '#f8f3e3', swallow: false },
+  { base: '#3c7ee0', stripe: '#f7d674', swallow: false },
+  { base: '#3ca864', stripe: '#f8f3e3', swallow: true },
+  { base: '#9b5cc4', stripe: '#f7d87a', swallow: true },
 ]);
-
-const SHIP_NAME_BY_ID = Object.freeze(
-  Object.fromEntries(GAM_SHIPS.map((id, i) => [id, SHIP_FLAG_STYLES[i].name])),
-);
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();
@@ -844,31 +840,11 @@ export function drawMobyDynamic(g, game, dt, time, reducedMotion, sprites, targe
   const finaleLitDoubloon = isFinale && (ms.finaleStep || 0) === 1;
 
   // 1. 8 Distinctly Coloured Ship Flag inserts along the Gam Orbit upper arch
+  // (Each gam ship name is shown once via the i18n `ship.<id>` floating label emitted in moby.js)
   const flags = def.gamFlagPositions;
   for (let i = 0; i < flags.length; i++) {
     const pos = flags[i];
     drawShipFlagInsert(g, pos.x, pos.y, SHIP_FLAG_STYLES[i], !!ts.gamFlags[i], sprites);
-  }
-
-  // 1b. Brief readable ship-name banner near the Gam flags whenever a ship flag lights
-  if (ts.gamBannerTimer > 0 && ts.lastGamShip) {
-    const shipName = SHIP_NAME_BY_ID[ts.lastGamShip] || ts.lastGamShip;
-    const alpha = Math.min(1, ts.gamBannerTimer * 1.4);
-    g.save();
-    g.globalAlpha = alpha;
-    g.font = '600 12px system-ui, -apple-system, sans-serif';
-    const bw = Math.max(88, Math.ceil(g.measureText(shipName).width + 22));
-    roundRect(g, XC - bw * 0.5, 102, bw, 20, 10);
-    g.fillStyle = 'rgba(14, 24, 28, 0.86)';
-    g.fill();
-    g.strokeStyle = pal.brass;
-    g.lineWidth = 1.4;
-    g.stroke();
-    g.fillStyle = pal.warmGlow;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(shipName, XC, 112.5);
-    g.restore();
   }
 
   // 2. Sighting Ladder (3 brass porthole rungs beside the Masthead Ramp)

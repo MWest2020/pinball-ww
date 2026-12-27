@@ -696,7 +696,7 @@ test('Alice balance: classic outlane 42-53%, median ball life 45-90 s, save arme
     const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
     let zone = 'centre';
     let t0 = 0;
-    let maxRanks = 0;
+    let ranksCompleted = 0;
     const prevY = Object.create(null);
 
     for (let i = 0; i < Math.round(MAX_GAME_SEC / STEP); i++) {
@@ -711,8 +711,6 @@ test('Alice balance: classic outlane 42-53%, median ball life 45-90 s, save arme
         playSteps++;
         if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
       }
-      const curRanks = (g.missions.cycle - 1) * 5 + g.missions.completedRanks;
-      if (curRanks > maxRanks) maxRanks = curRanks;
       for (const b of g.world.balls) {
         const py = prevY[b.id] ?? b.y;
         if (py < 800 && b.y >= 800 && b.layer === 0) {
@@ -724,6 +722,7 @@ test('Alice balance: classic outlane 42-53%, median ball life 45-90 s, save arme
         prevY[b.id] = b.y;
       }
       for (const e of ev) {
+        if (e.kind === 'missionComplete') ranksCompleted++;
         if (e.kind === 'drain' && e.calm === false) {
           tableDrains++;
           if (zone === 'outlane') tableOutlane++;
@@ -735,7 +734,7 @@ test('Alice balance: classic outlane 42-53%, median ball life 45-90 s, save arme
       }
       if (g.phase === 'gameover') break;
     }
-    ranksDone.push(maxRanks);
+    ranksDone.push(ranksCompleted);
   }
   lives.sort((a, b) => a - b);
   ranksDone.sort((a, b) => a - b);

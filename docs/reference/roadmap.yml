@@ -37,12 +37,18 @@ items:
     evidence: "PR #6: web/js/tables/alice.js, docs/reference/classics.md (public-domain notes), tests/unit/alice.test.js; reviews Opus 6.5/6.5/6.5, agy 7.3/7.1/7.4 before the fix pass"
   - id: classic-moby
     title: Public-domain classics table 2 - Moby-Dick (own interpretation of the 1851 novel, whale-chase mission chain, all-ages)
-    status: todo
+    status: done
+    evidence: "PR #7 and #9: web/js/tables/moby.js, tests/unit/moby.test.js; held-out whole classic games 43-46% outlanes, ball life 41-52 s, median ranks 3-5; reviews ref/reviews/r5-*.md (Opus 6/6.5/6, agy 7.4/7.2/7.3 before the fix pass)"
   - id: classic-80days
-    title: Public-domain classics table 3 - Around the World in 80 Days (city-hopping mission map, timer mode in Classic only)
-    status: todo
+    title: Public-domain classics table 3 - Around the World in 80 Days (city-hopping journey map, leg timers in Classic only, no balloon)
+    status: done
+    evidence: "PR #9: web/js/tables/eighty.js, tests/unit/eighty.test.js; held-out whole classic games 49% outlanes, ball life 60 s, median ranks 4, 0.28 finales/game (ranks counted from missionComplete events); reviews ref/reviews/r5d-*.md (Opus 6/6.5/6, agy 7.0/7.2/6.8 before the fix pass)"
   - id: balance-r5
-    title: Balance on held-out seeds - Tide ball life (37-42 s), Atlas too easy after 4c (outlane 39%, save armed 30%, life 136 s), Alice outlane share 31-49% across seed ranges and few finales in classic
+    title: Balance on held-out seeds for Atlas, Tide and Alice (outlane 40-55%, ball life >= 40 s, finales reachable in Classic)
+    status: done
+    evidence: "PR #8: held-out 19001-19040 and 21001-21040, whole games - Atlas 45-49% / 76-83 s, Tide 42-45% / 58-65 s, Alice 50-52% / 45-53 s, 0.17-0.20 finales/game"
+  - id: classic-later
+    title: Frankenstein and Dracula tables (optional, atmospheric, all-ages; the book looks, not the studio ones)
     status: todo
   - id: quality-8
     title: Both reviewers at 8 on fun, feel and look (a goal, not a gate)

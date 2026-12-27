@@ -1,6 +1,7 @@
 // Application boot, screens, HUD, rAF loop, storage, service worker, and ?test hook.
 
 import { TABLE_LIST } from './tables/index.js';
+import { formatEightyLegHud } from './tables/eighty.js';
 import { createGame, stepGame, triggerNudge, getGameSnapshot, findFinaleSummaryForToast } from './game.js';
 import { getMissionDef, getMissionHudInfo, formatMissionBadge } from './missions.js';
 import { createRenderer } from './render.js';
@@ -653,9 +654,20 @@ function updateHud() {
 
   const mh = getMissionHudInfo(game.missions);
   const titleBase = t(lang, mh.titleKey);
-  const titleText = mh.cycle > 1 ? `${titleBase} · ×${(1 + (mh.cycle - 1) * 0.5).toFixed(1)}` : titleBase;
-  const goalText = t(lang, mh.goalKey);
-  const badgeText = formatMissionBadge(mh);
+  const titleWithCycle = mh.cycle > 1 ? `${titleBase} · ×${(1 + (mh.cycle - 1) * 0.5).toFixed(1)}` : titleBase;
+  let titleText = titleWithCycle;
+  let goalText = t(lang, mh.goalKey);
+  let badgeText = formatMissionBadge(mh);
+
+  // Around the World in 80 Days: while a leg is active (not Finale), show the active leg prominently
+  // ("Next: Bombay · steamer · Steamer Orbit · 18 s" in Classic / no seconds in Calm) with ONLY ONE timer in the HUD!
+  if (game.tableId === 'eighty' && mh.phase !== 'finale') {
+    const legHud = formatEightyLegHud(game, lang, t);
+    const progStr = mh.phase === 'active' ? ` (${mh.progress}/${mh.target})` : '';
+    titleText = `${titleWithCycle}${progStr} · ${goalText}`;
+    goalText = legHud.legText;
+    badgeText = legHud.timerSec !== null ? `${legHud.timerSec} s` : '';
+  }
 
   if (titleText !== lastHudTitleText) {
     lastHudTitleText = titleText;

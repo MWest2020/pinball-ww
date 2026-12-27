@@ -11,7 +11,7 @@ import {
   GAM_SHIPS,
   whalePoseAt,
 } from '../../web/js/tables/moby.js';
-import { SHIP_FLAG_STYLES } from '../../web/js/tables/moby-draw.js';
+import { SHIP_FLAG_STYLES, drawMobyDynamic } from '../../web/js/tables/moby-draw.js';
 import {
   handleMissionEvent,
   stepMissionTimers,
@@ -469,5 +469,159 @@ test('r5b-2: grand whale (~130x36 u, ~400 pts), smooth turnarounds, 8 distinct f
     const jp2 = handleMissionEvent(ms, { kind: 'target', id: 'doubloon' });
     assert.equal(jp2.type, 'finaleJackpot');
     assert.deepEqual(getActiveGoalShots(ms), ['whale'], 'After Doubloon jackpot, Whale must be lit again');
+  }
+});
+
+// r5d-moby-a: Surfaced whale must never cover the Masthead Ramp mouth or rails at ANY lane position,
+// and Masthead Ramp remains reachable (>= 3 distinct 20 ms windows) from a cradle with whale surfaced at every lane position.
+test('r5d-moby-a: surfaced whale clears Masthead Ramp mouth and rails at every lane position and ramp stays reachable from cradle', () => {
+  const geo = createGame('moby', 'classic', { seed: 560 }).world.geo;
+  const ramp = geo.ramps[0];
+  assert.equal(ramp.id, 'mastheadRamp');
+
+  // 1. Geometric clearance at 120 lane phases (entry mouth segment + every left/right rail segment)
+  let minClearEntry = Infinity;
+  let minClearRail = Infinity;
+  for (let i = 0; i <= 120; i++) {
+    const p = (Math.PI * 2 * i) / 120;
+    const pose = whalePoseAt(p, WHALE_LANE.omega);
+    const maxX = Math.max(pose.ax, pose.bx) + WHALE_RADIUS;
+    assert.ok(
+      maxX < ramp.entry.x0,
+      `Whale outer right (${maxX.toFixed(1)}) overlaps ramp mouth (${ramp.entry.x0.toFixed(1)}) at p=${p.toFixed(2)}`,
+    );
+    for (const pt of [[ramp.entry.x0, ramp.entry.y], [ramp.entry.x1, ramp.entry.y]]) {
+      const cl = closestOnSeg(pt[0], pt[1], pose.ax, pose.ay, pose.bx, pose.by);
+      minClearEntry = Math.min(minClearEntry, Math.hypot(pt[0] - cl.x, pt[1] - cl.y) - WHALE_RADIUS);
+    }
+    for (const rail of [ramp.leftRail, ramp.rightRail]) {
+      for (let ri = 0; ri < rail.length - 1; ri++) {
+        for (const wEnd of [[pose.ax, pose.ay], [pose.bx, pose.by]]) {
+          const cl = closestOnSeg(wEnd[0], wEnd[1], rail[ri][0], rail[ri][1], rail[ri + 1][0], rail[ri + 1][1]);
+          minClearRail = Math.min(minClearRail, Math.hypot(wEnd[0] - cl.x, wEnd[1] - cl.y) - 5 - WHALE_RADIUS);
+        }
+      }
+    }
+  }
+  assert.ok(minClearEntry >= 2 * R, `Expected entry clearance >= ${2 * R} u, got ${minClearEntry.toFixed(1)} u`);
+  assert.ok(minClearRail >= 2 * R, `Expected rail clearance >= ${2 * R} u, got ${minClearRail.toFixed(1)} u`);
+
+  // 2. Cradle reachability of Masthead Ramp WITH the whale surfaced at left, centre, and rightmost lane positions
+  const fSpec = geo.flippers;
+  const g0 = createGame('moby', 'classic', { seed: 7 });
+  const b0 = g0.world.balls[0];
+  g0.world.plungerBall = null;
+  g0.phase = 'playing';
+  b0.gate = true;
+  g0.world.flippers.left.a = fSpec.up;
+  g0.world.flippers.left.up = true;
+  b0.x = 92;
+  b0.y = 770;
+  b0.vx = 0;
+  b0.vy = 200;
+  runSteps(g0, Math.round(1.0 / STEP), { left: true });
+  const sx = b0.x;
+  const sy = b0.y;
+
+  for (const startPhase of [-Math.PI * 0.5, 0, Math.PI * 0.5]) {
+    const wins = new Set();
+    for (let d = 0; d <= 520; d += 5) {
+      const g = createGame('moby', 'classic', { seed: 7 });
+      const b = g.world.balls[0];
+      g.world.plungerBall = null;
+      g.phase = 'playing';
+      b.gate = true;
+      g.tableState.whaleSurfaced = true;
+      g.tableState.whaleTimer = 30;
+      g.tableState.whalePhase = startPhase;
+      const pose = whalePoseAt(startPhase);
+      g.tableState.whaleX = pose.x;
+      g.tableState.whaleY = pose.y;
+      g.tableState.whaleAx = pose.ax;
+      g.tableState.whaleAy = pose.ay;
+      g.tableState.whaleBx = pose.bx;
+      g.tableState.whaleBy = pose.by;
+      g.world.flippers.left.a = fSpec.up;
+      g.world.flippers.left.up = true;
+      b.x = sx;
+      b.y = sy;
+      b.vx = 0;
+      b.vy = 0;
+
+      runSteps(g, Math.round((d / 1000) / STEP), {});
+      const bucket = Math.floor(d / 20);
+      for (let i = 0; i < Math.round(2.5 / STEP); i++) {
+        g.frameEvents = [];
+        const ev = stepFixed(g, { left: i < 36 });
+        if (ev.some((e) => e.kind === 'ramp' && e.id === 'mastheadRamp')) {
+          wins.add(bucket);
+          break;
+        }
+        if (ev.some((e) => e.kind === 'drain')) break;
+      }
+    }
+    assert.ok(
+      wins.size >= 3,
+      `Masthead Ramp must stay reachable (>= 3 windows) with whale surfaced at phase ${startPhase.toFixed(2)}, got ${wins.size}`,
+    );
+  }
+});
+
+// r5d-moby-b: Show each gam ship name ONCE, from i18n (no duplicate banner with hardcoded names in moby-draw.js).
+test('r5d-moby-b: each gam ship name is shown once from i18n with no duplicate hardcoded draw banner', () => {
+  for (const style of SHIP_FLAG_STYLES) {
+    assert.equal('name' in style, false, 'SHIP_FLAG_STYLES must not carry hardcoded ship names');
+  }
+
+  const g = createGame('moby', 'classic', { seed: 561 });
+  for (let i = 0; i < GAM_SHIPS.length; i++) {
+    const shipId = GAM_SHIPS[i];
+    const emitted = [];
+    g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left' }, (p) => g.addScore(p), (key, pts) => emitted.push({ key, pts }));
+    const shipLabels = emitted.filter((e) => e.key.startsWith('ship.'));
+    assert.equal(shipLabels.length, 1, `Orbit ${i + 1} must emit exactly one ship i18n label`);
+    assert.equal(shipLabels[0].key, `ship.${shipId}`);
+    assert.ok(STRINGS.en[shipLabels[0].key], `Missing en i18n string for ${shipLabels[0].key}`);
+    assert.ok(STRINGS.nl[shipLabels[0].key], `Missing nl i18n string for ${shipLabels[0].key}`);
+  }
+
+  // Verify drawMobyDynamic does NOT render a second ship-name banner (only the whale sighting counter text)
+  const drawnTexts = [];
+  const fakeCtx = {
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    bezierCurveTo() {},
+    arc() {},
+    ellipse() {},
+    fill() {},
+    stroke() {},
+    setLineDash() {},
+    drawImage() {},
+    measureText: () => ({ width: 40 }),
+    fillText(txt) {
+      drawnTexts.push(String(txt));
+    },
+    globalAlpha: 1,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+  };
+  const fakeSprites = { warm: {}, sea: {} };
+  drawMobyDynamic(fakeCtx, g, 1 / 60, 1.0, false, fakeSprites, {});
+  for (const txt of drawnTexts) {
+    for (const bad of ['Town-Ho', 'Jeroboam', 'Virgin', 'Rose-bud', 'Samuel Enderby', 'Bachelor', 'Rachel', 'Delight']) {
+      assert.equal(txt.includes(bad), false, `drawMobyDynamic must not draw duplicate ship banner "${txt}"`);
+    }
   }
 });

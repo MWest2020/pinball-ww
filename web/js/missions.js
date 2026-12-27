@@ -446,7 +446,7 @@ export const TABLE_MISSIONS = Object.freeze({
       goalKey: 'mission.moby.finale.goal',
       summaryKey: 'label.mobyFinaleSummary',
       summaryKeyOne: 'label.mobyFinaleSummaryOne',
-      jackpotBase: 2400,
+      jackpotBase: 1950,
       classicDuration: FINALE_CLASSIC_DURATION,
       calmMaxJackpots: FINALE_CALM_JACKPOTS,
       goalShots: Object.freeze(['whale', 'doubloon']),
@@ -464,6 +464,100 @@ export const TABLE_MISSIONS = Object.freeze({
       ]),
       match: (ev) =>
         (ev.kind === 'whaleHit' && !ev.rejected) || (ev.kind === 'target' && ev.id === 'doubloon'),
+    }),
+  }),
+
+  eighty: Object.freeze({
+    storyKey: 'story.eighty',
+    modeStartScoop: 'kiouniScoop',
+    modeStartShot: 'scoop',
+    modeStartGoalKey: 'mission.eighty.startMode',
+    finaleStartGoalKey: 'mission.eighty.startFinale',
+    // "A Day to Spare" Finale starts ONLY after Rank 5 via the normal Kiouni Scoop finale start.
+    // Arriving back in London awards its own "Around the World!" celebration/bonus and never skips ranks.
+    // Eighty Days Classic has NO rank classicDuration: the visible Journey Map leg timers carry the
+    // Classic time pressure, so there is never an invisible rank countdown or silent rank reset
+    // (only the shared Finale uses classicDuration, while leg timers pause).
+    ranks: Object.freeze([
+      Object.freeze({
+        rank: 1,
+        titleKey: 'mission.eighty.r1.title',
+        goalKey: 'mission.eighty.r1.goal',
+        type: 'count',
+        target: 3, // Reform Club whist card-table targets
+        reward: 800,
+        goalShots: Object.freeze(['standTargets']),
+        match: (ev) => ev.kind === 'target' && ev.bank === 'reformClub',
+      }),
+      Object.freeze({
+        rank: 2,
+        titleKey: 'mission.eighty.r2.title',
+        goalKey: 'mission.eighty.r2.goal',
+        type: 'count',
+        target: 2, // 2 left Steamer Orbits (never right Date-Line lane)
+        reward: 1000,
+        goalShots: Object.freeze(['steamerOrbit']),
+        match: (ev) => ev.kind === 'orbit' && ev.side === 'left',
+      }),
+      Object.freeze({
+        rank: 3,
+        titleKey: 'mission.eighty.r3.title',
+        goalKey: 'mission.eighty.r3.goal',
+        type: 'sequence', // ride Kiouni (scoop) then the Railway Ramp
+        target: 2,
+        reward: 1200,
+        goalShots: Object.freeze(['scoop', 'railwayRamp']),
+        steps: Object.freeze([
+          Object.freeze({
+            goalShots: Object.freeze(['scoop']),
+            match: (ev) => ev.kind === 'scoop' && ev.id === 'kiouniScoop',
+          }),
+          Object.freeze({
+            goalShots: Object.freeze(['railwayRamp']),
+            match: (ev) => ev.kind === 'ramp' && ev.id === 'railwayRamp',
+          }),
+        ]),
+      }),
+      Object.freeze({
+        rank: 4,
+        titleKey: 'mission.eighty.r4.title',
+        goalKey: 'mission.eighty.r4.goal',
+        type: 'checklist', // Yokohama to San Francisco: 2 left steamer orbits and 1 right date-line lane
+        target: 3,
+        reward: 1400,
+        goalShots: Object.freeze(['steamerOrbit', 'dateLine']),
+        checklist: Object.freeze({ steamerOrbit: 2, dateLine: 1 }),
+        checklistKey: (ev) => {
+          if (ev.kind !== 'orbit') return null;
+          if (ev.side === 'left') return 'steamerOrbit';
+          if (ev.side === 'right') return 'dateLine';
+          return null;
+        },
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 5,
+        titleKey: 'mission.eighty.r5.title',
+        goalKey: 'mission.eighty.r5.goal',
+        type: 'count',
+        target: 3, // land-yacht sledge across America: 3 railway ramps
+        reward: 1600,
+        goalShots: Object.freeze(['railwayRamp']),
+        match: (ev) => ev.kind === 'ramp' && ev.id === 'railwayRamp',
+      }),
+    ]),
+    finale: Object.freeze({
+      titleKey: 'mission.eighty.finale.title',
+      goalKey: 'mission.eighty.finale.goal',
+      summaryKey: 'label.eightyFinaleSummary',
+      summaryKeyOne: 'label.eightyFinaleSummaryOne',
+      jackpotBase: 3000,
+      classicDuration: FINALE_CLASSIC_DURATION,
+      calmMaxJackpots: FINALE_CALM_JACKPOTS,
+      goalShots: Object.freeze(['railwayRamp', 'dateLine']),
+      match: (ev) =>
+        (ev.kind === 'ramp' && ev.id === 'railwayRamp') ||
+        (ev.kind === 'orbit' && ev.side === 'right'),
     }),
   }),
 });
@@ -485,7 +579,7 @@ export function createMissionState(tableId = 'lantern', mode = 'calm') {
     phase: 'active', // 'active' | 'readyStart' | 'finale'
     progress: 0,
     target: first.target,
-    timer: cleanMode === 'classic' ? first.classicDuration : null,
+    timer: cleanMode === 'classic' && first.classicDuration != null ? first.classicDuration : null,
     comboTimer: null, // live countdown for timed-combo missions when progress > 0
     timerHeld: false, // suppresses badge seconds while timer is paused (e.g. ball held in Alice garden)
     hitKeys: [], // distinct shot keys collected in alternating-shot missions
@@ -520,6 +614,13 @@ export function getActiveGoalShots(ms) {
   if (rank.type === 'sequence' && rank.steps && rank.steps.length > 0) {
     const step = rank.steps[Math.min(ms.progress, rank.steps.length - 1)];
     if (step && step.goalShots) return step.goalShots;
+  }
+  if (rank.type === 'checklist' && rank.checklist) {
+    const remaining = Object.keys(rank.checklist).filter((tag) => {
+      const done = (ms.hitKeys || []).filter((k) => k === tag).length;
+      return done < rank.checklist[tag];
+    });
+    if (remaining.length > 0) return remaining;
   }
   if (rank.type === 'alternate' && ms.hitKeys && ms.hitKeys.length > 0 && rank.goalShots.length > 1) {
     const remaining = rank.goalShots.filter((tag) => !ms.hitKeys.includes(tag));
@@ -631,7 +732,7 @@ export function endFinale(ms) {
   ms.finaleDuration = 0;
   ms.finaleStep = 0;
   ms.target = def.ranks[0].target;
-  ms.timer = ms.mode === 'classic' ? def.ranks[0].classicDuration : null;
+  ms.timer = ms.mode === 'classic' && def.ranks[0].classicDuration != null ? def.ranks[0].classicDuration : null;
   return summary;
 }
 
@@ -673,7 +774,7 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
     ms.comboTimer = null;
     ms.timerHeld = false;
     ms.hitKeys = [];
-    ms.timer = rank.classicDuration;
+    ms.timer = rank.classicDuration != null ? rank.classicDuration : null;
     return { type: 'missionReset', rank: rank.rank };
   }
   if (ms.phase === 'finale') {
@@ -701,16 +802,21 @@ export function handleMissionEvent(ms, ev) {
     const rank = def.ranks[ms.rankIndex];
     if (!rank) return null;
 
-    // Cheshire Grin spots one mission step during any active mission!
+    // Spot one mission step during any active mission (Alice Cheshire Grin)
     if (ev.kind === 'cheshireSpot') {
       if (rank.type === 'alternate' && rank.goalShots) {
         const nextKey = rank.goalShots.find((k) => !ms.hitKeys.includes(k));
+        if (nextKey) ms.hitKeys.push(nextKey);
+      } else if (rank.type === 'checklist' && rank.checklist) {
+        const nextKey = Object.keys(rank.checklist).find(
+          (k) => ms.hitKeys.filter((x) => x === k).length < rank.checklist[k],
+        );
         if (nextKey) ms.hitKeys.push(nextKey);
       }
       ms.progress++;
       ms.hintTimer = 0;
       ms.hintActive = false;
-      if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target) {
+      if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target && rank.classicDuration != null) {
         ms.timer = rank.classicDuration;
       }
       if (rank.comboWindow > 0 && ms.progress < ms.target && !(rank.tieToShrink && ms.mode === 'calm')) {
@@ -758,6 +864,15 @@ export function handleMissionEvent(ms, ev) {
       return null;
     }
 
+    // Checklist mission (e.g., 2 steamer orbits + 1 date-line lane in any order)
+    if (rank.type === 'checklist' && rank.checklist && typeof rank.checklistKey === 'function') {
+      const key = rank.checklistKey(ev, ms.hitKeys);
+      if (!key || !(key in rank.checklist)) return null;
+      const done = ms.hitKeys.filter((k) => k === key).length;
+      if (done >= rank.checklist[key]) return null;
+      ms.hitKeys.push(key);
+    }
+
     // Alternating / distinct-shot mission: ignore duplicate side or ramp id
     if (rank.type === 'alternate' && typeof rank.distinctKey === 'function') {
       const key = rank.distinctKey(ev);
@@ -768,7 +883,7 @@ export function handleMissionEvent(ms, ev) {
     ms.progress++;
     ms.hintTimer = 0;
     ms.hintActive = false;
-    if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target) {
+    if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target && rank.classicDuration != null) {
       ms.timer = rank.classicDuration;
     }
 
@@ -818,7 +933,7 @@ export function handleMissionEvent(ms, ev) {
       ms.hitKeys = [];
       ms.skipStartFire = !!next.ignoreStartFire;
       ms.target = next.target;
-      ms.timer = ms.mode === 'classic' ? next.classicDuration : null;
+      ms.timer = ms.mode === 'classic' && next.classicDuration != null ? next.classicDuration : null;
       return {
         type: 'missionStart',
         rank: next.rank,
