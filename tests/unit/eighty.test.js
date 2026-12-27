@@ -137,10 +137,19 @@ test('Around the World in 80 Days is registered after Moby-Dick with own geometr
       const dist = Math.hypot(fixCenters[i][0] - fixCenters[j][0], fixCenters[i][1] - fixCenters[j][1]);
       assert.ok(dist >= 120, `Fix positions ${i} and ${j} must be >= 120 u apart, got ${dist.toFixed(1)} u`);
     }
-    // Must not cover Railway Ramp entry mouth
+    // Must not cover Railway Ramp entry mouth or rails
     const clEntry = closestOnSeg(fixCenters[i][0], fixCenters[i][1], ramp.entry.x0, ramp.entry.y, ramp.entry.x1, ramp.entry.y);
     const dEntry = Math.hypot(fixCenters[i][0] - clEntry.x, fixCenters[i][1] - clEntry.y);
     assert.ok(dEntry >= 45, `Fix spot ${i} too close to Railway Ramp mouth (${dEntry.toFixed(1)} u)`);
+    for (const rail of [ramp.leftRail, ramp.rightRail]) {
+      for (let k = 0; k < rail.length - 1; k++) {
+        for (const pt of [fixTargets[i].a, fixTargets[i].b, fixCenters[i]]) {
+          const c = closestOnSeg(pt[0], pt[1], rail[k][0], rail[k][1], rail[k + 1][0], rail[k + 1][1]);
+          const dRail = Math.hypot(pt[0] - c.x, pt[1] - c.y);
+          assert.ok(dRail >= 16, `Fix spot ${i} overlaps Railway Ramp rail (${dRail.toFixed(1)} u)`);
+        }
+      }
+    }
   }
 
   // Monotonic skill shot plunger bands (2 -> 1 -> 0 -> orbit, >= 0.15 per lane, 0 dead spots)
@@ -337,11 +346,12 @@ test('Journey Map logic: 9 book stops, each leg lights a different shot, Classic
     assert.ok(g.tableState.legTimer > 15, 'Expired leg timer must reset smoothly for continued play');
     assert.ok(ev.some((e) => e.kind === 'calendarTick'), 'Expired leg should emit calendarTick');
 
-    // Date-Line Lane (right orbit) gives a day back!
+    // Date-Line Lane (right orbit) banks 1 day back when daysUsed > 0 (revealed at London — the book's twist!)
     const daysPreDateLine = g.tableState.daysUsed;
+    assert.ok(daysPreDateLine > 0);
     g.tableEntry.onEvent(g, { kind: 'orbit', side: 'right' }, (p) => g.addScore(p), () => {});
-    assert.equal(g.tableState.daysUsed, daysPreDateLine - 1, 'Crossing Date-Line Lane must give 1 day back');
-    assert.equal(g.tableState.daysSavedByDateLine, 1);
+    assert.equal(g.tableState.dateLineBanked, true, 'Crossing Date-Line Lane with daysUsed > 0 must bank 1 day back for London');
+    assert.equal(g.tableState.daysUsed, daysPreDateLine, 'Date-Line day back stays hidden until revealed at London');
   }
 
   // 3. Calm mode: NO leg timers, NO days lost even after 60 s of real play!
@@ -368,25 +378,39 @@ test('Journey Map logic: 9 book stops, each leg lights a different shot, Classic
   // 4. Full circumnavigation through all 8 distinct leg shots stamps all 9 cities and returns to London!
   {
     const g = createGame('eighty', 'classic', { seed: 13 });
-    const shotToEvent = {
-      railwayRamp: { kind: 'ramp', id: 'railwayRamp' },
-      steamerOrbit: { kind: 'orbit', side: 'left' },
-      kiouniScoop: { kind: 'scoop', id: 'kiouniScoop' },
-      detours: { kind: 'dropTarget', id: 'PD1', bank: 'detours' },
-      dateLine: { kind: 'orbit', side: 'right' },
-    };
-    const seenShots = [];
+    const addScore = (p) => g.addScore(p);
+    const noop = () => {};
+    const seenLegs = [];
     for (let leg = 1; leg <= 8; leg++) {
       assert.equal(g.tableState.currentStop, leg);
       const shot = g.tableState.currentLegShot;
-      seenShots.push(shot);
-      g.tableEntry.onEvent(g, shotToEvent[shot], (p) => g.addScore(p), () => {});
+      seenLegs.push(shot);
+      if (leg === 3) {
+        // Calcutta: Kiouni Scoop then Railway Ramp
+        g.tableEntry.onEvent(g, { kind: 'scoop', id: 'kiouniScoop' }, addScore, noop);
+        g.tableEntry.onEvent(g, { kind: 'ramp', id: 'railwayRamp' }, addScore, noop);
+      } else if (leg === 5) {
+        // Yokohama: full detour bank (all 3 drop targets)
+        for (const id of DETOUR_IDS) {
+          g.world.dropTargets[id] = true;
+          g.tableEntry.onEvent(g, { kind: 'dropTarget', id, bank: 'detours' }, addScore, noop);
+        }
+      } else if (leg === 6) {
+        // San Francisco: Steamer Orbit then Date Line
+        g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left' }, addScore, noop);
+        g.tableEntry.onEvent(g, { kind: 'orbit', side: 'right' }, addScore, noop);
+      } else if (shot === 'railwayRamp') {
+        g.tableEntry.onEvent(g, { kind: 'ramp', id: 'railwayRamp' }, addScore, noop);
+      } else if (shot === 'steamerOrbit') {
+        g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left' }, addScore, noop);
+      }
     }
     assert.equal(g.tableState.legsCompleted, 8);
     assert.equal(g.tableState.journeysCompleted, 1, 'Completing all 8 legs must finish circumnavigation back in London');
+    assert.equal(g.tableState.daysSavedByDateLine, 1, 'Crossing Date Line on SF leg reveals 1 day back at London');
     assert.equal(g.tableState.currentStop, 1, 'Next journey starts smoothly at Suez (London start stamped)');
     assert.equal(g.tableState.stamps[0], true);
-    assert.equal(seenShots.length, 8);
+    assert.equal(seenLegs.length, 8);
   }
 });
 
@@ -790,7 +814,7 @@ function measureClassicRange(seedStart, count) {
     const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
     let zone = 'centre';
     let t0 = 0;
-    let maxRanks = 0;
+    let ranksCompleted = 0;
     const prevY = Object.create(null);
 
     const maxSteps = Math.round(MAX_GAME_SEC / STEP);
@@ -806,8 +830,6 @@ function measureClassicRange(seedStart, count) {
         playSteps++;
         if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
       }
-      const curRanks = (g.missions.cycle - 1) * 5 + g.missions.completedRanks;
-      if (curRanks > maxRanks) maxRanks = curRanks;
 
       for (const b of g.world.balls) {
         const py = prevY[b.id] ?? b.y;
@@ -817,6 +839,7 @@ function measureClassicRange(seedStart, count) {
         prevY[b.id] = b.y;
       }
       for (const e of ev) {
+        if (e.kind === 'missionComplete') ranksCompleted++;
         if (e.kind === 'finaleStart') totalFinales++;
         if (e.kind === 'drain' && e.calm === false) {
           tableDrains++;
@@ -828,7 +851,7 @@ function measureClassicRange(seedStart, count) {
       }
       if (g.phase === 'gameover') break;
     }
-    ranksCompletedList.push(maxRanks);
+    ranksCompletedList.push(ranksCompleted);
   }
   lives.sort((a, b) => a - b);
   ranksCompletedList.sort((a, b) => a - b);

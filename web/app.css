@@ -191,31 +191,32 @@ body {
 
 @media (max-width: 720px) {
   .menu-screen {
-    padding: max(8px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+    padding: max(8px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
     gap: 7px;
   }
   .brand__title {
-    font-size: 1.28rem;
+    font-size: 1.24rem;
   }
   .brand__subtitle {
     margin-top: 1px;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
   }
   .pill-btn {
-    padding: 6px 10px;
-    font-size: 0.78rem;
+    padding: 5px 10px;
+    font-size: 0.76rem;
   }
   .mode-bar {
     padding: 7px 11px;
     gap: 4px;
   }
   .mode-bar__desc {
-    font-size: 0.74rem;
+    font-size: 0.73rem;
     line-height: 1.24;
   }
+  /* Compact 2x3 grid so all 6 table cards are immediately discoverable above the fold at 390x844 */
   .table-grid {
-    grid-template-columns: 1fr;
-    gap: 7px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 }
 
@@ -274,40 +275,34 @@ body {
 
 @media (max-width: 720px) {
   .table-card {
-    flex-direction: row;
+    flex-direction: column;
     align-items: stretch;
   }
   .table-card__art {
-    width: 74px;
-    flex-shrink: 0;
-    aspect-ratio: 4 / 5;
+    width: 100%;
+    aspect-ratio: 16 / 9;
   }
   .table-card__body {
-    padding: 6px 10px 7px;
+    padding: 6px 8px 7px;
     gap: 2px;
   }
   .table-card__title {
-    font-size: 0.94rem;
-    line-height: 1.2;
+    font-size: 0.84rem;
+    line-height: 1.18;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .table-card__tagline {
-    font-size: 0.73rem;
-    line-height: 1.22;
+    font-size: 0.68rem;
+    line-height: 1.2;
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 1;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  /* Best score stays visible in footer on phones so all 6 cards fit cleanly at 390x844 */
   .table-card__scores {
-    margin-top: 2px;
-    padding: 2px 6px;
-  }
-  .card-scores__row,
-  .card-scores__empty {
-    font-size: 0.67rem;
-    line-height: 1.18;
-  }
-  .card-scores__row:nth-child(n + 3) {
     display: none;
   }
   .table-card__footer {
@@ -315,7 +310,7 @@ body {
   }
   .table-card__best,
   .table-card__cta {
-    font-size: 0.72rem;
+    font-size: 0.68rem;
   }
 }
 

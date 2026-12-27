@@ -829,7 +829,7 @@ function measureClassicRange(seedStart, count) {
     const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
     let zone = 'centre';
     let t0 = 0;
-    let maxRanks = 0;
+    let ranksCompleted = 0;
     const prevY = Object.create(null);
 
     const maxSteps = Math.round(MAX_GAME_SEC / STEP);
@@ -845,8 +845,6 @@ function measureClassicRange(seedStart, count) {
         playSteps++;
         if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
       }
-      const curRanks = (g.missions.cycle - 1) * 5 + g.missions.completedRanks;
-      if (curRanks > maxRanks) maxRanks = curRanks;
 
       for (const b of g.world.balls) {
         const py = prevY[b.id] ?? b.y;
@@ -856,6 +854,7 @@ function measureClassicRange(seedStart, count) {
         prevY[b.id] = b.y;
       }
       for (const e of ev) {
+        if (e.kind === 'missionComplete') ranksCompleted++;
         if (e.kind === 'drain' && e.calm === false) {
           tableDrains++;
           if (zone === 'outlane') tableOutlane++;
@@ -866,7 +865,7 @@ function measureClassicRange(seedStart, count) {
       }
       if (g.phase === 'gameover') break;
     }
-    ranksCompletedList.push(maxRanks);
+    ranksCompletedList.push(ranksCompleted);
   }
   lives.sort((a, b) => a - b);
   ranksCompletedList.sort((a, b) => a - b);

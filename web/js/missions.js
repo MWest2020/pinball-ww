@@ -473,8 +473,8 @@ export const TABLE_MISSIONS = Object.freeze({
     modeStartShot: 'scoop',
     modeStartGoalKey: 'mission.eighty.startMode',
     finaleStartGoalKey: 'mission.eighty.startFinale',
-    finaleExtraTrigger: (ev) => ev.kind === 'londonArrival' || (ev.kind === 'orbit' && ev.side === 'right'),
-    londonFinaleTrigger: true,
+    // "A Day to Spare" Finale starts ONLY after Rank 5 via the normal Kiouni Scoop finale start.
+    // Arriving back in London awards its own "Around the World!" celebration/bonus and never skips ranks.
     ranks: Object.freeze([
       Object.freeze({
         rank: 1,
@@ -482,7 +482,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r1.goal',
         type: 'count',
         target: 3, // Reform Club whist card-table targets
-        reward: 550,
+        reward: 800,
         classicDuration: 72,
         goalShots: Object.freeze(['standTargets']),
         match: (ev) => ev.kind === 'target' && ev.bank === 'reformClub',
@@ -492,11 +492,11 @@ export const TABLE_MISSIONS = Object.freeze({
         titleKey: 'mission.eighty.r2.title',
         goalKey: 'mission.eighty.r2.goal',
         type: 'count',
-        target: 2, // 2 steamer orbits around the top sea routes
-        reward: 650,
+        target: 2, // 2 left Steamer Orbits (never right Date-Line lane)
+        reward: 1000,
         classicDuration: 72,
-        goalShots: Object.freeze(['orbits']),
-        match: (ev) => ev.kind === 'orbit',
+        goalShots: Object.freeze(['steamerOrbit']),
+        match: (ev) => ev.kind === 'orbit' && ev.side === 'left',
       }),
       Object.freeze({
         rank: 3,
@@ -504,7 +504,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r3.goal',
         type: 'sequence', // ride Kiouni (scoop) then the Railway Ramp
         target: 2,
-        reward: 750,
+        reward: 1200,
         classicDuration: 72,
         refreshTimer: true,
         goalShots: Object.freeze(['scoop', 'railwayRamp']),
@@ -523,19 +523,18 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 4,
         titleKey: 'mission.eighty.r4.title',
         goalKey: 'mission.eighty.r4.goal',
-        type: 'checklist', // Yokohama to San Francisco: 2 steamer orbits and the date-line lane (in any order!)
+        type: 'checklist', // Yokohama to San Francisco: 2 left steamer orbits and 1 right date-line lane
         target: 3,
-        reward: 900,
+        reward: 1400,
         classicDuration: 78,
         refreshTimer: true,
         goalShots: Object.freeze(['steamerOrbit', 'dateLine']),
         checklist: Object.freeze({ steamerOrbit: 2, dateLine: 1 }),
-        checklistKey: (ev, hitKeys) => {
+        checklistKey: (ev) => {
           if (ev.kind !== 'orbit') return null;
-          if (ev.side === 'right') {
-            return hitKeys && hitKeys.includes('dateLine') ? 'steamerOrbit' : 'dateLine';
-          }
-          return 'steamerOrbit';
+          if (ev.side === 'left') return 'steamerOrbit';
+          if (ev.side === 'right') return 'dateLine';
+          return null;
         },
         match: (ev) => ev.kind === 'orbit',
       }),
@@ -545,7 +544,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r5.goal',
         type: 'count',
         target: 3, // land-yacht sledge across America: 3 railway ramps
-        reward: 1050,
+        reward: 1600,
         classicDuration: 80,
         refreshTimer: true,
         goalShots: Object.freeze(['railwayRamp']),
@@ -557,7 +556,7 @@ export const TABLE_MISSIONS = Object.freeze({
       goalKey: 'mission.eighty.finale.goal',
       summaryKey: 'label.eightyFinaleSummary',
       summaryKeyOne: 'label.eightyFinaleSummaryOne',
-      jackpotBase: 1950,
+      jackpotBase: 3000,
       classicDuration: FINALE_CLASSIC_DURATION,
       calmMaxJackpots: FINALE_CALM_JACKPOTS,
       goalShots: Object.freeze(['railwayRamp', 'dateLine']),
@@ -805,35 +804,18 @@ export function handleMissionEvent(ms, ev) {
   const mult = cycleMultiplier(ms.cycle);
 
   if (ms.phase === 'active') {
-    // Arriving back in London with days to spare on the Journey Map triggers "A Day to Spare" Finale!
-    if (def.londonFinaleTrigger && ev.kind === 'londonArrival' && (ev.daysSpare || 0) >= 1) {
-      ms.phase = 'finale';
-      ms.completedRanks = def.ranks.length;
-      ms.rankIndex = def.ranks.length - 1;
-      ms.progress = 0;
-      ms.comboTimer = null;
-      ms.hitKeys = [];
-      ms.skipStartFire = false;
-      ms.finaleRunJackpots = 0;
-      ms.finaleRunScore = 0;
-      ms.finaleDuration = 0;
-      ms.finaleStep = 0;
-      ms.target = def.finale.calmMaxJackpots || FINALE_CALM_JACKPOTS;
-      ms.timer = ms.mode === 'classic' ? (def.finale.classicDuration || FINALE_CLASSIC_DURATION) : null;
-      return {
-        type: 'finaleStart',
-        cycle: ms.cycle,
-        titleKey: def.finale.titleKey,
-      };
-    }
-
     const rank = def.ranks[ms.rankIndex];
     if (!rank) return null;
 
-    // Cheshire Grin spots one mission step during any active mission!
+    // Spot one mission step during any active mission (Alice Cheshire Grin, Eighty Calm Express Ticket)
     if (ev.kind === 'cheshireSpot') {
       if (rank.type === 'alternate' && rank.goalShots) {
         const nextKey = rank.goalShots.find((k) => !ms.hitKeys.includes(k));
+        if (nextKey) ms.hitKeys.push(nextKey);
+      } else if (rank.type === 'checklist' && rank.checklist) {
+        const nextKey = Object.keys(rank.checklist).find(
+          (k) => ms.hitKeys.filter((x) => x === k).length < rank.checklist[k],
+        );
         if (nextKey) ms.hitKeys.push(nextKey);
       }
       ms.progress++;

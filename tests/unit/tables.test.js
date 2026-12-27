@@ -862,7 +862,7 @@ test('classic outlane balance (>= 40 seeds whole-game: Lantern 40-55%/life>=40s/
       const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
       let zone = 'centre';
       let t0 = 0;
-      let maxRanks = 0;
+      let ranksCompleted = 0;
       const prevY = Object.create(null);
       for (let i = 0; i < Math.round(MAX_GAME_SEC / STEP); i++) {
         const inp = bot(g);
@@ -876,8 +876,6 @@ test('classic outlane balance (>= 40 seeds whole-game: Lantern 40-55%/life>=40s/
           playSteps++;
           if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
         }
-        const curRanks = (g.missions.cycle - 1) * 5 + g.missions.completedRanks;
-        if (curRanks > maxRanks) maxRanks = curRanks;
         for (const b of g.world.balls) {
           const py = prevY[b.id] ?? b.y;
           if (py < 800 && b.y >= 800 && b.layer === 0) {
@@ -889,6 +887,7 @@ test('classic outlane balance (>= 40 seeds whole-game: Lantern 40-55%/life>=40s/
           prevY[b.id] = b.y;
         }
         for (const e of ev) {
+          if (e.kind === 'missionComplete') ranksCompleted++;
           if (e.kind === 'drain' && e.calm === false) {
             tableDrains++;
             if (zone === 'outlane') tableOutlane++;
@@ -899,7 +898,7 @@ test('classic outlane balance (>= 40 seeds whole-game: Lantern 40-55%/life>=40s/
         }
         if (g.phase === 'gameover') break;
       }
-      ranksDone.push(maxRanks);
+      ranksDone.push(ranksCompleted);
     }
     lives.sort((a, b) => a - b);
     ranksDone.sort((a, b) => a - b);

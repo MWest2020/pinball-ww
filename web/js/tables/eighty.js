@@ -3,93 +3,128 @@
 // Strict book fidelity: train, steamer, elephant Kiouni, land-yacht sledge (1873 book only).
 // Signature mechanic: The Journey Map — 9 city stamps in book order drawn as a ring around the brass
 // calendar dial; each leg lights a different shot with its means of travel on the insert.
-// In CLASSIC ONLY, each leg has a visible countdown in real play time that costs "days" when it runs out
-// (never ending the journey); in CALM there are no leg timers and no days lost.
-// Crossing the Date-Line Lane (right orbit) gains a day back; arriving in London / finishing the 5 story ranks
-// triggers the "A Day to Spare" 2-ball Finale through the shared finale mode.
-// Also: Railway Ramp (brass trestle), Steamer Orbit (left orbit), Kiouni Scoop (right saucer, 3 locks -> Full Steam
-// 3-ball multiball), Passepartout's Detours (3 drop targets -> earned outlane save), Reform Club whist targets,
-// Detective Fix's Warrant (wandering stand-up target across 3 positions), 3 paddle-wheel bumpers, own lower third.
+// In CLASSIC ONLY, each leg has a visible countdown in real play time (paused during Finale) that
+// costs "days" when it runs out (never ending the journey); in CALM there are no leg timers and no days lost.
+// Crossing the Date-Line Lane (right orbit) once per journey (when daysUsed > 0) banks 1 day back,
+// revealed at London (the book's ending twist). Arriving in London awards its own "Around the World!"
+// celebration/bonus with days-spare bonus and NEVER skips story ranks or writes completedRanks.
+// The "A Day to Spare" 2-ball Finale starts ONLY after Rank 5 via the normal Kiouni Scoop finale start.
+// Also: Railway Ramp (brass railway trestle), Steamer Orbit (left orbit), Kiouni Scoop (right saucer,
+// 3 locks -> Full Steam 3-ball multiball, never overlapping Finale), Passepartout's Detours (3 drop targets ->
+// earned outlane save + full bank completes Yokohama), Reform Club whist targets, Detective Fix's Warrant
+// (wandering stand-up target across 3 clear positions, ball-safe moves), 3 paddle-wheel bumpers, own lower third.
 
 import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
-import { STEP, XC, ARCH } from '../physics.js';
+import { STEP, XC, ARCH, R, closestOnSeg } from '../physics.js';
 
 export const TOTAL_JOURNEY_DAYS = 80;
 export const LEG_TIMEOUT_DAYS_LOST = 2; // days lost in Classic when a leg countdown expires (never ends journey)
 export const FIX_MOVE_PERIOD = 7.0; // seconds of real play between Detective Fix moves
 export const FIX_DELAY_BONUS_SEC = 4.0; // delaying Detective Fix grants +4 s breathing room on the active Classic leg
+export const KIOUNI_FOLLOWUP_SEC = 8.0; // Classic follow-up window from Kiouni Scoop to Railway Ramp
+export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 9 stamps stay shown after arriving in London
 
 // 9 city stops in exact book order around the world (Stop 0 = London departure, Stops 1..8 = 8 travel legs).
 // Every consecutive leg requires a DIFFERENT shot (including Leg 8 -> Leg 1 wrap), with its book means of travel!
 export const JOURNEY_STOPS = Object.freeze([
   Object.freeze({
     id: 'londonStart',
+    code: 'LON',
     cityKey: 'city.london',
+    cityNameKey: 'cityName.london',
     transport: 'train',
+    stampIcon: 'clock',
     shot: null, // departure point (stamped at start)
     legDays: 0,
     classicLegSec: 0,
   }),
   Object.freeze({
     id: 'suez',
+    code: 'SUE',
     cityKey: 'city.suez',
+    cityNameKey: 'cityName.suez',
     transport: 'train', // Mont Cenis railway & steamer
+    stampIcon: 'train',
     shot: 'railwayRamp',
     legDays: 7,
     classicLegSec: 26,
   }),
   Object.freeze({
     id: 'bombay',
+    code: 'BOM',
     cityKey: 'city.bombay',
-    transport: 'steamer', // P&O steamer Mongolia
+    cityNameKey: 'cityName.bombay',
+    transport: 'steamer', // P&O screw steamer Mongolia
+    stampIcon: 'steamer',
     shot: 'steamerOrbit',
     legDays: 13,
     classicLegSec: 26,
   }),
   Object.freeze({
     id: 'calcutta',
+    code: 'CAL',
     cityKey: 'city.calcutta',
-    transport: 'elephant', // Elephant Kiouni through the Indian jungle detour
+    cityNameKey: 'cityName.calcutta',
+    transport: 'elephant', // Elephant Kiouni -> rejoin railway within 8 s (Classic)
+    stampIcon: 'elephant',
     shot: 'kiouniScoop',
+    steps: Object.freeze(['kiouniScoop', 'railwayRamp']),
+    comboSec: KIOUNI_FOLLOWUP_SEC,
     legDays: 5,
-    classicLegSec: 24,
+    classicLegSec: 26,
   }),
   Object.freeze({
     id: 'hongKong',
+    code: 'HKG',
     cityKey: 'city.hongKong',
-    transport: 'steamer', // Steamer Rangoon
+    cityNameKey: 'cityName.hongKong',
+    transport: 'steamer', // Steamer Rangoon / pilot-boat Tankadere
+    stampIcon: 'schooner',
     shot: 'steamerOrbit',
     legDays: 13,
     classicLegSec: 26,
   }),
   Object.freeze({
     id: 'yokohama',
+    code: 'YOK',
     cityKey: 'city.yokohama',
-    transport: 'steamer', // Carnatic / Shanghai fog detour
+    cityNameKey: 'cityName.yokohama',
+    transport: 'steamer', // Carnatic / Shanghai typhoon & circus detour (full detour bank)
+    stampIcon: 'pagoda',
     shot: 'detours',
     legDays: 6,
-    classicLegSec: 24,
-  }),
-  Object.freeze({
-    id: 'sanFrancisco',
-    cityKey: 'city.sanFrancisco',
-    transport: 'steamer', // Pacific steamer crossing the International Date Line
-    shot: 'dateLine',
-    legDays: 18,
     classicLegSec: 26,
   }),
   Object.freeze({
+    id: 'sanFrancisco',
+    code: 'SFO',
+    cityKey: 'city.sanFrancisco',
+    cityNameKey: 'cityName.sanFrancisco',
+    transport: 'steamer', // Pacific steamer then 180th Meridian Date Line
+    stampIcon: 'meridian',
+    shot: 'dateLine',
+    steps: Object.freeze(['steamerOrbit', 'dateLine']),
+    legDays: 18,
+    classicLegSec: 28,
+  }),
+  Object.freeze({
     id: 'newYork',
+    code: 'NYC',
     cityKey: 'city.newYork',
+    cityNameKey: 'cityName.newYork',
     transport: 'sledge', // Wind-driven land-yacht sledge across Nebraska & Pacific Railroad
+    stampIcon: 'sledge',
     shot: 'railwayRamp',
     legDays: 7,
     classicLegSec: 26,
   }),
   Object.freeze({
     id: 'londonReturn',
+    code: 'LON',
     cityKey: 'city.londonReturn',
-    transport: 'steamer', // Henrietta across the Atlantic back to London
+    cityNameKey: 'cityName.londonReturn',
+    transport: 'steamer', // Screw steamer Henrietta across the Atlantic back to London
+    stampIcon: 'bell',
     shot: 'steamerOrbit',
     legDays: 9,
     classicLegSec: 26,
@@ -103,14 +138,16 @@ export const FIX_IDS = Object.freeze(['FX0', 'FX1', 'FX2']);
 // Centre of the Journey Map route ring & Calendar Dial
 export const MAP_CENTRE = Object.freeze({ x: XC, y: 544, ringR: 75, dialR: 38 });
 
-// 9 City Stamp positions arranged evenly around the Journey Map ring (starting at top-left London, clockwise!)
+// 9 City Stamp positions arranged evenly around the Journey Map ring (starting at top London, clockwise!)
 export const STAMP_POSITIONS = Object.freeze(
   JOURNEY_STOPS.map((stop, i) => {
     const a = -Math.PI * 0.5 + (i / JOURNEY_STOPS.length) * Math.PI * 2;
     return Object.freeze({
       index: i,
       id: stop.id,
+      code: stop.code,
       transport: stop.transport,
+      stampIcon: stop.stampIcon,
       shot: stop.shot,
       x: Math.round((MAP_CENTRE.x + Math.cos(a) * MAP_CENTRE.ringR) * 10) / 10,
       y: Math.round((MAP_CENTRE.y + Math.sin(a) * MAP_CENTRE.ringR) * 10) / 10,
@@ -152,7 +189,7 @@ export const EIGHTY_TABLE = {
     bgTop: '#3a2d1f',
     bgMid: '#2a2117',
     bgBot: '#1b150f',
-    vignette: 'rgba(14, 10, 6, 0.30)',
+    vignette: 'rgba(14, 10, 6, 0.28)',
     wood: '#2f2014', // dark mahogany travel trunk
     woodEdge: '#c89c4a', // Victorian polished brass
     wall: '#d8b774', // antique brass railway rail
@@ -175,6 +212,7 @@ export const EIGHTY_TABLE = {
     sepia: '#5e4630',
     clubGreen: '#1f4a36',
     oceanBlue: '#1f4f6e',
+    oceanBright: '#4ec5e8',
     steamRed: '#b83c32',
     steamBlack: '#1c1b19',
     brass: '#cfa14c',
@@ -231,17 +269,17 @@ export const EIGHTY_TABLE = {
       { x: 318, y: 272, r: 18.0, kick: 715 },
       { x: 274, y: 332, r: 17.5, kick: 695 },
     ],
-    // Reform Club whist card-table targets (mid-left wall) + Detective Fix wandering target (3 spots really apart!)
+    // Reform Club whist card-table targets (mid-left wall) + Detective Fix wandering target (3 spots really apart & clear of ramp rails!)
     standTargets: [
       { id: 'RC1', bank: 'reformClub', a: [38, 428], b: [35, 462] },
       { id: 'RC2', bank: 'reformClub', a: [36, 468], b: [33, 502] },
       { id: 'RC3', bank: 'reformClub', a: [34, 508], b: [31, 542] },
-      // Detective Fix's 3 wandering positions (only 1 active at a time via world.hiddenTargets; angled so ball never rests on top!)
+      // Detective Fix's 3 wandering positions (only 1 active at a time via world.hiddenTargets; clear of ramp rails & angled so ball never traps!)
       { id: 'FX0', bank: 'detectiveFix', a: [252, 396], b: [284, 412] },
       { id: 'FX1', bank: 'detectiveFix', a: [378, 332], b: [398, 362] },
-      { id: 'FX2', bank: 'detectiveFix', a: [116, 542], b: [132, 574] },
+      { id: 'FX2', bank: 'detectiveFix', a: [152, 598], b: [174, 624] },
     ],
-    // Passepartout's Detours: 3 drop targets on the right wall (Yokohama circus, Medicine Bow bridge, Shanghai fog)
+    // Passepartout's Detours: 3 drop targets on the right wall (Yokohama circus, Medicine Bow bridge, Shanghai typhoon)
     dropTargets: [
       { id: 'PD1', bank: 'detours', a: [466, 356], b: [469, 386] },
       { id: 'PD2', bank: 'detours', a: [468, 392], b: [471, 422] },
@@ -289,25 +327,70 @@ export function getCurrentLegDef(ts) {
   return JOURNEY_STOPS[idx];
 }
 
+/** Helper: return the active shot tag for a stop & step index. */
+export function getLegStepShot(stop, step = 0) {
+  if (stop && stop.steps && stop.steps.length > 0) {
+    return stop.steps[Math.max(0, Math.min(stop.steps.length - 1, step))];
+  }
+  return stop ? stop.shot : 'railwayRamp';
+}
+
+/**
+ * Pure HUD formatter for the active Around the World in 80 Days leg.
+ * Classic: "Next: Bombay · steamer · Steamer Orbit · 18 s" (timerSec = 18).
+ * Calm: "Next: Bombay · steamer · Steamer Orbit" (timerSec = null, NO seconds).
+ */
+export function formatEightyLegHud(game, lang, translateFn) {
+  const ts = game.tableState;
+  const stop = getCurrentLegDef(ts);
+  const city = translateFn(lang, stop.cityNameKey);
+  const transport = translateFn(lang, `transport.${stop.transport}`);
+  let shotLabel = translateFn(lang, `shot.${ts.currentLegShot}`);
+  if (ts.currentLegShot === 'detours' && game.world && game.world.dropTargets) {
+    const down = DETOUR_IDS.filter((id) => game.world.dropTargets[id]).length;
+    shotLabel = `${shotLabel} (${down}/${DETOUR_IDS.length})`;
+  }
+  const prefix = translateFn(lang, 'hud.next');
+  const legText = `${prefix}: ${city} · ${transport} · ${shotLabel}`;
+  const inFinale = !!(game.missions && game.missions.phase === 'finale');
+  let timerSec = null;
+  if (game.mode === 'classic' && !inFinale) {
+    const rawSec = ts.legComboTimer !== null ? ts.legComboTimer : ts.legTimer;
+    if (rawSec !== null && rawSec !== undefined) {
+      timerSec = Math.max(1, Math.ceil(rawSec));
+    }
+  }
+  const fullText = timerSec !== null ? `${legText} · ${timerSec} s` : legText;
+  return { legText, timerSec, fullText };
+}
+
 export function createEightyState() {
+  const firstLeg = JOURNEY_STOPS[1];
   return {
     // Signature: The Journey Map (9 stamps: 0 = London start stamped, 1..8 = legs to stamp)
     stamps: JOURNEY_STOPS.map((_, i) => i === 0),
     currentStop: 1, // index 1..8 of the currently lit destination
-    currentLegShot: JOURNEY_STOPS[1].shot, // 'railwayRamp'
-    currentLegTransport: JOURNEY_STOPS[1].transport, // 'train'
+    legStep: 0, // step index within multi-step legs (Calcutta & San Francisco)
+    currentLegShot: getLegStepShot(firstLeg, 0), // 'railwayRamp'
+    currentLegTransport: firstLeg.transport, // 'train'
     legsCompleted: 0,
     journeysCompleted: 0,
 
     // Calendar dial & Classic-only leg timer
-    daysUsed: 0, // 0..80+ (dial shows days used out of 80; Date Line subtracts 1)
+    daysUsed: 0, // 0..80+ (dial shows days used out of 80; Date Line twist revealed at London)
     daysLost: 0, // Classic only: increments when a leg countdown expires (always 0 in Calm!)
     daysSavedByDateLine: 0,
+    dateLineBanked: false, // at most 1 day back per journey (only when daysUsed > 0), revealed at London
+    dateLineRevealed: false,
     legTimer: null, // initialized to classicLegSec in Classic on first step; ALWAYS null in Calm!
     legDuration: null,
+    legComboTimer: null, // Classic-only 8 s follow-up window for Kiouni -> Railway Ramp
+    legLastTickSec: null,
     legTimerInit: false,
     dateLineCrossings: 0,
     stampCelebration: 0,
+    londonCelebration: 0, // keeps final daysUsed & all 9 stamps displayed until celebration ends
+    pendingJourneyReset: false,
 
     // Reform Club whist card-table targets (Rank 1 + bonus)
     reformLit: { RC1: false, RC2: false, RC3: false },
@@ -329,10 +412,10 @@ export function createEightyState() {
     multiball: false, // true during Full Steam 3-ball OR "A Day to Spare" 2-ball Finale
     fullSteamMultiball: false, // true ONLY during 3-lock Full Steam Multiball
     multiballSaverLeft: 0,
-    multiballJackpot: 800,
+    multiballJackpot: 1150,
     multiballJackpotsScored: 0,
 
-    // Finale stamp-by-stamp celebration tracker
+    // Finale stamp-by-stamp celebration tracker (wired to game.js & eighty-draw.js)
     finaleStampsLit: 0,
   };
 }
@@ -345,9 +428,64 @@ function syncFixTargets(game) {
   }
 }
 
-/** Advance the Journey Map by one stamped city when the current leg's shot is hit. */
+/** Initialize step-0 world flags (hiddenTargets for Detective Fix) immediately at game creation. */
+export function initEightyWorld(game) {
+  syncFixTargets(game);
+}
+
+/** Return true iff no ball is within (ball.r + 24 u) of Fix target `fixIdx`. */
+function isFixSpotClearOfBalls(game, fixIdx) {
+  const id = FIX_IDS[fixIdx];
+  const tg = game.world.geo.standTargets.find((t) => t.id === id);
+  if (!tg) return true;
+  for (let i = 0; i < game.world.balls.length; i++) {
+    const b = game.world.balls[i];
+    const br = b.r || R;
+    const cl = closestOnSeg(b.x, b.y, tg.a[0], tg.a[1], tg.b[0], tg.b[1]);
+    if (Math.hypot(b.x - cl.x, b.y - cl.y) < br + 24) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Move Detective Fix to the next spot clear of all balls, or defer if none is clear right now. */
+function moveFixSafely(game) {
+  const ts = game.tableState;
+  for (let offset = 1; offset < FIX_IDS.length; offset++) {
+    const cand = (ts.fixPos + offset) % FIX_IDS.length;
+    if (isFixSpotClearOfBalls(game, cand)) {
+      ts.fixPos = cand;
+      ts.fixTimer = FIX_MOVE_PERIOD;
+      syncFixTargets(game);
+      return true;
+    }
+  }
+  // All other spots currently have a ball nearby — defer slightly instead of popping a ball!
+  ts.fixTimer = 0.25;
+  syncFixTargets(game);
+  return false;
+}
+
+/** Reset stamps & day counter after the London celebration finishes (or if next voyage begins early). */
+function flushPendingJourneyReset(ts) {
+  if (!ts.pendingJourneyReset) return;
+  for (let i = 0; i < ts.stamps.length; i++) ts.stamps[i] = i === 0;
+  ts.daysUsed = 0;
+  ts.dateLineBanked = false;
+  ts.dateLineRevealed = false;
+  ts.londonCelebration = 0;
+  ts.pendingJourneyReset = false;
+}
+
+/** Advance the Journey Map by one stamped city when the current leg is completed. */
 function completeCurrentLeg(game, addScore, emitLabel) {
   const ts = game.tableState;
+  // If Leg 1 is scored before the previous London celebration timer expired, flush cleanly first
+  if (ts.pendingJourneyReset) {
+    flushPendingJourneyReset(ts);
+  }
+
   const stopIdx = Math.max(1, Math.min(JOURNEY_STOPS.length - 1, ts.currentStop));
   const stop = JOURNEY_STOPS[stopIdx];
 
@@ -355,49 +493,90 @@ function completeCurrentLeg(game, addScore, emitLabel) {
   ts.legsCompleted++;
   ts.stampCelebration = 1.6;
   ts.daysUsed = Math.max(0, ts.daysUsed + stop.legDays);
+  ts.legStep = 0;
+  ts.legComboTimer = null;
 
-  const legPts = 400;
+  const legPts = 700;
   addScore(legPts);
   emitLabel(stop.cityKey, legPts, MAP_CENTRE.x, MAP_CENTRE.y - 94, stopIdx === JOURNEY_STOPS.length - 1);
   game.frameEvents.push({ kind: 'cityFanfare', stopIndex: stopIdx, stopId: stop.id });
 
   if (stopIdx >= JOURNEY_STOPS.length - 1) {
-    // Arrived back in London! Full circumnavigation complete!
+    // Arrived back in London! Reveal the International Date Line twist (at most 1 day back per journey)!
     ts.journeysCompleted++;
+    if (ts.dateLineBanked && ts.daysUsed > 0) {
+      ts.daysUsed = Math.max(0, ts.daysUsed - 1);
+      ts.daysSavedByDateLine++;
+      ts.dateLineRevealed = true;
+      game.frameEvents.push({ kind: 'calendarTick', gained: 1 });
+      emitLabel('label.dateLineDayBack', 0, MAP_CENTRE.x, MAP_CENTRE.y - 12, true);
+    }
+
+    // London is its own "Around the World!" celebration/bonus — NEVER skips story ranks or writes completedRanks!
     const daysSpare = Math.max(0, TOTAL_JOURNEY_DAYS - ts.daysUsed);
-    const arrivalBonus = game.mode === 'classic' ? 900 + daysSpare * 35 : 1000;
+    const arrivalBonus = game.mode === 'classic' ? 1900 + daysSpare * 45 : 2200;
     addScore(arrivalBonus);
     emitLabel('label.londonArrival', arrivalBonus, MAP_CENTRE.x, MAP_CENTRE.y - 44, true);
     game.frameEvents.push({ kind: 'londonArrival', daysUsed: ts.daysUsed, daysSpare });
 
-    // Arriving back in London with days to spare triggers "A Day to Spare" Finale (book ending twist)!
-    if (game.missions && game.missions.phase !== 'finale') {
-      game.notifyMissionEvent({ kind: 'londonArrival', daysSpare });
-    }
-
-    // Begin the next round-the-world voyage cleanly
-    for (let i = 0; i < ts.stamps.length; i++) ts.stamps[i] = i === 0;
+    // Keep final daysUsed & all 9 stamps visible until the London celebration ends!
+    ts.londonCelebration = LONDON_CELEBRATION_SEC;
+    ts.pendingJourneyReset = true;
     ts.currentStop = 1;
-    ts.daysUsed = 0;
   } else {
     ts.currentStop = stopIdx + 1;
   }
 
   const nextStop = getCurrentLegDef(ts);
-  ts.currentLegShot = nextStop.shot;
+  // Ensure Yokohama detour targets are standing when entering Yokohama leg
+  if (nextStop.shot === 'detours' && DETOUR_IDS.every((id) => game.world.dropTargets[id])) {
+    for (const id of DETOUR_IDS) game.world.dropTargets[id] = false;
+    ts.detourResetTimer = 0;
+  }
+
+  ts.currentLegShot = getLegStepShot(nextStop, 0);
   ts.currentLegTransport = nextStop.transport;
   if (game.mode === 'classic') {
     ts.legDuration = nextStop.classicLegSec;
     ts.legTimer = nextStop.classicLegSec;
+    ts.legLastTickSec = Math.ceil(nextStop.classicLegSec) + 1;
   } else {
     ts.legDuration = null;
     ts.legTimer = null;
+    ts.legLastTickSec = null;
   }
+}
+
+/** Advance a matching leg shot (supports both single-step and two-step book legs). */
+function advanceLegShot(game, shotTag, addScore, emitLabel) {
+  const ts = game.tableState;
+  if (ts.currentLegShot !== shotTag) return null;
+  const stop = getCurrentLegDef(ts);
+  if (stop.steps && ts.legStep < stop.steps.length - 1) {
+    ts.legStep++;
+    ts.currentLegShot = stop.steps[ts.legStep];
+    if (stop.comboSec && game.mode === 'classic') {
+      ts.legComboTimer = stop.comboSec;
+      if (ts.legTimer !== null) {
+        ts.legTimer = Math.max(ts.legTimer, stop.comboSec);
+      }
+      ts.legLastTickSec = Math.ceil(stop.comboSec) + 1;
+    } else {
+      ts.legComboTimer = null;
+    }
+    const stepLabelKey = stop.id === 'calcutta' ? 'label.kiouniMounted' : 'label.pacificCrossed';
+    emitLabel(stepLabelKey, 0, MAP_CENTRE.x, MAP_CENTRE.y - 64, true);
+    game.frameEvents.push({ kind: 'chime', step: 2 });
+    return 'step';
+  }
+  completeCurrentLeg(game, addScore, emitLabel);
+  return 'complete';
 }
 
 export function stepEightyTable(game, events) {
   const ts = game.tableState;
   const isRealPlay = game.phase === 'playing' && !game.tilted;
+  const inFinale = !!(game.missions && game.missions.phase === 'finale');
 
   // 1. Initialize Classic-only leg timer cleanly (Calm ALWAYS stays null!)
   if (!ts.legTimerInit) {
@@ -406,38 +585,78 @@ export function stepEightyTable(game, events) {
     if (game.mode === 'classic') {
       ts.legDuration = leg.classicLegSec;
       ts.legTimer = leg.classicLegSec;
+      ts.legLastTickSec = Math.ceil(leg.classicLegSec) + 1;
     } else {
       ts.legDuration = null;
       ts.legTimer = null;
+      ts.legLastTickSec = null;
     }
   }
   if (game.mode !== 'classic') {
     ts.legTimer = null;
     ts.legDuration = null;
+    ts.legComboTimer = null;
+    ts.legLastTickSec = null;
   }
 
-  // 2. Classic-ONLY leg timer ticks ONLY in real play time; expiry costs days but NEVER ends the journey!
-  if (game.mode === 'classic' && isRealPlay && ts.legTimer !== null) {
-    ts.legTimer = Math.max(0, ts.legTimer - STEP);
-    if (ts.legTimer === 0) {
-      ts.daysUsed += LEG_TIMEOUT_DAYS_LOST;
-      ts.daysLost += LEG_TIMEOUT_DAYS_LOST;
-      const leg = getCurrentLegDef(ts);
-      ts.legDuration = leg.classicLegSec;
-      ts.legTimer = leg.classicLegSec;
-      events.push({ kind: 'calendarTick', daysUsed: ts.daysUsed, lost: LEG_TIMEOUT_DAYS_LOST });
-      events.push({
-        kind: 'label',
-        key: 'label.daysLost',
-        points: 0,
-        x: MAP_CENTRE.x,
-        y: MAP_CENTRE.y - 46,
-      });
+  // 2. Classic-ONLY leg timer & Kiouni 8 s follow-up timer (PAUSED during Finale, ready, returning, tilted!)
+  if (game.mode === 'classic' && isRealPlay && !inFinale) {
+    // 2a. Kiouni follow-up rush window (8 s Classic; Calm has no limit)
+    if (ts.legComboTimer !== null) {
+      ts.legComboTimer = Math.max(0, ts.legComboTimer - STEP);
+      const secCeil = Math.ceil(ts.legComboTimer);
+      if (secCeil >= 1 && secCeil <= 5 && ts.legLastTickSec !== secCeil) {
+        ts.legLastTickSec = secCeil;
+        events.push({ kind: 'calendarTick', gentle: true, remaining: secCeil });
+      }
+      if (ts.legComboTimer === 0) {
+        const stop = getCurrentLegDef(ts);
+        ts.legStep = 0;
+        ts.legComboTimer = null;
+        ts.currentLegShot = getLegStepShot(stop, 0);
+        ts.legLastTickSec = ts.legTimer !== null ? Math.ceil(ts.legTimer) + 1 : null;
+      }
+    }
+
+    // 2b. Main leg countdown timer (expiry costs days but NEVER ends the journey!)
+    if (ts.legTimer !== null) {
+      ts.legTimer = Math.max(0, ts.legTimer - STEP);
+      if (ts.legComboTimer === null) {
+        const secCeil = Math.ceil(ts.legTimer);
+        if (secCeil >= 1 && secCeil <= 5 && ts.legLastTickSec !== secCeil) {
+          ts.legLastTickSec = secCeil;
+          events.push({ kind: 'calendarTick', gentle: true, remaining: secCeil });
+        }
+      }
+      if (ts.legTimer === 0) {
+        ts.daysUsed += LEG_TIMEOUT_DAYS_LOST;
+        ts.daysLost += LEG_TIMEOUT_DAYS_LOST;
+        const leg = getCurrentLegDef(ts);
+        ts.legDuration = leg.classicLegSec;
+        ts.legTimer = leg.classicLegSec;
+        ts.legLastTickSec = Math.ceil(leg.classicLegSec) + 1;
+        events.push({ kind: 'calendarTick', daysUsed: ts.daysUsed, lost: LEG_TIMEOUT_DAYS_LOST });
+        events.push({
+          kind: 'label',
+          key: 'label.daysLost',
+          points: 0,
+          x: MAP_CENTRE.x,
+          y: MAP_CENTRE.y - 46,
+        });
+      }
     }
   }
 
   if (isRealPlay && ts.stampCelebration > 0) {
     ts.stampCelebration = Math.max(0, ts.stampCelebration - STEP);
+  }
+
+  // Keep daysUsed & all 9 stamps visible until London celebration finishes
+  if (isRealPlay && ts.londonCelebration > 0) {
+    ts.londonCelebration = Math.max(0, ts.londonCelebration - STEP);
+    if (ts.londonCelebration === 0 && ts.pendingJourneyReset) {
+      flushPendingJourneyReset(ts);
+    }
   }
 
   // 3. Earned outlane save (Classic, lit by completing Passepartout's 3 detour drop targets)
@@ -450,12 +669,11 @@ export function stepEightyTable(game, events) {
   game.world.outlaneSaveLeft = saveActive;
   game.world.outlaneSaveRight = saveActive;
 
-  // 4. Detective Fix wanders between 3 positions in real play time ONLY
+  // 4. Detective Fix wanders between 3 positions in real play time ONLY (never reappearing on top of a ball!)
   if (isRealPlay) {
     ts.fixTimer -= STEP;
     if (ts.fixTimer <= 0) {
-      ts.fixTimer = FIX_MOVE_PERIOD;
-      ts.fixPos = (ts.fixPos + 1) % FIX_IDS.length;
+      moveFixSafely(game);
     }
   }
   syncFixTargets(game);
@@ -485,7 +703,7 @@ export function stepEightyTable(game, events) {
     if (ts.fullSteamMultiball) {
       ts.fullSteamMultiball = false;
       ts.locks = 0;
-      ts.multiballJackpot = 800;
+      ts.multiballJackpot = 1150;
     }
   }
 
@@ -517,45 +735,54 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(30);
+    addScore(45);
   } else if (ev.kind === 'sling') {
-    addScore(20);
+    addScore(30);
+  } else if (ev.kind === 'lanesComplete') {
+    // Express Ticket! Completing the 3 top lanes grants +4 s in Classic or spots 1 active rank step in Calm.
+    addScore(400);
+    if (game.mode === 'classic') {
+      if (ts.legTimer !== null && ts.legDuration !== null) {
+        ts.legTimer = Math.min(ts.legDuration, ts.legTimer + FIX_DELAY_BONUS_SEC);
+        ts.legLastTickSec = Math.ceil(ts.legTimer) + 1;
+      }
+      emitLabel('label.expressTicketClassic', 400, ev.x || XC, (ev.y || 200) + 34, true);
+    } else {
+      emitLabel('label.expressTicketCalm', 400, ev.x || XC, (ev.y || 200) + 34, true);
+      game.notifyMissionEvent({ kind: 'cheshireSpot' });
+    }
+    game.frameEvents.push({ kind: 'chime', step: 4 });
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
     ts.detourSaveLit = false;
     ts.detourSaveTimer = 0;
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
-    addScore(100);
-    emitLabel('label.detourSave', 100, ev.side === 'left' ? 110 : 398, 740);
+    addScore(150);
+    emitLabel('label.detourSave', 150, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'target' && ev.bank === 'reformClub') {
-    addScore(120);
+    addScore(180);
     ts.reformLit[ev.id] = true;
     const allLit = REFORM_IDS.every((id) => ts.reformLit[id]);
     if (allLit) {
-      addScore(350);
+      addScore(550);
       ts.reformResetTimer = 0.85;
-      emitLabel('label.reformBonus', 350, 126, 486, true);
+      emitLabel('label.reformBonus', 550, 126, 486, true);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     } else {
       game.frameEvents.push({ kind: 'chime', step: 1 });
     }
   } else if (ev.kind === 'target' && ev.bank === 'detectiveFix') {
     ts.fixDelays++;
-    addScore(300);
+    addScore(450);
     if (game.mode === 'classic' && ts.legTimer !== null && ts.legDuration !== null) {
       ts.legTimer = Math.min(ts.legDuration, ts.legTimer + FIX_DELAY_BONUS_SEC);
+      ts.legLastTickSec = Math.ceil(ts.legTimer) + 1;
     }
-    ts.fixPos = (ts.fixPos + 1) % FIX_IDS.length;
-    ts.fixTimer = FIX_MOVE_PERIOD;
-    syncFixTargets(game);
-    emitLabel('label.fixDelayed', 300, ev.x || MAP_CENTRE.x, (ev.y || 400) - 26);
+    moveFixSafely(game);
+    emitLabel('label.fixDelayed', 450, ev.x || MAP_CENTRE.x, (ev.y || 400) - 26);
     game.frameEvents.push({ kind: 'calendarTick' });
   } else if (ev.kind === 'dropTarget' && ev.bank === 'detours') {
-    addScore(140);
-    const legMatch = ts.currentLegShot === 'detours';
-    if (legMatch) {
-      completeCurrentLeg(game, addScore, emitLabel);
-    }
+    addScore(200);
     const allDropped = DETOUR_IDS.every((id) => game.world.dropTargets[id]);
     if (allDropped) {
       ts.detoursCompleted++;
@@ -563,13 +790,17 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       if (game.mode === 'classic') {
         ts.detourSaveLit = true;
         ts.detourSaveTimer = 9.5;
-        addScore(400);
-        emitLabel('label.detoursClassic', 400, 360, 410, true);
+        addScore(650);
+        emitLabel('label.detoursClassic', 650, 360, 410, true);
       } else {
-        addScore(500);
-        emitLabel('label.detoursCalm', 500, 360, 410, true);
+        addScore(800);
+        emitLabel('label.detoursCalm', 800, 360, 410, true);
       }
       game.frameEvents.push({ kind: 'chime', step: 4 });
+      // Yokohama leg requires the FULL detour bank!
+      if (ts.currentLegShot === 'detours') {
+        advanceLegShot(game, 'detours', addScore, emitLabel);
+      }
     }
   } else if (ev.kind === 'ramp' && ev.id === 'railwayRamp') {
     game.frameEvents.push({ kind: 'railClack' });
@@ -580,34 +811,35 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       const jp = ts.multiballJackpot;
       addScore(jp);
       ts.multiballJackpotsScored++;
-      ts.multiballJackpot = Math.min(1800, ts.multiballJackpot + 140);
+      ts.multiballJackpot = Math.min(2250, ts.multiballJackpot + 170);
       emitLabel('label.fullSteamJackpot', jp, 178, 286, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(300);
+      addScore(500);
       if (!legMatch) {
-        emitLabel('label.railwayRamp', 300, 178, 286);
+        emitLabel('label.railwayRamp', 500, 178, 286);
       }
     }
     if (legMatch) {
-      completeCurrentLeg(game, addScore, emitLabel);
+      advanceLegShot(game, 'railwayRamp', addScore, emitLabel);
     }
   } else if (ev.kind === 'orbit') {
     game.frameEvents.push({ kind: 'shipHorn' });
     if (ev.side === 'right') {
-      // THE DATE LINE LANE: crossing the 180th meridian gains a day back!
+      // THE DATE LINE LANE: crossing the 180th meridian banks at most 1 day back per journey (if daysUsed > 0),
+      // revealed on arrival in London (the book's ending twist). Never shows "day gained" at 0 days!
       ts.dateLineCrossings++;
-      if (ts.daysUsed > 0) {
-        ts.daysUsed = Math.max(0, ts.daysUsed - 1);
+      if (ts.daysUsed > 0 && !ts.dateLineBanked) {
+        ts.dateLineBanked = true;
       }
-      ts.daysSavedByDateLine++;
-      game.frameEvents.push({ kind: 'calendarTick', gained: 1 });
       const legMatch = ts.currentLegShot === 'dateLine';
-      addScore(320);
-      emitLabel('label.dateLineDayBack', 320, 344, 174, true);
+      addScore(500);
+      if (!legMatch) {
+        emitLabel('label.dateLineCrossed', 500, 344, 174);
+      }
       if (legMatch) {
-        completeCurrentLeg(game, addScore, emitLabel);
+        advanceLegShot(game, 'dateLine', addScore, emitLabel);
       }
     } else {
       // LEFT ORBIT: Steamer Orbit (Mongolia, Rangoon, Carnatic, Henrietta sea routes)
@@ -616,37 +848,40 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
         const jp = ts.multiballJackpot;
         addScore(jp);
         ts.multiballJackpotsScored++;
-        ts.multiballJackpot = Math.min(1800, ts.multiballJackpot + 140);
+        ts.multiballJackpot = Math.min(2250, ts.multiballJackpot + 170);
         emitLabel('label.fullSteamJackpot', jp, 166, 174, true);
         game.frameEvents.push({ kind: 'jackpot' });
         game.awardExtraBallEligible();
       } else {
-        addScore(240);
+        addScore(420);
         if (!legMatch) {
-          emitLabel('label.steamerOrbit', 240, 166, 174);
+          emitLabel('label.steamerOrbit', 420, 166, 174);
         }
       }
       if (legMatch) {
-        completeCurrentLeg(game, addScore, emitLabel);
+        advanceLegShot(game, 'steamerOrbit', addScore, emitLabel);
       }
     }
   } else if (ev.kind === 'scoop' && ev.id === 'kiouniScoop') {
     game.frameEvents.push({ kind: 'elephantTrumpet' });
-    const legMatch = ts.currentLegShot === 'kiouniScoop';
-    if (legMatch) {
-      completeCurrentLeg(game, addScore, emitLabel);
-    }
+    const legRes = ts.currentLegShot === 'kiouniScoop'
+      ? advanceLegShot(game, 'kiouniScoop', addScore, emitLabel)
+      : null;
 
-    const finaleReady =
+    const inFinale = !!(game.missions && game.missions.phase === 'finale');
+    const finaleReady = !!(
       game.missions &&
       game.missions.phase === 'readyStart' &&
-      game.missions.rankIndex >= 4;
-    if (finaleReady) {
-      // Finale starts on this Kiouni Scoop visit — preserve banked locks and do not start 3-ball Full Steam!
-      addScore(200);
+      game.missions.rankIndex >= 4
+    );
+    if (inFinale || finaleReady) {
+      // No Kiouni locks or Full Steam Multiball during or starting Finale!
+      addScore(320);
     } else if (ts.fullSteamMultiball) {
-      addScore(220);
-      emitLabel('label.fullSteam', 220, ev.x - 24, ev.y - 28);
+      addScore(360);
+      if (!legRes) {
+        emitLabel('label.fullSteam', 360, ev.x - 24, ev.y - 28);
+      }
     } else {
       ts.locks = Math.min(3, ts.locks + 1);
       game.frameEvents.push({ kind: 'chime', step: ts.locks });
@@ -654,16 +889,16 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
         ts.multiball = true;
         ts.fullSteamMultiball = true;
         ts.multiballSaverLeft = 10.0;
-        ts.multiballJackpot = Math.max(800, ts.multiballJackpot);
+        ts.multiballJackpot = Math.max(1150, ts.multiballJackpot);
         const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
-        addScore(650);
-        emitLabel('label.fullSteamMultiball', 650, XC, 336, true);
+        addScore(1000);
+        emitLabel('label.fullSteamMultiball', 1000, XC, 336, true);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
-        addScore(220);
-        if (!legMatch) {
-          emitLabel('label.steamerLocked', 220, ev.x - 28, ev.y - 28);
+        addScore(360);
+        if (!legRes) {
+          emitLabel('label.steamerLocked', 360, ev.x - 28, ev.y - 28);
         }
       }
     }

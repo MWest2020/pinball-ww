@@ -344,8 +344,12 @@ export function createAudio(initialEnabled = true) {
     tone(220.0, 0.46, 'sine', 0.11, 217);
   }
 
-  // Gentle pocket-watch / calendar dial tick
-  function playCalendarTick() {
+  // Gentle pocket-watch / calendar dial tick (extra-soft single tick for last 5 s of Classic leg)
+  function playCalendarTick(gentle = false) {
+    if (gentle) {
+      tone(1120, 0.018, 'triangle', 0.08, 860);
+      return;
+    }
     tone(1260, 0.022, 'triangle', 0.13, 960);
     tone(940, 0.024, 'triangle', 0.10, 740, 0.09);
   }
@@ -598,7 +602,7 @@ export function createAudio(initialEnabled = true) {
           playShipHorn();
           break;
         case 'calendarTick':
-          playCalendarTick();
+          playCalendarTick(!!ev.gentle);
           break;
         case 'elephantTrumpet':
           playElephantTrumpet();

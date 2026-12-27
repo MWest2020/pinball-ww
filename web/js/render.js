@@ -56,6 +56,7 @@ import {
   drawEightySaucer,
   drawEightyReformTargets,
   drawEightyDetourTargets,
+  drawEightyLegCue,
   drawEightyDynamic,
 } from './tables/eighty-draw.js';
 import { t, formatScore } from './i18n.js';
@@ -163,6 +164,15 @@ function createGlowSprite(innerColor, outerColor) {
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
   return c;
+}
+
+/** Clamp floating label X so the pill [x - pillW/2, x + pillW/2] stays inside the playfield. */
+export function clampLabelX(x, pillW) {
+  const half = (pillW || 0) * 0.5;
+  const minX = XL + 8 + half;
+  const maxX = LANE_X - 8 - half;
+  if (minX > maxX) return XC;
+  return Math.max(minX, Math.min(maxX, x || XC));
 }
 
 export function createRenderer(canvas) {
@@ -1062,17 +1072,19 @@ export function createRenderer(canvas) {
         rctx.fillStyle = 'rgba(255, 252, 244, 0.08)';
         rctx.fill();
 
-        // 2. Wireform cross-ties/rungs along the elevated return path so it reads unmistakably as 3D metal wireform
-        for (let i = 3; i < pts.length - 1; i += 3) {
-          rctx.beginPath();
-          rctx.moveTo(left[i][0], left[i][1]);
-          rctx.lineTo(right[i][0], right[i][1]);
-          rctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-          rctx.lineWidth = 3.2;
-          rctx.stroke();
-          rctx.strokeStyle = pal.rail;
-          rctx.lineWidth = 1.6;
-          rctx.stroke();
+        // 2. Wireform cross-ties/rungs along the elevated return path (skipped on Eighty, which draws real railway sleepers + rails)
+        if (def.id !== 'eighty') {
+          for (let i = 3; i < pts.length - 1; i += 3) {
+            rctx.beginPath();
+            rctx.moveTo(left[i][0], left[i][1]);
+            rctx.lineTo(right[i][0], right[i][1]);
+            rctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+            rctx.lineWidth = 3.2;
+            rctx.stroke();
+            rctx.strokeStyle = pal.rail;
+            rctx.lineWidth = 1.6;
+            rctx.stroke();
+          }
         }
 
         // 3. Narrow twin beveled wireform rails
@@ -1313,7 +1325,7 @@ export function createRenderer(canvas) {
         floatLabels.push({
           text: fullText,
           pillW,
-          x: Math.max(96, Math.min(415, ev.x || XC)),
+          x: clampLabelX(ev.x || XC, pillW),
           y: Math.max(120, Math.min(780, ev.y || 360)),
           age: 0,
           dur: important ? 1.8 : 1.25,
@@ -1361,7 +1373,7 @@ export function createRenderer(canvas) {
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
         (def.id === 'moby' && ts.whaleMultiball) ||
-        (def.id === 'eighty' && (ts.fullSteamMultiball || ts.currentLegShot === 'railwayRamp'));
+        (def.id === 'eighty' && ts.fullSteamMultiball);
       if (rampActive) {
         const p0 = ramp.pts[0];
         drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, glowSpr, pulseAlt, pal.bumperB);
@@ -1406,11 +1418,8 @@ export function createRenderer(canvas) {
     const leftOrbLit =
       orbitActive ||
       wants('steamerOrbit') ||
-      (def.id === 'eighty' && (ts.currentLegShot === 'steamerOrbit' || ts.fullSteamMultiball));
-    const rightOrbLit =
-      orbitActive ||
-      wants('dateLine') ||
-      (def.id === 'eighty' && ts.currentLegShot === 'dateLine');
+      (def.id === 'eighty' && ts.fullSteamMultiball);
+    const rightOrbLit = orbitActive || wants('dateLine');
     if (leftOrbLit || rightOrbLit) {
       const leftOrbX = def.id === 'atlas' ? 52 : def.id === 'moby' || def.id === 'eighty' ? 56 : 66;
       const leftOrbY = def.id === 'atlas' ? 378 : def.id === 'moby' || def.id === 'eighty' ? 344 : 300;
@@ -1427,8 +1436,7 @@ export function createRenderer(canvas) {
       const scoopActive =
         modeStartLit ||
         wants('scoop') ||
-        (def.id === 'lantern' && !ts.multiball && (ts.lanternsLit >= 2 || ts.lockBoosted)) ||
-        (def.id === 'eighty' && ts.currentLegShot === 'kiouniScoop');
+        (def.id === 'lantern' && !ts.multiball && (ts.lanternsLit >= 2 || ts.lockBoosted));
       if (scoopActive && !(def.id === 'atlas' && ts.telescopeActive)) {
         const aimAng = def.id === 'lantern' ? -Math.PI * 0.35 : -Math.PI * 0.5;
         const ax = def.id === 'lantern' ? sc.x - 18 : sc.x;
@@ -1466,7 +1474,7 @@ export function createRenderer(canvas) {
       const stList = def.id === 'eighty' ? geo.standTargets.filter((tg) => tg.bank === 'reformClub') : geo.standTargets;
       drawBankCue(stList);
     }
-    if (wants('dropTargets') || (def.id === 'eighty' && ts.currentLegShot === 'detours')) drawBankCue(geo.dropTargets);
+    if (wants('dropTargets')) drawBankCue(geo.dropTargets);
 
     // 5. Top-lane mission glow cues
     if (wants('lanes')) {
@@ -1884,7 +1892,7 @@ export function createRenderer(canvas) {
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
         (def.id === 'moby' && ts.whaleMultiball) ||
-        (def.id === 'eighty' && (ts.fullSteamMultiball || ts.currentLegShot === 'railwayRamp'));
+        (def.id === 'eighty' && ts.fullSteamMultiball);
       if (!rampLit) continue;
       const p0 = ramp.pts[0];
       g.globalAlpha = pulse * 0.72;
@@ -2312,6 +2320,9 @@ export function createRenderer(canvas) {
 
     // 4. Pulsing lit shot-goal arrows & inserts + persistent 5-rank playfield ladder
     drawGoalInserts(ctx, game, time);
+    if (def.id === 'eighty') {
+      drawEightyLegCue(ctx, game, time, reducedMotion, glowSprites);
+    }
     drawRankLadder(ctx, game, time);
 
     // 5. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)

@@ -65,6 +65,7 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       right: { a: flipRest, w: 0, up: false },
     },
     dropTargets: Object.create(null),
+    hiddenTargets: Object.create(null),
     hiddenCircles: Object.create(null),
     kinematicCapsules: null,
     scoopBusy: Object.create(null),
@@ -170,6 +171,9 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
   };
 
   placeBallOnPlunger(firstBall, 0);
+  if (typeof entry.init === 'function') {
+    entry.init(game);
+  }
   return game;
 }
 
@@ -248,7 +252,13 @@ function applyMissionTransition(game, res) {
       const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
       if (needed > 0) game.queueMultiball(needed);
     } else if (game.tableId === 'eighty') {
-      // "A Day to Spare" finale: 2-ball with ~10 s saver (keeps fullSteamMultiball off so banked steamer locks stay intact)
+      // "A Day to Spare" finale: end any running Full Steam Multiball cleanly first so jackpots never stack,
+      // then run 2-ball Finale with ~10 s saver and stamp-by-stamp finaleStampsLit progression.
+      if (ts.fullSteamMultiball) {
+        ts.fullSteamMultiball = false;
+        ts.locks = 0;
+        ts.multiballJackpot = 1150;
+      }
       ts.multiball = true;
       ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
       ts.finaleStampsLit = 1;
@@ -257,6 +267,9 @@ function applyMissionTransition(game, res) {
     }
   } else if (res.type === 'finaleJackpot') {
     game.addScore(res.jackpot);
+    if (game.tableId === 'eighty' && game.tableState) {
+      game.tableState.finaleStampsLit = Math.min(9, (game.tableState.finaleStampsLit || 1) + 1);
+    }
     if (
       game.tableId === 'moby' &&
       game.missions &&
@@ -286,6 +299,9 @@ function applyMissionTransition(game, res) {
       applyMissionTransition(game, res.ended);
     }
   } else if (res.type === 'finaleEnd') {
+    if (game.tableId === 'eighty' && game.tableState) {
+      game.tableState.finaleStampsLit = 0;
+    }
     const finDef = getMissionDef(game.tableId).finale;
     const titleKey = finDef.titleKey;
     game.frameEvents.push({
