@@ -71,17 +71,17 @@ export const TIDE_TABLE = {
       sensorY: 214,
     },
     // Calm, longer, softer flippers with flatter/wider rest angle (0.49), slower stroke and softer tip than Lantern
-    flippers: { pivotX: 144, pivotY: 866, len: 99.2, rest: 0.49, up: -0.38, omegaUp: 33, alphaUp: 5600, transfer: 0.555 },
+    flippers: { pivotX: 144, pivotY: 866, len: 99.2, rest: 0.49, up: -0.38, omegaUp: 32, alphaUp: 5400, transfer: 0.548 },
     // Short deeply curved sea-glass inlanes, >= 31 u outlane channel (62.8 - 2.8 - 28 = 32.0 u; post 31.3 u), plump rounded slings
-    inlane: { topY: 680, midY: 814, endX: 135, endY: 848, curved: true, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.18 },
+    inlane: { topY: 680, midY: 814, endX: 135, endY: 848, curved: true, outX: 64.2, guideT: 2.8, postR: 3.5, postE: 0.18 },
     sling: { a: [115, 702], b: [115, 756], c: [160, 784], upTilt: 0.92, rounded: true },
     apron: { leftPts: sampleCubic([22, 846], [56, 922], [116, 962], [182, 980], 10) },
     // Slim outer-wall sea-stone deflectors above outlanes (deflect falling wall balls toward inlane & rising saves cleanly into playfield)
     walls: [
-      { a: [22, 574], b: [68.5, 620], kind: 'guide', t: 4, e: 0.30 },
-      { a: [68.5, 620], b: [22, 654], kind: 'guide', t: 4, e: 0.48 },
-      { a: [486, 574], b: [439.5, 620], kind: 'guide', t: 4, e: 0.30 },
-      { a: [439.5, 620], b: [486, 654], kind: 'guide', t: 4, e: 0.48 },
+      { a: [22, 574], b: [65.5, 620], kind: 'guide', t: 4, e: 0.30 },
+      { a: [65.5, 620], b: [22, 654], kind: 'guide', t: 4, e: 0.48 },
+      { a: [486, 574], b: [442.5, 620], kind: 'guide', t: 4, e: 0.30 },
+      { a: [442.5, 620], b: [486, 654], kind: 'guide', t: 4, e: 0.48 },
     ],
     // Curved rubber walls and rounded shapes everywhere (flush wall transitions with no pockets)
     curves: [

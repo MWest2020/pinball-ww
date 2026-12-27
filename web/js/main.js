@@ -822,7 +822,7 @@ function tick(ts) {
         inMenu: screen !== 'game',
         phase: game.phase,
       });
-      renderer.processEvents(events, settings.lang);
+      renderer.processEvents(events, settings.lang, game.world.geo);
       updateHud();
 
       // Show calm Finale summary toast when Finale mode ends (never alongside Classic game-over modal)

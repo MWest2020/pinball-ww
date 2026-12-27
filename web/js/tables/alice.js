@@ -148,7 +148,7 @@ export const ALICE_TABLE = {
       sensorY: 194,
     },
     // Slightly longer playful flippers with balanced gap (~39 u, passes r=17 cleanly) + earned save
-    flippers: { pivotX: 148, pivotY: 868, len: 93.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.55 },
+    flippers: { pivotX: 148, pivotY: 868, len: 93.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.544 },
     // Asymmetric Wonderland lower third: single LONG straight outlane on the LEFT (topY=638), short curved inlane on the RIGHT (topY=694);
     // wide outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
     inlane: {

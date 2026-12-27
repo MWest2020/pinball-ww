@@ -53,15 +53,15 @@ export const GAM_SHIPS = Object.freeze([
 // only 31.4 u horizontally from XC=254. Keeping >= 30 u clearance between post and lowered tips
 // (hypot(31.4, y - 920.4) - r - 6 >= 30) mathematically forces y >= 947.6 at r=5.5 (or y >= 946.0
 // even at r=4.5; e.g. y=930, r=4.5 would leave only 22.3 u < 28 u ball width and wedge the ball).
-// With the current flipper geometry we therefore keep the no-wedge rule at y=952, r=5.5 (33.0 u
-// room): dead-centre drops rebound above the tips onto a flipper to be saved, while wider shoulder
-// grazes cannot be blocked without breaking the >= 30 u no-wedge rule.
+// Placed as high as the >= 30 u no-wedge rule allows (y=948, r=5.5 -> 30.3 u clear room) with lively
+// rubber restitution (e=0.78) so straight-centre and near-centre drops rebound cleanly above the
+// lowered flipper tips onto a flipper to be saved.
 export const CENTRE_POST = Object.freeze({
   id: 'centre-post',
   x: XC,
-  y: 952,
+  y: 948,
   r: 5.5,
-  e: 0.62,
+  e: 0.78,
   dynamic: true,
 });
 
@@ -182,8 +182,8 @@ export const MOBY_TABLE = {
       y1: 214,
       sensorY: 194,
     },
-    // Long heavy whalebone flippers: wide stance, slower heavy stroke (omegaUp=30), controlled transfer (0.67 -> <= 2100 u/s tip)
-    flippers: { pivotX: 138, pivotY: 872, len: 97.5, rest: 0.52, up: -0.41, omegaUp: 30, alphaUp: 4800, transfer: 0.67 },
+    // Long heavy whalebone flippers: wide stance, slower heavy stroke (omegaUp=30), controlled transfer (0.636 -> <= 2150 u/s across whole bat)
+    flippers: { pivotX: 138, pivotY: 872, len: 97.5, rest: 0.52, up: -0.41, omegaUp: 30, alphaUp: 4800, transfer: 0.636 },
     // Rope-and-whalebone curved inlanes; >= 31 u outlane channel (64.7 - 2.8 - 28 = 33.9 u; post clearance 33.2 u)
     inlane: { topY: 654, midY: 816, endX: 129, endY: 854, curved: true, outX: 64.7, guideT: 2.8, postR: 3.5, postE: 0.17 },
     // Broad sturdy whaleboat-hull slingshots following the wide flipper stance
@@ -199,10 +199,10 @@ export const MOBY_TABLE = {
       // Flared brass right entrance cheek funnelling wide left-flipper shots cleanly into the Masthead Ramp mouth
       { a: [378, 370], b: [406, 420], kind: 'guide', t: 4.0, e: 0.06, mu: 0.002 },
       // Outer-wall wave deflectors above outlanes (calibrated 40-55% outlane share & 20/20 escape geometry!)
-      { a: [22, 560], b: [44.5, 592], kind: 'guide', t: 4.0, e: 0.24 },
-      { a: [44.5, 592], b: [22, 634], kind: 'guide', t: 4.0, e: 0.46 },
-      { a: [486, 560], b: [463.5, 592], kind: 'guide', t: 4.0, e: 0.24 },
-      { a: [463.5, 592], b: [486, 634], kind: 'guide', t: 4.0, e: 0.46 },
+      { a: [22, 560], b: [43.5, 592], kind: 'guide', t: 4.0, e: 0.24 },
+      { a: [43.5, 592], b: [22, 634], kind: 'guide', t: 4.0, e: 0.46 },
+      { a: [486, 560], b: [464.5, 592], kind: 'guide', t: 4.0, e: 0.24 },
+      { a: [464.5, 592], b: [486, 634], kind: 'guide', t: 4.0, e: 0.46 },
     ],
     curves: [
       // Left Gam Orbit inner arch curve (r = 198 concentric with top arch)

@@ -231,7 +231,7 @@ export const EIGHTY_TABLE = {
       sensorY: 194,
     },
     // Short quick race-against-time flippers: narrow gap, fast snappy solenoid (omegaUp=43)
-    flippers: { pivotX: 158, pivotY: 864, len: 82.0, rest: 0.49, up: -0.44, omegaUp: 43, alphaUp: 8200, transfer: 0.54 },
+    flippers: { pivotX: 158, pivotY: 864, len: 82.0, rest: 0.49, up: -0.44, omegaUp: 43, alphaUp: 8200, transfer: 0.524 },
     // Straight brass-railway-track inlanes feeding inward to the narrow pivot stance; >= 31 u outlane channel
     inlane: { topY: 658, midY: 806, endX: 149, endY: 846, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
     // Short compact rounded railway-buffer slingshots (c=[156,766] stays cleanly behind/above pivot!)

@@ -770,7 +770,7 @@ body {
   width: min(350px, calc(100% - 28px));
   padding: 10px 14px;
   border-radius: 14px;
-  background: rgba(12, 20, 34, 0.88);
+  background: #0c1422;
   border: 1px solid var(--border-strong);
   text-align: center;
   pointer-events: none;

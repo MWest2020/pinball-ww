@@ -175,6 +175,175 @@ export function clampLabelX(x, pillW) {
   return Math.max(minX, Math.min(maxX, x || XC));
 }
 
+/** Opaque banner/floating-label pill palettes per table (WCAG contrast >= 4.5:1 against pill fill). */
+export const BANNER_PILL_STYLES = Object.freeze({
+  lantern: Object.freeze({ bg: '#0e1a2e', text: '#ffe6ad', border: '#f4b558' }),
+  tide: Object.freeze({ bg: '#0b252a', text: '#fff0e6', border: '#6ec4b4' }),
+  atlas: Object.freeze({ bg: '#10142b', text: '#faecc4', border: '#d4af63' }),
+  alice: Object.freeze({ bg: '#1f2e22', text: '#fff8e3', border: '#c89b44' }),
+  moby: Object.freeze({ bg: '#141e22', text: '#f8eed4', border: '#c8a052' }),
+  eighty: Object.freeze({ bg: '#1b3024', text: '#fbf0d2', border: '#cfa14c' }),
+});
+export const DEFAULT_BANNER_PILL = Object.freeze({ bg: '#101420', text: '#fff4d4', border: '#d4af63' });
+
+export function getBannerPillStyle(tableId) {
+  return BANNER_PILL_STYLES[tableId] || DEFAULT_BANNER_PILL;
+}
+
+/** WCAG 2.1 relative luminance for a #rrggbb hex color. */
+export function relativeLuminance(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) throw new Error(`Expected opaque #rrggbb color, got "${hex}"`);
+  const n = parseInt(m[1], 16);
+  const chan = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2];
+}
+
+/** WCAG 2.1 contrast ratio between two opaque #rrggbb hex colors. */
+export function contrastRatio(hexA, hexB) {
+  const la = relativeLuminance(hexA);
+  const lb = relativeLuminance(hexB);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const BANNER_RISE = 18;
+
+/** Exact minimum distance from segment AB to axis-aligned box [x0, x1] x [y0, y1]. */
+function distSegToBox(ax, ay, bx, by, x0, y0, x1, y1) {
+  // 1. Liang-Barsky segment-vs-AABB intersection check
+  const dx = bx - ax;
+  const dy = by - ay;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  if (
+    clip(-dx, ax - x0) &&
+    clip(dx, x1 - ax) &&
+    clip(-dy, ay - y0) &&
+    clip(dy, y1 - ay)
+  ) {
+    return 0;
+  }
+
+  // 2. Otherwise minimum distance is at an endpoint to box OR a box corner to segment AB
+  const ptToBox = (px, py) => {
+    const cx = px < x0 ? x0 : px > x1 ? x1 : px;
+    const cy = py < y0 ? y0 : py > y1 ? y1 : py;
+    return Math.hypot(px - cx, py - cy);
+  };
+  let best = Math.min(ptToBox(ax, ay), ptToBox(bx, by));
+  const len2 = dx * dx + dy * dy;
+  const corners = [
+    [x0, y0],
+    [x1, y0],
+    [x0, y1],
+    [x1, y1],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const [cx, cy] = corners[i];
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / len2)) : 0;
+    const d = Math.hypot(cx - (ax + dx * t), cy - (ay + dy * t));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** Check whether a pill at (x, y) sweeping upward by `rise` overlaps any ramp corridor. */
+export function pillOverlapsRamps(x, y, pillW, pillH, ramps, rise = BANNER_RISE) {
+  if (!ramps || !ramps.length) return false;
+  const x0 = x - pillW * 0.5;
+  const x1 = x + pillW * 0.5;
+  const y0 = y - pillH * 0.68 - rise;
+  const y1 = y + pillH * 0.32;
+  for (let ri = 0; ri < ramps.length; ri++) {
+    const ramp = ramps[ri];
+    const pts = ramp.pts;
+    if (!pts || pts.length < 2) continue;
+    const pad = (ramp.halfWidth || 22) + 6;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (Math.max(a[0], b[0]) + pad < x0 || Math.min(a[0], b[0]) - pad > x1) continue;
+      if (Math.max(a[1], b[1]) + pad < y0 || Math.min(a[1], b[1]) - pad > y1) continue;
+      if (distSegToBox(a[0], a[1], b[0], b[1], x0, y0, x1, y1) < pad) return true;
+    }
+  }
+  return false;
+}
+
+/** Place a floating score label or mission banner inside the playfield and strictly clear of all ramps. */
+export function placeBannerPill(x, y, pillW, pillH, ramps = [], rise = BANNER_RISE) {
+  const half = (pillW || 0) * 0.5;
+  const minX = XL + 8 + half;
+  const maxX = LANE_X - 8 - half;
+  const baseX = clampLabelX(x, pillW);
+  const minY = Math.max(108, Math.ceil(92 + pillH * 0.68 + rise));
+  const maxY = 794;
+  const baseY = Math.max(minY, Math.min(maxY, y || 360));
+
+  if (!pillOverlapsRamps(baseX, baseY, pillW, pillH, ramps, rise)) {
+    return { x: baseX, y: baseY };
+  }
+
+  const candXs = minX > maxX ? [XC] : [baseX, XC, minX, maxX];
+  if (minX <= maxX) {
+    for (let cx = minX; cx <= maxX; cx += 16) candXs.push(cx);
+  }
+
+  // Prefer horizontal shift at baseY (e.g. centre between ramps or clear side) before moving vertically
+  let bestAtBase = null;
+  let bestAtBaseDist = Infinity;
+  for (let i = 0; i < candXs.length; i++) {
+    const cx = candXs[i];
+    if (!pillOverlapsRamps(cx, baseY, pillW, pillH, ramps, rise)) {
+      const d = Math.abs(cx - baseX);
+      if (d < bestAtBaseDist) {
+        bestAtBaseDist = d;
+        bestAtBase = { x: cx, y: baseY };
+      }
+    }
+  }
+  if (bestAtBase) return bestAtBase;
+
+  // Search free vertical bands (upper playfield above ramps, lower band above flippers, or mid pockets)
+  const candYs = [];
+  for (let cy = minY; cy <= maxY; cy += 10) candYs.push(cy);
+  if (candYs[candYs.length - 1] !== maxY) candYs.push(maxY);
+
+  let best = null;
+  let bestScore = Infinity;
+  for (let yi = 0; yi < candYs.length; yi++) {
+    const cy = candYs[yi];
+    for (let xi = 0; xi < candXs.length; xi++) {
+      const cx = candXs[xi];
+      if (!pillOverlapsRamps(cx, cy, pillW, pillH, ramps, rise)) {
+        const score = Math.hypot((cx - baseX) * 0.65, cy - baseY);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: cx, y: cy };
+        }
+      }
+    }
+  }
+  return best || { x: XC, y: maxY };
+}
+
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const staticCanvas = document.createElement('canvas');
@@ -259,6 +428,7 @@ export function createRenderer(canvas) {
   let cachedTableId = null;
   let cachedW = 0;
   let cachedH = 0;
+  let cachedRamps = [];
   let reducedMotion = false;
 
   function setReducedMotion(val) {
@@ -1330,7 +1500,8 @@ export function createRenderer(canvas) {
   }
 
   /** Feed frame events from game step into visual flashes & floating labels. */
-  function processEvents(events, lang) {
+  function processEvents(events, lang, geo = null) {
+    const ramps = (geo && geo.ramps) || cachedRamps;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       if (ev.kind === 'bumper') {
@@ -1350,12 +1521,17 @@ export function createRenderer(canvas) {
         ctx.font = important
           ? '600 20px system-ui, -apple-system, sans-serif'
           : '600 16px system-ui, -apple-system, sans-serif';
-        const pillW = ctx.measureText(fullText).width + 24;
+        const pillW = Math.min(LANE_X - XL - 16, ctx.measureText(fullText).width + 24);
+        const pillH = important ? 32 : 26;
+        const rise = reducedMotion ? 0 : BANNER_RISE;
+        const pos = placeBannerPill(ev.x || XC, ev.y || 360, pillW, pillH, ramps, rise);
         floatLabels.push({
           text: fullText,
           pillW,
-          x: clampLabelX(ev.x || XC, pillW),
-          y: Math.max(120, Math.min(780, ev.y || 360)),
+          pillH,
+          x: pos.x,
+          y: pos.y,
+          placedForRamps: ramps.length > 0,
           age: 0,
           dur: important ? 1.8 : 1.25,
           important,
@@ -2689,17 +2865,19 @@ export function createRenderer(canvas) {
     }
 
     // 16. Subtle pull-to-launch hint positioned cleanly on the quiet lower apron (100% clear of slingshots & flippers)
+    cachedRamps = geo.ramps || [];
+    const pillStyle = getBannerPillStyle(def.id);
     ensurePillCache(lang);
     if (game.phase === 'ready' && !game.pulling) {
-      const alpha = reducedMotion ? 0.84 : 0.62 + 0.26 * Math.sin(time * 3.2);
+      const alpha = reducedMotion ? 1 : 0.86 + 0.14 * Math.sin(time * 3.2);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
+      ctx.fillStyle = pillStyle.bg;
       roundRectPath(ctx, XC - pullHintW * 0.5, 946, pullHintW, 24, 12);
       ctx.fill();
-      ctx.strokeStyle = pal.accentSoft;
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = pillStyle.border;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
-      ctx.fillStyle = pal.warmGlow;
+      ctx.fillStyle = pillStyle.text;
       ctx.font = '500 12px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(pullHintText, XC, 962);
@@ -2708,19 +2886,19 @@ export function createRenderer(canvas) {
 
     // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
     if (def.id === 'atlas' && game.tableState.telescopeActive) {
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
+      ctx.fillStyle = pillStyle.bg;
       roundRectPath(ctx, XC - aimHintW * 0.5, 944, aimHintW, 26, 13);
       ctx.fill();
-      ctx.strokeStyle = pal.accentSoft;
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = pillStyle.border;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
-      ctx.fillStyle = pal.warmGlow;
+      ctx.fillStyle = pillStyle.text;
       ctx.font = '600 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(aimHintText, XC, 962);
     }
 
-    // 17. Floating event labels (readable, gentle rise & fade, cached pill widths)
+    // 17. Floating score labels & mission banners (opaque high-contrast pill, placed strictly clear of ramps)
     ctx.textAlign = 'center';
     for (let i = floatLabels.length - 1; i >= 0; i--) {
       const lb = floatLabels[i];
@@ -2729,9 +2907,18 @@ export function createRenderer(canvas) {
         floatLabels.splice(i, 1);
         continue;
       }
+      const w = lb.pillW;
+      const h = lb.pillH || (lb.important ? 32 : 26);
+      const maxRise = reducedMotion ? 0 : BANNER_RISE;
+      if (!lb.placedForRamps && cachedRamps.length > 0) {
+        const pos = placeBannerPill(lb.x, lb.y, w, h, cachedRamps, maxRise);
+        lb.x = pos.x;
+        lb.y = pos.y;
+        lb.placedForRamps = true;
+      }
       const p = lb.age / lb.dur;
-      const alpha = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
-      const rise = reducedMotion ? 0 : p * 36;
+      const alpha = p < 0.08 ? p / 0.08 : p > 0.82 ? (1 - p) / 0.18 : 1;
+      const rise = maxRise * p;
       const ly = lb.y - rise;
 
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
@@ -2739,16 +2926,14 @@ export function createRenderer(canvas) {
         ? '600 20px system-ui, -apple-system, sans-serif'
         : '600 16px system-ui, -apple-system, sans-serif';
 
-      const w = lb.pillW;
-      const h = lb.important ? 32 : 26;
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.76)';
+      ctx.fillStyle = pillStyle.bg;
       roundRectPath(ctx, lb.x - w * 0.5, ly - h * 0.68, w, h, h * 0.5);
       ctx.fill();
-      ctx.strokeStyle = pal.accentSoft;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pillStyle.border;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      ctx.fillStyle = pal.warmGlow;
+      ctx.fillStyle = pillStyle.text;
       ctx.fillText(lb.text, lb.x, ly + 1);
     }
     ctx.globalAlpha = 1;

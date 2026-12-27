@@ -690,28 +690,36 @@ function collideRampBall(ball, ramp) {
   }
 }
 
-/** Elastic ball-vs-ball collision for multiball (only between balls on the same layer). */
+/** Elastic ball-vs-ball collision for multiball (only between balls on the same layer; mass proportional to r^3). */
 function resolveBallPair(a, b, world, events) {
   if (a.layer !== b.layer || a.scoopId || b.scoopId) return;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const d = Math.hypot(dx, dy);
-  const minD = (a.r || R) + (b.r || R);
+  const ra = a.r || R;
+  const rb = b.r || R;
+  const minD = ra + rb;
   if (d >= minD) return;
   const nx = d > 1e-6 ? dx / d : 1;
   const ny = d > 1e-6 ? dy / d : 0;
-  const pen = (minD - d) * 0.5;
-  a.x -= nx * pen;
-  a.y -= ny * pen;
-  b.x += nx * pen;
-  b.y += ny * pen;
+
+  // Mass proportional to sphere volume (r^3): smaller balls accelerate and separate more than larger balls
+  const invMa = 1 / (ra * ra * ra);
+  const invMb = 1 / (rb * rb * rb);
+  const invSum = invMa + invMb;
+  const overlap = minD - d;
+  a.x -= nx * overlap * (invMa / invSum);
+  a.y -= ny * overlap * (invMa / invSum);
+  b.x += nx * overlap * (invMb / invSum);
+  b.y += ny * overlap * (invMb / invSum);
+
   const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
   if (vn >= 0) return;
-  const j = -(1 + 0.88) * vn * 0.5;
-  a.vx -= j * nx;
-  a.vy -= j * ny;
-  b.vx += j * nx;
-  b.vy += j * ny;
+  const j = (-(1 + 0.88) * vn) / invSum;
+  a.vx -= j * invMa * nx;
+  a.vy -= j * invMa * ny;
+  b.vx += j * invMb * nx;
+  b.vy += j * invMb * ny;
   if (-vn > 180 && (world.cool.clack || 0) <= world.time) {
     world.cool.clack = world.time + 0.1;
     events.push({ kind: 'clack', x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 });

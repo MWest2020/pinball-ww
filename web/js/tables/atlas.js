@@ -134,9 +134,9 @@ export const ATLAS_TABLE = {
       sensorY: 176,
     },
     // Precision snappy strong flippers (fast 25 ms stroke, steepest rest angle, classic precision gap)
-    flippers: { pivotX: 149, pivotY: 866, len: 87.0, rest: 0.61, up: -0.39, omegaUp: 44, alphaUp: 8800, transfer: 0.52 },
+    flippers: { pivotX: 149, pivotY: 866, len: 87.0, rest: 0.61, up: -0.39, omegaUp: 43, alphaUp: 7400, transfer: 0.49 },
     // Longest straight inlanes, >= 31 u outlane channel (63.2 - 2.8 - 28 = 32.4 u; post 31.6 u), tall steep slings, dedicated left kickback lane
-    inlane: { topY: 620, midY: 792, endX: 140, endY: 848, curved: false, outX: 63.2, guideT: 2.8, postR: 3.6, postE: 0.20 },
+    inlane: { topY: 620, midY: 792, endX: 140, endY: 848, curved: false, outX: 62.6, guideT: 2.8, postR: 3.6, postE: 0.20 },
     sling: { a: [118, 634], b: [118, 750], c: [162, 778], upTilt: 0.80, rounded: false },
     apron: { leftPts: [[22, 836], [116, 898], [184, 980]], leftKickbackLane: true },
     // True LONG orbit lane: funnelled left entry + inner wall arc r ~ 200 concentric with top arch + angled outer-wall deflectors

@@ -70,7 +70,7 @@ export const LANTERN_TABLE = {
       sensorY: 202,
     },
     // Classic medium flippers balanced by permanent brass/amber rubber centre post
-    flippers: { pivotX: 147, pivotY: 868, len: 86.5, rest: 0.54, up: -0.40, omegaUp: 38, alphaUp: 6900, transfer: 0.582 },
+    flippers: { pivotX: 147, pivotY: 868, len: 86.5, rest: 0.54, up: -0.40, omegaUp: 38, alphaUp: 6850, transfer: 0.567 },
     // Medium straight inlanes, >= 31 u outlane channel (63.6 - 2.8 - 28 = 32.8 u; post clearance 32.1 u)
     inlane: { topY: 662, midY: 814, endX: 138, endY: 850, curved: false, outX: 63.6, guideT: 2.8, postR: 3.5, postE: 0.14 },
     sling: { a: [116, 682], b: [116, 756], c: [163, 784], upTilt: 0.90, rounded: false },
