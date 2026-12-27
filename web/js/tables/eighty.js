@@ -177,7 +177,7 @@ export const EIGHTY_TABLE = {
   fieldImg: 'img/field-eighty.webp',
   gravityMult: 0.99,
   bumperKick: 715,
-  slingKick: 635,
+  slingKick: 622,
   skillBands: Object.freeze([
     Object.freeze([0.15, 0.36]), // lane 2 (right)
     Object.freeze([0.37, 0.60]), // lane 1 (middle)
@@ -227,11 +227,11 @@ export const EIGHTY_TABLE = {
       sensorY: 194,
     },
     // Own distinct lower third (unique pivotX, pivotY, len, rest, up vs all 5 other tables)
-    flippers: { pivotX: 145.5, pivotY: 866, len: 91.4, rest: 0.50, up: -0.43 },
-    // Straight brass-railway-track inlanes; >= 31 u outlane channel (62.6 - 2.8 - 28 = 31.8 u; post 31.1 u)
-    inlane: { topY: 658, midY: 806, endX: 137.0, endY: 848, curved: false, outX: 62.6, guideT: 2.8, postR: 3.5, postE: 0.12 },
+    flippers: { pivotX: 146.4, pivotY: 866, len: 91.9, rest: 0.50, up: -0.43 },
+    // Straight brass-railway-track inlanes; >= 31 u outlane channel (62.8 - 2.8 - 28 = 32.0 u; post 31.3 u)
+    inlane: { topY: 657, midY: 806, endX: 137.9, endY: 848, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
     // Reform-Club green & brass slingshots
-    sling: { a: [122, 668], b: [122, 750], c: [161, 780], upTilt: 0.86, rounded: false },
+    sling: { a: [122, 668], b: [122, 746], c: [159, 776], upTilt: 0.90, rounded: false },
     // Stepped Victorian railway-ticket & Reform-Club apron
     apron: { leftPts: [[22, 844], [64, 898], [122, 944], [176, 980]] },
     // Aimable Left Steamer Orbit & Right Date-Line Lane inner guide walls + outer railway-buffer deflectors
@@ -241,10 +241,10 @@ export const EIGHTY_TABLE = {
       // Right Date-Line Lane entrance inner wall
       { a: [430, 224], b: [426, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
       // Outer-wall railway-buffer deflectors above outlanes
-      { a: [22, 566], b: [55.0, 598], kind: 'guide', t: 4.0, e: 0.24 },
-      { a: [55.0, 598], b: [22, 636], kind: 'guide', t: 4.0, e: 0.34 },
-      { a: [486, 566], b: [453.0, 598], kind: 'guide', t: 4.0, e: 0.24 },
-      { a: [453.0, 598], b: [486, 636], kind: 'guide', t: 4.0, e: 0.34 },
+      { a: [22, 568], b: [59.2, 602], kind: 'guide', t: 4.0, e: 0.23 },
+      { a: [59.2, 602], b: [22, 639], kind: 'guide', t: 4.0, e: 0.40 },
+      { a: [486, 568], b: [448.8, 602], kind: 'guide', t: 4.0, e: 0.23 },
+      { a: [448.8, 602], b: [486, 639], kind: 'guide', t: 4.0, e: 0.40 },
     ],
     curves: [
       // Left Steamer Orbit inner arch curve
@@ -528,8 +528,8 @@ function completeCurrentLeg(game, addScore, emitLabel) {
   }
 
   const nextStop = getCurrentLegDef(ts);
-  // Ensure Yokohama detour targets are standing when entering Yokohama leg
-  if (nextStop.shot === 'detours' && DETOUR_IDS.every((id) => game.world.dropTargets[id])) {
+  // Raise any downed detour targets when entering the Yokohama leg so the full bank is needed from scratch
+  if (nextStop.shot === 'detours') {
     for (const id of DETOUR_IDS) game.world.dropTargets[id] = false;
     ts.detourResetTimer = 0;
   }
@@ -739,7 +739,7 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
   } else if (ev.kind === 'sling') {
     addScore(30);
   } else if (ev.kind === 'lanesComplete') {
-    // Express Ticket! Completing the 3 top lanes grants +4 s in Classic or spots 1 active rank step in Calm.
+    // Express Ticket! Completing the 3 top lanes grants +4 s in Classic and a score bonus in Calm (no free rank step).
     addScore(400);
     if (game.mode === 'classic') {
       if (ts.legTimer !== null && ts.legDuration !== null) {
@@ -749,7 +749,6 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.expressTicketClassic', 400, ev.x || XC, (ev.y || 200) + 34, true);
     } else {
       emitLabel('label.expressTicketCalm', 400, ev.x || XC, (ev.y || 200) + 34, true);
-      game.notifyMissionEvent({ kind: 'cheshireSpot' });
     }
     game.frameEvents.push({ kind: 'chime', step: 4 });
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
@@ -789,7 +788,7 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       ts.detourResetTimer = 0.9;
       if (game.mode === 'classic') {
         ts.detourSaveLit = true;
-        ts.detourSaveTimer = 9.5;
+        ts.detourSaveTimer = 8.0;
         addScore(650);
         emitLabel('label.detoursClassic', 650, 360, 410, true);
       } else {

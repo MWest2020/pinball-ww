@@ -475,6 +475,9 @@ export const TABLE_MISSIONS = Object.freeze({
     finaleStartGoalKey: 'mission.eighty.startFinale',
     // "A Day to Spare" Finale starts ONLY after Rank 5 via the normal Kiouni Scoop finale start.
     // Arriving back in London awards its own "Around the World!" celebration/bonus and never skips ranks.
+    // Eighty Days Classic has NO rank classicDuration: the visible Journey Map leg timers carry the
+    // Classic time pressure, so there is never an invisible rank countdown or silent rank reset
+    // (only the shared Finale uses classicDuration, while leg timers pause).
     ranks: Object.freeze([
       Object.freeze({
         rank: 1,
@@ -483,7 +486,6 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'count',
         target: 3, // Reform Club whist card-table targets
         reward: 800,
-        classicDuration: 72,
         goalShots: Object.freeze(['standTargets']),
         match: (ev) => ev.kind === 'target' && ev.bank === 'reformClub',
       }),
@@ -494,7 +496,6 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'count',
         target: 2, // 2 left Steamer Orbits (never right Date-Line lane)
         reward: 1000,
-        classicDuration: 72,
         goalShots: Object.freeze(['steamerOrbit']),
         match: (ev) => ev.kind === 'orbit' && ev.side === 'left',
       }),
@@ -505,8 +506,6 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence', // ride Kiouni (scoop) then the Railway Ramp
         target: 2,
         reward: 1200,
-        classicDuration: 72,
-        refreshTimer: true,
         goalShots: Object.freeze(['scoop', 'railwayRamp']),
         steps: Object.freeze([
           Object.freeze({
@@ -526,8 +525,6 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'checklist', // Yokohama to San Francisco: 2 left steamer orbits and 1 right date-line lane
         target: 3,
         reward: 1400,
-        classicDuration: 78,
-        refreshTimer: true,
         goalShots: Object.freeze(['steamerOrbit', 'dateLine']),
         checklist: Object.freeze({ steamerOrbit: 2, dateLine: 1 }),
         checklistKey: (ev) => {
@@ -545,8 +542,6 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'count',
         target: 3, // land-yacht sledge across America: 3 railway ramps
         reward: 1600,
-        classicDuration: 80,
-        refreshTimer: true,
         goalShots: Object.freeze(['railwayRamp']),
         match: (ev) => ev.kind === 'ramp' && ev.id === 'railwayRamp',
       }),
@@ -584,7 +579,7 @@ export function createMissionState(tableId = 'lantern', mode = 'calm') {
     phase: 'active', // 'active' | 'readyStart' | 'finale'
     progress: 0,
     target: first.target,
-    timer: cleanMode === 'classic' ? first.classicDuration : null,
+    timer: cleanMode === 'classic' && first.classicDuration != null ? first.classicDuration : null,
     comboTimer: null, // live countdown for timed-combo missions when progress > 0
     timerHeld: false, // suppresses badge seconds while timer is paused (e.g. ball held in Alice garden)
     hitKeys: [], // distinct shot keys collected in alternating-shot missions
@@ -737,7 +732,7 @@ export function endFinale(ms) {
   ms.finaleDuration = 0;
   ms.finaleStep = 0;
   ms.target = def.ranks[0].target;
-  ms.timer = ms.mode === 'classic' ? def.ranks[0].classicDuration : null;
+  ms.timer = ms.mode === 'classic' && def.ranks[0].classicDuration != null ? def.ranks[0].classicDuration : null;
   return summary;
 }
 
@@ -779,7 +774,7 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
     ms.comboTimer = null;
     ms.timerHeld = false;
     ms.hitKeys = [];
-    ms.timer = rank.classicDuration;
+    ms.timer = rank.classicDuration != null ? rank.classicDuration : null;
     return { type: 'missionReset', rank: rank.rank };
   }
   if (ms.phase === 'finale') {
@@ -807,7 +802,7 @@ export function handleMissionEvent(ms, ev) {
     const rank = def.ranks[ms.rankIndex];
     if (!rank) return null;
 
-    // Spot one mission step during any active mission (Alice Cheshire Grin, Eighty Calm Express Ticket)
+    // Spot one mission step during any active mission (Alice Cheshire Grin)
     if (ev.kind === 'cheshireSpot') {
       if (rank.type === 'alternate' && rank.goalShots) {
         const nextKey = rank.goalShots.find((k) => !ms.hitKeys.includes(k));
@@ -821,7 +816,7 @@ export function handleMissionEvent(ms, ev) {
       ms.progress++;
       ms.hintTimer = 0;
       ms.hintActive = false;
-      if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target) {
+      if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target && rank.classicDuration != null) {
         ms.timer = rank.classicDuration;
       }
       if (rank.comboWindow > 0 && ms.progress < ms.target && !(rank.tieToShrink && ms.mode === 'calm')) {
@@ -888,7 +883,7 @@ export function handleMissionEvent(ms, ev) {
     ms.progress++;
     ms.hintTimer = 0;
     ms.hintActive = false;
-    if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target) {
+    if (rank.refreshTimer && ms.mode === 'classic' && ms.progress < ms.target && rank.classicDuration != null) {
       ms.timer = rank.classicDuration;
     }
 
@@ -926,12 +921,7 @@ export function handleMissionEvent(ms, ev) {
   }
 
   if (ms.phase === 'readyStart') {
-    const isScoopStart = ev.kind === 'scoop' && ev.id === def.modeStartScoop;
-    const isFinaleExtra =
-      ms.rankIndex >= def.ranks.length - 1 &&
-      typeof def.finaleExtraTrigger === 'function' &&
-      def.finaleExtraTrigger(ev);
-    if (!isScoopStart && !isFinaleExtra) return null;
+    if (ev.kind !== 'scoop' || ev.id !== def.modeStartScoop) return null;
     ms.hintTimer = 0;
     ms.hintActive = false;
     if (ms.rankIndex < def.ranks.length - 1) {
@@ -943,7 +933,7 @@ export function handleMissionEvent(ms, ev) {
       ms.hitKeys = [];
       ms.skipStartFire = !!next.ignoreStartFire;
       ms.target = next.target;
-      ms.timer = ms.mode === 'classic' ? next.classicDuration : null;
+      ms.timer = ms.mode === 'classic' && next.classicDuration != null ? next.classicDuration : null;
       return {
         type: 'missionStart',
         rank: next.rank,
