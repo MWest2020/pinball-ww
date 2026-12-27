@@ -57,7 +57,7 @@ export const JOURNEY_STOPS = Object.freeze([
     transport: 'steamer', // P&O screw steamer Mongolia
     stampIcon: 'steamer',
     shot: 'steamerOrbit',
-    legDays: 13,
+    legDays: 11,
     classicLegSec: 26,
   }),
   Object.freeze({
@@ -81,7 +81,7 @@ export const JOURNEY_STOPS = Object.freeze([
     transport: 'steamer', // Steamer Rangoon / pilot-boat Tankadere
     stampIcon: 'schooner',
     shot: 'steamerOrbit',
-    legDays: 13,
+    legDays: 11,
     classicLegSec: 26,
   }),
   Object.freeze({
@@ -104,7 +104,7 @@ export const JOURNEY_STOPS = Object.freeze([
     stampIcon: 'meridian',
     shot: 'dateLine',
     steps: Object.freeze(['steamerOrbit', 'dateLine']),
-    legDays: 18,
+    legDays: 15,
     classicLegSec: 28,
   }),
   Object.freeze({
@@ -126,7 +126,7 @@ export const JOURNEY_STOPS = Object.freeze([
     transport: 'steamer', // Screw steamer Henrietta across the Atlantic back to London
     stampIcon: 'bell',
     shot: 'steamerOrbit',
-    legDays: 9,
+    legDays: 8,
     classicLegSec: 26,
   }),
 ]);
@@ -138,12 +138,16 @@ export const FIX_IDS = Object.freeze(['FX0', 'FX1', 'FX2']);
 // Centre of the Journey Map route ring & Calendar Dial
 export const MAP_CENTRE = Object.freeze({ x: XC, y: 544, ringR: 75, dialR: 38 });
 
-// 9 City Stamp positions arranged evenly around the Journey Map ring (starting at top London, clockwise!)
+// 8 distinct cities around the Journey Map ring (London start & London finish share the SAME 12-o'clock stamp!)
+export const RING_CITY_COUNT = JOURNEY_STOPS.length - 1;
+
 export const STAMP_POSITIONS = Object.freeze(
   JOURNEY_STOPS.map((stop, i) => {
-    const a = -Math.PI * 0.5 + (i / JOURNEY_STOPS.length) * Math.PI * 2;
+    const ringIndex = i % RING_CITY_COUNT;
+    const a = -Math.PI * 0.5 + (ringIndex / RING_CITY_COUNT) * Math.PI * 2;
     return Object.freeze({
       index: i,
+      ringIndex,
       id: stop.id,
       code: stop.code,
       transport: stop.transport,
@@ -184,12 +188,12 @@ export const EIGHTY_TABLE = {
     Object.freeze([0.61, 0.80]), // lane 0 (left)
   ]),
   palette: {
-    // Warm Victorian travel atlas: parchment & sepia map, Reform-Club green & brass,
+    // Warm Victorian travel atlas: bright warm parchment map, Reform-Club green & brass,
     // steamship red & black, deep ocean blue for sea routes, railway-ticket cream
-    bgTop: '#3a2d1f',
-    bgMid: '#2a2117',
-    bgBot: '#1b150f',
-    vignette: 'rgba(14, 10, 6, 0.28)',
+    bgTop: '#c9ba9c',
+    bgMid: '#b5a589',
+    bgBot: '#948772',
+    vignette: 'rgba(26, 20, 12, 0.14)',
     wood: '#2f2014', // dark mahogany travel trunk
     woodEdge: '#c89c4a', // Victorian polished brass
     wall: '#d8b774', // antique brass railway rail
@@ -375,6 +379,10 @@ export function createEightyState() {
     currentLegTransport: firstLeg.transport, // 'train'
     legsCompleted: 0,
     journeysCompleted: 0,
+    wagersWon: 0,
+    wagersLost: 0,
+    lastWagerResult: null, // 'won' | 'lost' | null
+    finaleShortcutLit: false, // armed by winning the 80-day wager -> next Finale start (Rank 5) needs 1 shot less!
 
     // Calendar dial & Classic-only leg timer
     daysUsed: 0, // 0..80+ (dial shows days used out of 80; Date Line twist revealed at London)
@@ -512,14 +520,55 @@ function completeCurrentLeg(game, addScore, emitLabel) {
       emitLabel('label.dateLineDayBack', 0, MAP_CENTRE.x, MAP_CENTRE.y - 12, true);
     }
 
-    // London is its own "Around the World!" celebration/bonus — NEVER skips story ranks or writes completedRanks!
+    // THE WAGER (book-true): London never skips ranks or writes completedRanks!
+    // Arriving within 80 days (or any Calm arrival) wins the wager with a big bonus + lights a Finale shortcut
+    // (next Rank 5 needs 1 shot less). Arriving after 80 days in Classic awards a gentle consolation.
     const daysSpare = Math.max(0, TOTAL_JOURNEY_DAYS - ts.daysUsed);
-    const arrivalBonus = game.mode === 'classic' ? 1900 + daysSpare * 45 : 2200;
-    addScore(arrivalBonus);
-    emitLabel('label.londonArrival', arrivalBonus, MAP_CENTRE.x, MAP_CENTRE.y - 44, true);
-    game.frameEvents.push({ kind: 'londonArrival', daysUsed: ts.daysUsed, daysSpare });
+    const wagerWon = game.mode !== 'classic' || ts.daysUsed <= TOTAL_JOURNEY_DAYS;
 
-    // Keep final daysUsed & all 9 stamps visible until the London celebration ends!
+    if (wagerWon) {
+      ts.wagersWon++;
+      ts.lastWagerResult = 'won';
+      const arrivalBonus = game.mode === 'classic' ? 2400 + daysSpare * 55 : 2400;
+      addScore(arrivalBonus);
+      // Light Finale shortcut: if already active on Rank 5, apply 1-shot discount right away (only if not yet complete);
+      // otherwise arm ts.finaleShortcutLit for when Rank 5 begins.
+      if (
+        game.missions &&
+        game.missions.phase === 'active' &&
+        game.missions.rankIndex === 4 &&
+        game.missions.progress < game.missions.target - 1
+      ) {
+        game.missions.progress++;
+        ts.finaleShortcutLit = false;
+      } else {
+        ts.finaleShortcutLit = true;
+      }
+      emitLabel('label.londonArrival', 0, MAP_CENTRE.x, MAP_CENTRE.y - 72, false);
+      emitLabel(
+        game.mode === 'calm' ? 'label.wagerWonCalm' : 'label.wagerWon',
+        arrivalBonus,
+        MAP_CENTRE.x,
+        MAP_CENTRE.y - 40,
+        true,
+      );
+    } else {
+      ts.wagersLost++;
+      ts.lastWagerResult = 'lost';
+      const consolationBonus = 800;
+      addScore(consolationBonus);
+      emitLabel('label.londonArrival', 0, MAP_CENTRE.x, MAP_CENTRE.y - 72, false);
+      emitLabel('label.wagerLost', consolationBonus, MAP_CENTRE.x, MAP_CENTRE.y - 40, true);
+    }
+    game.frameEvents.push({
+      kind: 'londonArrival',
+      daysUsed: ts.daysUsed,
+      daysSpare,
+      wagerWon,
+      finaleShortcut: wagerWon,
+    });
+
+    // Keep final daysUsed & completed route visible until the London celebration ends!
     ts.londonCelebration = LONDON_CELEBRATION_SEC;
     ts.pendingJourneyReset = true;
     ts.currentStop = 1;
@@ -867,8 +916,9 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       ? advanceLegShot(game, 'kiouniScoop', addScore, emitLabel)
       : null;
 
-    if (game.isTableMultiballBlocked()) {
-      // No Kiouni locks or Full Steam Multiball during or starting Finale!
+    const isMissionStartVisit = !!(game.missions && game.missions.phase === 'readyStart');
+    if (game.isTableMultiballBlocked() || isMissionStartVisit) {
+      // No Kiouni locks or Full Steam Multiball during Finale OR on any mission-start visit (prevents lock farming!)
       addScore(320);
     } else if (ts.fullSteamMultiball) {
       addScore(360);

@@ -84,23 +84,23 @@ export function drawMobyCabinetFrame(g, bounds, pal) {
   }
 }
 
-/** Draw dawn open-Atlantic playfield backdrop: warm dawn horizon at top fading to slate-green sea below. */
+/** Draw mid-tone sunlit dawn Atlantic playfield backdrop: warm peach-gold dawn sky to sea-glass and slate-teal below. */
 export function drawMobyStaticBackdrop(g, def, imgRec) {
   const pal = def.palette;
 
-  // Dawn Atlantic base coat: warm rose-amber dawn sky fading smoothly into slate-green & storm-grey sea
+  // Mid-tone sunlit dawn Atlantic fallback gradient matching field-moby.webp
   const baseGrad = g.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#4a4a44');
-  baseGrad.addColorStop(0.16, '#364b4c');
-  baseGrad.addColorStop(0.36, '#1f3e42');
-  baseGrad.addColorStop(0.66, '#183236');
-  baseGrad.addColorStop(1, '#142326');
+  baseGrad.addColorStop(0, '#dfc59e');
+  baseGrad.addColorStop(0.24, '#b8bd9f');
+  baseGrad.addColorStop(0.52, '#789c97');
+  baseGrad.addColorStop(0.80, '#557b80');
+  baseGrad.addColorStop(1, '#3b5c64');
   g.fillStyle = baseGrad;
   g.fillRect(0, 0, W, H);
 
   if (imgRec && imgRec.ready && imgRec.img) {
     g.save();
-    g.globalAlpha = 0.56;
+    g.globalAlpha = 0.96;
     const iw = imgRec.img.naturalWidth || W;
     const ih = imgRec.img.naturalHeight || H;
     const scale = Math.max(W / iw, H / ih);
@@ -110,57 +110,43 @@ export function drawMobyStaticBackdrop(g, def, imgRec) {
     g.restore();
   }
 
-  // Warm dawn horizon glow across top of playfield fading cleanly into Atlantic slate-green below
-  const dawnBand = g.createLinearGradient(0, 12, 0, 620);
-  dawnBand.addColorStop(0.0, 'rgba(245, 194, 126, 0.44)');
-  dawnBand.addColorStop(0.20, 'rgba(228, 168, 114, 0.30)');
-  dawnBand.addColorStop(0.38, 'rgba(72, 118, 114, 0.24)');
-  dawnBand.addColorStop(0.68, 'rgba(28, 66, 68, 0.34)');
-  dawnBand.addColorStop(1.0, 'rgba(18, 42, 46, 0.24)');
-  g.fillStyle = dawnBand;
-  g.fillRect(0, 0, W, 620);
-
-  // Soft low dawn sun-glow on the upper Atlantic horizon
-  const sunGlow = g.createRadialGradient(XC, 134, 10, XC, 138, 210);
-  sunGlow.addColorStop(0, 'rgba(255, 228, 170, 0.38)');
-  sunGlow.addColorStop(0.45, 'rgba(240, 186, 124, 0.16)');
-  sunGlow.addColorStop(1, 'rgba(240, 186, 124, 0)');
+  // Light warm sunlit dawn shimmer at top (never darkening the mid-tone watercolor sea!)
+  const sunGlow = g.createRadialGradient(XC, 130, 10, XC, 136, 220);
+  sunGlow.addColorStop(0, 'rgba(255, 238, 198, 0.24)');
+  sunGlow.addColorStop(0.55, 'rgba(246, 206, 152, 0.08)');
+  sunGlow.addColorStop(1, 'rgba(246, 206, 152, 0)');
   g.fillStyle = sunGlow;
   g.fillRect(0, 0, W, 380);
 
-  // Gentle sunlit dawn Atlantic sea swells across upper-middle slate-green water
+  // Subtle sunlit dawn sea-foam swells
   g.save();
-  for (let i = 0; i < 8; i++) {
-    const wy = 218 + i * 48;
-    const warm = Math.max(0, 1 - i / 5);
-    g.strokeStyle =
-      warm > 0.2
-        ? `rgba(244, 214, 168, ${(0.08 + warm * 0.08).toFixed(3)})`
-        : 'rgba(170, 210, 208, 0.10)';
-    g.lineWidth = 1.8;
+  for (let i = 0; i < 6; i++) {
+    const wy = 228 + i * 54;
+    g.strokeStyle = i < 2 ? 'rgba(255, 244, 218, 0.16)' : 'rgba(210, 236, 234, 0.12)';
+    g.lineWidth = 1.6;
     g.beginPath();
     g.moveTo(34, wy);
-    g.bezierCurveTo(154, wy - 9, 326, wy + 9, 472, wy - 3);
+    g.bezierCurveTo(154, wy - 8, 326, wy + 8, 472, wy - 3);
     g.stroke();
   }
   g.restore();
 
-  // Calm edge vignette so steel ball, brass inserts & ivory whale pop effortlessly
-  const vig = g.createRadialGradient(XC, 460, 140, XC, 480, 520);
-  vig.addColorStop(0, 'rgba(10, 20, 24, 0.02)');
+  // Very gentle edge vignette so the dawn sea stays luminous while steel ball & rails stay crisp
+  const vig = g.createRadialGradient(XC, 460, 170, XC, 480, 540);
+  vig.addColorStop(0, 'rgba(12, 26, 32, 0)');
   vig.addColorStop(1, pal.vignette);
   g.fillStyle = vig;
   g.fillRect(0, 0, W, H);
 
   // Faint old nautical rhumb lines radiating subtly from the mainmast Doubloon
   g.save();
-  g.strokeStyle = 'rgba(239, 228, 204, 0.08)';
+  g.strokeStyle = 'rgba(250, 242, 220, 0.14)';
   g.lineWidth = 1.0;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     g.beginPath();
     g.moveTo(DOUBLOON_TARGET.x + Math.cos(a) * 38, DOUBLOON_TARGET.y + Math.sin(a) * 38);
-    g.lineTo(DOUBLOON_TARGET.x + Math.cos(a) * 130, DOUBLOON_TARGET.y + Math.sin(a) * 130);
+    g.lineTo(DOUBLOON_TARGET.x + Math.cos(a) * 126, DOUBLOON_TARGET.y + Math.sin(a) * 126);
     g.stroke();
   }
   g.restore();
@@ -208,9 +194,9 @@ export function drawMobyCentreArt(g, pal) {
   g.closePath();
 
   const deckGrad = g.createLinearGradient(0, deckTopY - 10, 0, H);
-  deckGrad.addColorStop(0, 'rgba(66, 51, 36, 0.62)');
-  deckGrad.addColorStop(0.45, 'rgba(50, 38, 28, 0.72)');
-  deckGrad.addColorStop(1, 'rgba(28, 22, 18, 0.84)');
+  deckGrad.addColorStop(0, 'rgba(72, 56, 40, 0.42)');
+  deckGrad.addColorStop(0.45, 'rgba(54, 42, 30, 0.52)');
+  deckGrad.addColorStop(1, 'rgba(32, 26, 22, 0.64)');
   g.fillStyle = deckGrad;
   g.fill();
 
@@ -874,6 +860,66 @@ export function drawMobyDynamic(g, game, dt, time, reducedMotion, sprites, targe
 
   // 2b. Visible Whale Sightings Tally Counter Plaque
   drawWhaleSightingCounter(g, ts.whaleHits || 0, ts.whaleRollTimer || 0, pal, sprites);
+
+  // 2c. Try-the-Wind brass-and-oak mechanical spinner in the right-centre lane + 2 Fair Wind Gam pips
+  const sp = game.world.geo.spinners && game.world.geo.spinners[0];
+  if (sp) {
+    const midX = (sp.x0 + sp.x1) * 0.5;
+    const halfW = (sp.x1 - sp.x0) * 0.45;
+    const tilt = Math.cos(ts.spinnerAngle || 0);
+    const bladeH = Math.max(2.4, Math.abs(tilt) * 11.5);
+    const spinGlow = Math.min(1, (ts.spinnerVel || 0) / 18);
+
+    if (spinGlow > 0.08) {
+      g.globalAlpha = spinGlow * 0.68;
+      g.drawImage(sprites.warm, midX - 28, sp.y - 24, 56, 48);
+      g.globalAlpha = 1;
+    }
+
+    // Subtle sea-wind lane guide chevrons beneath the spinner
+    g.strokeStyle = 'rgba(242, 234, 216, 0.34)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(midX - 9, sp.y + 18);
+    g.lineTo(midX, sp.y + 11);
+    g.lineTo(midX + 9, sp.y + 18);
+    g.stroke();
+
+    // Brass axle rod
+    g.strokeStyle = pal.brass;
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(sp.x0 - 4, sp.y);
+    g.lineTo(sp.x1 + 4, sp.y);
+    g.stroke();
+
+    // Spinning nautical brass-and-ivory wind-vane blade (drawn via roundRect path for crisp corners & mock-ctx safety)
+    roundRect(g, midX - halfW, sp.y - bladeH * 0.5, halfW * 2, bladeH, Math.min(2, bladeH * 0.35));
+    g.fillStyle = tilt >= 0 ? pal.brass : pal.ivory;
+    g.fill();
+    g.strokeStyle = '#241e18';
+    g.lineWidth = 1.3;
+    g.stroke();
+
+    // 3 small brass Fair Wind pips beneath lane (3 rips spot a Gam ship!)
+    for (let i = 0; i < 3; i++) {
+      const px = midX - 14 + i * 14;
+      const py = sp.y + 30;
+      const lit = (ts.windPips || 0) > i;
+      if (lit) {
+        g.globalAlpha = 0.65;
+        g.drawImage(sprites.warm, px - 12, py - 12, 24, 24);
+        g.globalAlpha = 1;
+      }
+      g.beginPath();
+      g.arc(px, py, 3.8, 0, Math.PI * 2);
+      g.fillStyle = lit ? pal.warmGlow : 'rgba(14, 24, 28, 0.72)';
+      g.fill();
+      g.strokeStyle = lit ? pal.ivory : pal.brass;
+      g.lineWidth = 1.4;
+      g.stroke();
+    }
+  }
 
   // 3. THE DOUBLOON nailed to the centre mainmast (lit when 3 sightings OR Doubloon's turn in alternating Finale!)
   {

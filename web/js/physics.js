@@ -526,8 +526,16 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
       if (vin > 35 && isCoolReady(cool, o.id, t, 0.18)) {
         events.push({ kind: 'target', id: o.targetId, bank: o.bank, x: o.x, y: o.y, ballId: ball.id });
       }
-    } else if (o.kind === 'post' && vin > 320 && isCoolReady(cool, o.id, t, 0.12)) {
-      events.push({ kind: 'post', x: o.x, y: o.y, v: vin, ballId: ball.id });
+    } else if (o.kind === 'post') {
+      // Break razor-thin dead-centre equilibrium on vertical crown drops (e.g., x === XC on centre post)
+      if (dy < -0.6 && Math.abs(dx) < 0.08 && Math.abs(ball.vx) < 25) {
+        const dir = Math.abs(dx) > 1e-4 ? Math.sign(dx) : (rand() < 0.5 ? -1 : 1);
+        ball.vx += dir * 32;
+        ball.x += dir * 0.4;
+      }
+      if (vin > 320 && isCoolReady(cool, o.id, t, 0.12)) {
+        events.push({ kind: 'post', x: o.x, y: o.y, v: vin, ballId: ball.id });
+      }
     }
   }
 
@@ -602,16 +610,16 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
     const still = Math.abs(f.w) < 0.5;
     const raised = f.a < -0.15;
 
-    // Lowered still flipper: elastomer hysteresis absorbs fast incoming balls (live/dead catch)
-    // while slow cradle drops (< 220 u/s tangential, < 85 u/s normal) roll freely down the bat for wide aiming windows.
+    // Lowered still flipper: gentle elastomer hysteresis slows very fast tangential skids
+    // while preserving smooth, monotonic exit speed vs drop speed and free cradle-drop rolls.
     if (still && !raised && d < reach + 1.5) {
       const tx = -dy;
       const ty = dx;
       const vt = ball.vx * tx + ball.vy * ty;
       const absVt = Math.abs(vt);
-      if (absVt > 220) {
-        const excess = absVt - 220;
-        const decel = Math.sign(vt) * (0.022 * absVt * excess) * dt;
+      if (absVt > 240) {
+        const excess = absVt - 240;
+        const decel = Math.sign(vt) * (0.008 * absVt * excess) * dt;
         const clamped = Math.abs(decel) > absVt ? vt : decel;
         ball.vx -= tx * clamped;
         ball.vy -= ty * clamped;
@@ -622,14 +630,16 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
 
     if (still) {
       // Raised still flipper (cradle): low restitution (~0.08), low rolling friction (~0.03) -> rolls to crook and rests < 0.4 s
-      // Lowered still flipper (dead/live catch): dead elastomer absorbs fast drops (> 85 u/s normal impact)
-      // without adding stickiness to gentle cradle-drop rolls (< 85 u/s normal).
+      // Lowered still flipper (dead/live catch): capped elastomer friction (mu <= 0.22) and smooth restitution
+      // so 440 u/s drops exit cleanly around 120-180 u/s and exit speed rises physically with drop speed.
       const vnIn = -(ball.vx * dx + ball.vy * dy);
-      const e = raised ? 0.08 : (vnIn > 180 ? 0.02 : 0.05);
+      let e = 0.08;
       let mu = 0.03;
-      if (!raised && vnIn > 180) {
-        const grip = Math.min(1, (vnIn - 180) / 130);
-        mu = 0.03 + 0.45 * grip;
+      if (!raised) {
+        const impact = Math.max(0, Math.min(1, (vnIn - 180) / 340));
+        e = 0.05 + 0.09 * impact;
+        const grip = Math.max(0, Math.min(1, (vnIn - 180) / 150));
+        mu = 0.03 + 0.20 * grip;
       }
       resolveContact(ball, dx, dy, reach - d, e, 0, 0, mu);
     } else if (swingingUp) {

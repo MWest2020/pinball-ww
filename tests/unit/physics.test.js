@@ -18,6 +18,7 @@ import {
 } from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
 import { createInput } from '../../web/js/input.js';
+import { TABLE_IDS } from '../../web/js/tables/index.js';
 
 test('no tunneling through walls or flippers at maximum speed across many random trials', () => {
   const rand = createRng(42);
@@ -618,41 +619,91 @@ test('post pass: tapping briefly from a cradle sends the ball across toward the 
   assert.equal(crossedCenter, true, 'Brief tap from cradle should pass the ball across toward the right flipper');
 });
 
-test('snappier flipper stroke (0.026-0.030 s), tip shot <= 2100 u/s, and lowered flipper live catch loses speed', () => {
-  // 1. Measure full stroke duration
-  const g = createGame('lantern', 'classic', { seed: 1 });
-  const fSpecLantern = g.world.geo.flippers;
-  let strokeSteps = 0;
-  for (let i = 1; i <= 60; i++) {
-    stepFixed(g, { left: true });
-    if (g.world.flippers.left.a <= fSpecLantern.up + 1e-6) {
-      strokeSteps = i;
-      break;
+test('snappier flipper stroke (0.024-0.034 s across all tables, 0.026-0.030 s Lantern), tip shot <= 2150 u/s every table, and dead-catch rises with drop speed', () => {
+  // 1. Measure full stroke duration and full tip shot across EVERY table
+  for (const tid of TABLE_IDS) {
+    const g = createGame(tid, 'classic', { seed: 1 });
+    const fSpec = g.world.geo.flippers;
+    let strokeSteps = 0;
+    for (let i = 1; i <= 60; i++) {
+      stepFixed(g, { left: true });
+      if (g.world.flippers.left.a <= fSpec.up + 1e-6) {
+        strokeSteps = i;
+        break;
+      }
     }
-  }
-  const strokeSec = strokeSteps * STEP;
-  assert.ok(
-    strokeSec >= 0.026 && strokeSec <= 0.030,
-    `Flipper stroke must be 0.026-0.030 s, got ${strokeSec.toFixed(4)} s`,
-  );
+    const strokeSec = strokeSteps * STEP;
+    assert.ok(
+      strokeSec >= 0.024 && strokeSec <= 0.034,
+      `${tid}: flipper stroke must be 0.024-0.034 s, got ${strokeSec.toFixed(4)} s`,
+    );
+    if (tid === 'lantern') {
+      assert.ok(
+        strokeSec >= 0.026 && strokeSec <= 0.030,
+        `Lantern flipper stroke must be 0.026-0.030 s, got ${strokeSec.toFixed(4)} s`,
+      );
+    }
 
-  // 2. Full tip shot <= 2100 u/s
-  const gt = createGame('atlas', 'classic', { seed: 15 });
-  const fSpecAtlas = gt.world.geo.flippers;
-  const bt = gt.world.balls[0];
-  gt.world.plungerBall = null;
-  gt.phase = 'playing';
-  bt.gate = true;
-  const Ltip = flipperLine('left', fSpecAtlas.rest, fSpecAtlas);
-  const tPos = 0.88;
-  const rr = Ltip.r0 + (Ltip.r1 - Ltip.r0) * tPos;
-  bt.x = Ltip.p.x + (Ltip.q.x - Ltip.p.x) * tPos + Math.sin(fSpecAtlas.rest) * (R + rr + 0.5);
-  bt.y = Ltip.p.y + (Ltip.q.y - Ltip.p.y) * tPos - Math.cos(fSpecAtlas.rest) * (R + rr + 0.5);
-  bt.vx = 0;
-  bt.vy = 20;
-  for (let i = 0; i < 16; i++) stepFixed(gt, { left: true });
-  const tipSpeed = Math.hypot(bt.vx, bt.vy);
-  assert.ok(tipSpeed <= 2100, `Full tip shot must be <= 2100 u/s, got ${tipSpeed.toFixed(0)}`);
+    const gt = createGame(tid, 'classic', { seed: 15 });
+    const bt = gt.world.balls[0];
+    gt.world.plungerBall = null;
+    gt.phase = 'playing';
+    bt.gate = true;
+    const Ltip = flipperLine('left', fSpec.rest, fSpec);
+    const tPos = 0.88;
+    const rr = Ltip.r0 + (Ltip.r1 - Ltip.r0) * tPos;
+    bt.x = Ltip.p.x + (Ltip.q.x - Ltip.p.x) * tPos + Math.sin(fSpec.rest) * (R + rr + 0.5);
+    bt.y = Ltip.p.y + (Ltip.q.y - Ltip.p.y) * tPos - Math.cos(fSpec.rest) * (R + rr + 0.5);
+    bt.vx = 0;
+    bt.vy = 20;
+    for (let i = 0; i < 16; i++) stepFixed(gt, { left: true });
+    const tipSpeed = Math.hypot(bt.vx, bt.vy);
+    const cap = tid === 'atlas' ? 2100 : 2150;
+    assert.ok(tipSpeed <= cap, `${tid}: full tip shot must be <= ${cap} u/s, got ${tipSpeed.toFixed(0)}`);
+  }
+
+  // 2. Dead-flipper catch: 440 u/s drop exits around 120-185 u/s AND exit speed rises strictly with drop speed (250 / 440 / 700) on EVERY table
+  for (const tid of TABLE_IDS) {
+    const fSpec = createGame(tid, 'classic', { seed: 11 }).world.geo.flippers;
+    const exitSpeeds = [250, 440, 700].map((vy0) => {
+      const gd = createGame(tid, 'classic', { seed: 11 });
+      const bd = gd.world.balls[0];
+      gd.world.plungerBall = null;
+      gd.phase = 'playing';
+      bd.gate = true;
+      gd.world.flippers.left.a = fSpec.rest;
+      const L = flipperLine('left', fSpec.rest, fSpec);
+      const t = 0.45;
+      const rr = L.r0 + (L.r1 - L.r0) * t;
+      bd.x = L.p.x + (L.q.x - L.p.x) * t;
+      bd.y = L.p.y + (L.q.y - L.p.y) * t - (R + rr + 3);
+      bd.vx = 0;
+      bd.vy = vy0;
+      let hitStep = -1;
+      let vOut = 0;
+      for (let i = 0; i < 40; i++) {
+        const vb = Math.hypot(bd.vx, bd.vy);
+        stepFixed(gd, {});
+        const vn = Math.hypot(bd.vx, bd.vy);
+        if (hitStep < 0 && vn < vb - 30) hitStep = i;
+        if (hitStep >= 0 && i === hitStep + 5) {
+          vOut = vn;
+          break;
+        }
+      }
+      assert.ok(hitStep >= 0, `${tid}: ball dropped at ${vy0} u/s must contact lowered flipper`);
+      return vOut;
+    });
+    const [v250, v440, v700] = exitSpeeds;
+    assert.ok(
+      v440 >= 120 && v440 <= 185,
+      `${tid}: 440 u/s dead-catch exit speed should be 120-185 u/s, got ${v440.toFixed(1)}`,
+    );
+    assert.ok(
+      v250 < v440 && v440 < v700,
+      `${tid}: dead-catch exit speed must rise with drop speed (250/440/700 -> ${v250.toFixed(1)} / ${v440.toFixed(1)} / ${v700.toFixed(1)})`,
+    );
+  }
 
   // 3. Ball rolling/dropped fast onto lowered flipper loses speed (live catch, does not gain speed)
   const gc = createGame('lantern', 'classic', { seed: 7 });
