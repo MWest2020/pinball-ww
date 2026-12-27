@@ -663,7 +663,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         const pts = scoreHit(440);
         emitLabel('label.rabbitHole', pts, ev.x + 28, ev.y - 24);
       }
-    } else if (ts.lockLit) {
+    } else if (ts.lockLit && !game.isTableMultiballBlocked()) {
       // Lock ball! Reset ball radius to 14 on ball lock (and on multiball start)
       if (ball) resetBallSize(ball, true);
       ts.sizeMode = 'normal';

@@ -867,13 +867,7 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       ? advanceLegShot(game, 'kiouniScoop', addScore, emitLabel)
       : null;
 
-    const inFinale = !!(game.missions && game.missions.phase === 'finale');
-    const finaleReady = !!(
-      game.missions &&
-      game.missions.phase === 'readyStart' &&
-      game.missions.rankIndex >= 4
-    );
-    if (inFinale || finaleReady) {
+    if (game.isTableMultiballBlocked()) {
       // No Kiouni locks or Full Steam Multiball during or starting Finale!
       addScore(320);
     } else if (ts.fullSteamMultiball) {

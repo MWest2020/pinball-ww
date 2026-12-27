@@ -164,6 +164,9 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       this.pendingLaunches += Math.max(0, count);
       if (this.launchQueueTimer <= 0) this.launchQueueTimer = 0.25;
     },
+    isTableMultiballBlocked() {
+      return isTableMultiballBlocked(this);
+    },
     notifyMissionEvent(ev) {
       if (this.tilted || (ev && ev.rejected)) return;
       applyMissionTransition(this, handleMissionEvent(this.missions, ev));
@@ -331,6 +334,19 @@ export function findFinaleSummaryForToast(phase, events) {
     if (events[i] && events[i].kind === 'finaleSummary') return events[i];
   }
   return null;
+}
+
+/** Whether table ball locks and table multiballs are blocked (during Finale or readyStart for Finale). */
+export function isTableMultiballBlocked(game) {
+  const ms = game && game.missions;
+  if (!ms) return false;
+  if (ms.phase === 'finale') return true;
+  if (ms.phase === 'readyStart') {
+    const def = getMissionDef(ms.tableId);
+    const lastRankIdx = def && def.ranks ? def.ranks.length - 1 : 4;
+    return ms.rankIndex >= lastRankIdx;
+  }
+  return false;
 }
 
 /** Whether the ball saver (launch saver or multiball saver) is currently active. */
