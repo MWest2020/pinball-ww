@@ -935,6 +935,64 @@ export function createRenderer(canvas) {
           sctx.stroke();
         }
       }
+    } else if (def.id === 'alice') {
+      // Storybook gold-leaf curved apron border + rose emblem dots
+      sctx.strokeStyle = 'rgba(200, 155, 68, 0.45)';
+      sctx.lineWidth = 1.8;
+      for (const pts of [apronL, apronR]) {
+        sctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const px = pts[i][0];
+          const py = pts[i][1] + 10;
+          if (i === 0) sctx.moveTo(px, py);
+          else sctx.lineTo(px, py);
+        }
+        sctx.stroke();
+      }
+      sctx.fillStyle = pal.roseRed || '#c43b42';
+      for (const [rx, ry] of [[52, 938], [mirrorX(52), 938]]) {
+        sctx.beginPath();
+        sctx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+        sctx.fill();
+      }
+    } else if (def.id === 'moby') {
+      // Ship-hull oak plank seams & nautical brass studs on Moby's steep prow apron
+      sctx.strokeStyle = 'rgba(200, 160, 82, 0.34)';
+      sctx.lineWidth = 1.6;
+      for (const pts of [apronL, apronR]) {
+        sctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const px = pts[i][0];
+          const py = pts[i][1] + 11;
+          if (i === 0) sctx.moveTo(px, py);
+          else sctx.lineTo(px, py);
+        }
+        sctx.stroke();
+      }
+      sctx.fillStyle = pal.accent;
+      for (const [rx, ry] of [[46, 948], [84, 966], [mirrorX(46), 948], [mirrorX(84), 966]]) {
+        sctx.beginPath();
+        sctx.arc(rx, ry, 2.6, 0, Math.PI * 2);
+        sctx.fill();
+      }
+    } else if (def.id === 'eighty') {
+      // Victorian brass trunk corner straps & Reform-Club gold pinstripe on 3-stepped apron
+      sctx.strokeStyle = 'rgba(207, 161, 76, 0.42)';
+      sctx.lineWidth = 1.8;
+      for (const pts of [apronL, apronR]) {
+        sctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const px = pts[i][0];
+          const py = pts[i][1] + 10;
+          if (i === 0) sctx.moveTo(px, py);
+          else sctx.lineTo(px, py);
+        }
+        sctx.stroke();
+      }
+      sctx.fillStyle = pal.brass || pal.accent;
+      for (const [rx, ry] of [[42, 902], [86, 948], [mirrorX(42), 902], [mirrorX(86), 948]]) {
+        sctx.fillRect(rx - 3, ry - 3, 6, 6);
+      }
     }
 
     // --- BEVELED WOOD / BRASS / STONE WALLS, ARCH & CURVED GUIDES ---

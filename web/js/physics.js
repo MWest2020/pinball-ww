@@ -603,15 +603,15 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
     const raised = f.a < -0.15;
 
     // Lowered still flipper: elastomer hysteresis absorbs fast incoming balls (live/dead catch)
-    // while slow cradle drops (< 250 u/s) roll freely down the bat for wide aiming windows.
+    // while slow cradle drops (< 220 u/s tangential, < 85 u/s normal) roll freely down the bat for wide aiming windows.
     if (still && !raised && d < reach + 1.5) {
       const tx = -dy;
       const ty = dx;
       const vt = ball.vx * tx + ball.vy * ty;
       const absVt = Math.abs(vt);
-      if (absVt > 240) {
-        const excess = absVt - 240;
-        const decel = Math.sign(vt) * (0.018 * absVt * excess) * dt;
+      if (absVt > 220) {
+        const excess = absVt - 220;
+        const decel = Math.sign(vt) * (0.022 * absVt * excess) * dt;
         const clamped = Math.abs(decel) > absVt ? vt : decel;
         ball.vx -= tx * clamped;
         ball.vy -= ty * clamped;
@@ -622,17 +622,24 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
 
     if (still) {
       // Raised still flipper (cradle): low restitution (~0.08), low rolling friction (~0.03) -> rolls to crook and rests < 0.4 s
-      // Lowered still flipper (live/dead catch): dead rubber absorbs impact energy cleanly
-      const e = raised ? 0.08 : 0.05;
-      const mu = raised ? 0.03 : 0.03;
+      // Lowered still flipper (dead/live catch): dead elastomer absorbs fast drops (> 85 u/s normal impact)
+      // without adding stickiness to gentle cradle-drop rolls (< 85 u/s normal).
+      const vnIn = -(ball.vx * dx + ball.vy * dy);
+      const e = raised ? 0.08 : (vnIn > 180 ? 0.02 : 0.05);
+      let mu = 0.03;
+      if (!raised && vnIn > 180) {
+        const grip = Math.min(1, (vnIn - 180) / 130);
+        mu = 0.03 + 0.45 * grip;
+      }
       resolveContact(ball, dx, dy, reach - d, e, 0, 0, mu);
     } else if (swingingUp) {
-      // Active upward flip: surface velocity omega x r scaled by elastomer/bat inertia transfer
-      // so the fast ~28 ms stroke produces honest 900-2050 u/s shots without saturating VMAX.
+      // Active upward flip: surface velocity omega x r scaled by per-table elastomer/bat inertia transfer
+      // so each table's solenoid omegaUp & transfer produce honest, distinct shot feel without saturating VMAX.
+      const fTransfer = fSpec && fSpec.transfer ? fSpec.transfer : FLIP_TRANSFER;
       const rx = c.x + dx * rr - L.p.x;
       const ry = c.y + dy * rr - L.p.y;
-      const vcx = -om * ry * FLIP_TRANSFER;
-      const vcy = om * rx * FLIP_TRANSFER;
+      const vcx = -om * ry * fTransfer;
+      const vcy = om * rx * fTransfer;
 
       const hit = resolveContact(ball, dx, dy, reach - d, FLIP_E, vcx, vcy, 0.04);
       const flipKey = side === 'left' ? 'flipHit-left' : 'flipHit-right';
@@ -915,6 +922,10 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   const fSpec = world.geo.flippers || null;
   const fUp = fSpec ? fSpec.up : FLIP_UP;
   const fRest = fSpec ? fSpec.rest : FLIP_REST;
+  const fOmegaUp = (fSpec && fSpec.omegaUp) || FLIP_OMEGA_UP;
+  const fAlphaUp = (fSpec && fSpec.alphaUp) || FLIP_ALPHA_UP;
+  const fOmegaDown = (fSpec && fSpec.omegaDown) || FLIP_OMEGA_DOWN;
+  const fAlphaDown = (fSpec && fSpec.alphaDown) || FLIP_ALPHA_DOWN;
   for (let si = 0; si < SIDES.length; si++) {
     const side = SIDES[si];
     const f = world.flippers[side];
@@ -925,13 +936,13 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
     f.up = want;
     if (want) {
       if (f.a > fUp) {
-        f.w = Math.max(-FLIP_OMEGA_UP, Math.min(0, f.w) - FLIP_ALPHA_UP * STEP);
+        f.w = Math.max(-fOmegaUp, Math.min(0, f.w) - fAlphaUp * STEP);
       } else {
         f.a = fUp;
         f.w = 0;
       }
     } else if (f.a < fRest) {
-      f.w = Math.min(FLIP_OMEGA_DOWN, Math.max(0, f.w) + FLIP_ALPHA_DOWN * STEP);
+      f.w = Math.min(fOmegaDown, Math.max(0, f.w) + fAlphaDown * STEP);
     } else {
       f.a = fRest;
       f.w = 0;

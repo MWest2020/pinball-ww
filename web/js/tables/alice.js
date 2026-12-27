@@ -21,7 +21,7 @@ export const CHESHIRE_DURATION = 4.0; // seconds the Cheshire Grin stays visible
 // matching the t=4.0 flared funnel cheeks (zero lip/step!) so shrunk balls glide smoothly into the Garden,
 // positioned cleanly in the open right-mid meadow (0% overlap with right mushroom wireform!),
 // oriented straight toward left-flipper cradle shots. Passes r=10 (20 u) with 6.4 u spare, blocks r=14 (28 u) & r=17 (34 u).
-const LD_CX = 329;
+const LD_CX = 327;
 const LD_CY = 488;
 const LD_UX = 0.275;
 const LD_UY = -0.9614;
@@ -147,14 +147,26 @@ export const ALICE_TABLE = {
       y1: 212,
       sensorY: 194,
     },
-    // Distinct lower third: tighter flipper-tip gap (~38 u) cuts r=10 centre drains while passing r=17 cleanly
-    flippers: { pivotX: 149.0, pivotY: 868, len: 92.2, rest: 0.52, up: -0.41 },
-    // Wider outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
-    inlane: { topY: 674, midY: 810, endX: 140, endY: 850, curved: true, outX: 68.5, guideT: 2.8, postR: 3.5, postE: 0.14 },
-    // Rounded rose-bush slingshots (outer edge at 126-5.5=120.5 -> 49 u wide inlane for r=17!; steep upward tilt reduces cross-table outlane kicks)
-    sling: { a: [126, 688], b: [126, 752], c: [164, 782], upTilt: 1.02, rounded: true },
-    apron: { leftPts: sampleCubic([22, 856], [68, 904], [126, 948], [174, 980], 8) },
-    // Garden alcove walls + short flush flared funnel cheeks + angled outer-wall hedge deflectors above outlanes
+    // Slightly longer playful flippers with balanced gap (~39 u, passes r=17 cleanly) + earned save
+    flippers: { pivotX: 148, pivotY: 868, len: 93.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.55 },
+    // Asymmetric Wonderland lower third: single LONG straight outlane on the LEFT (topY=638), short curved inlane on the RIGHT (topY=694);
+    // wide outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
+    inlane: {
+      topY: 638,
+      midY: 812,
+      endX: 139,
+      endY: 850,
+      curved: false,
+      right: { topY: 694, curved: true },
+      outX: 68.5,
+      guideT: 2.8,
+      postR: 3.5,
+      postE: 0.14,
+    },
+    // Plump rounded rose-bush slingshots (outer edge at 120-5.5=114.5 -> 43 u wide inlane for r=17!; c=[156,774] clears flipper crook cleanly!)
+    sling: { a: [120, 682], b: [120, 748], c: [156, 774], upTilt: 1.02, rounded: true },
+    apron: { leftPts: sampleCubic([22, 858], [74, 926], [124, 956], [174, 980], 8) },
+    // Garden alcove walls + short flush flared funnel cheeks + asymmetric outer-wall hedge deflectors above outlanes
     walls: [
       // Little Door / Garden alcove side & back walls (t=4.0 matching postR=4.0 -> zero lip!)
       { a: LITTLE_DOOR.leftPost, b: LITTLE_DOOR.leftBack, kind: 'guide', t: 4.0, e: 0.45 },
@@ -163,11 +175,11 @@ export const ALICE_TABLE = {
       // Short flush flared funnel cheeks guiding shrunk balls smoothly into the 26.4 u Little Door mouth
       { a: LITTLE_DOOR.leftFunnel, b: LITTLE_DOOR.leftPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
       { a: LITTLE_DOOR.rightFunnel, b: LITTLE_DOOR.rightPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
-      // Outer-wall hedge deflectors above outlanes: deflect wall-huggers cleanly into the inlane (54 u clear to outpost!)
-      { a: [22, 578], b: [71.0, 612], kind: 'guide', t: 4.0, e: 0.22 },
-      { a: [71.0, 612], b: [22, 646], kind: 'guide', t: 4.0, e: 0.46 },
-      { a: [486, 578], b: [437.0, 612], kind: 'guide', t: 4.0, e: 0.22 },
-      { a: [437.0, 612], b: [486, 646], kind: 'guide', t: 4.0, e: 0.46 },
+      // Asymmetric outer-wall hedge deflectors: higher above the long left outlane (topY=638), lower above short right outlane (topY=694)
+      { a: [22, 534], b: [68.0, 562], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [68.0, 562], b: [22, 620], kind: 'guide', t: 4.0, e: 0.52 },
+      { a: [486, 588], b: [448.0, 620], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [448.0, 620], b: [486, 652], kind: 'guide', t: 4.0, e: 0.46 },
     ],
     // Two Little Door posts (r=4.0, 34.4 u apart -> 26.4 u clear gap: passes r=10, blocks r=14 & r=17!) + funnel tips
     posts: [
@@ -182,9 +194,9 @@ export const ALICE_TABLE = {
       { x: 254, y: 274, r: 18, kick: 720 },
       { x: 334, y: 272, r: 18, kick: 700 },
     ],
-    // Hopping White Rabbit stand-up target: 3 positions REALLY APART (>= 200 u apart, clear of orbits & bumpers!)
+    // Hopping White Rabbit stand-up target: 3 positions REALLY APART (>= 180 u apart, clear of orbits, bumpers & left deflector!)
     standTargets: [
-      { id: 'WR0', bank: 'whiteRabbit', a: [35, 466], b: [35, 508] },
+      { id: 'WR0', bank: 'whiteRabbit', a: [35, 452], b: [35, 494] },
       { id: 'WR1', bank: 'whiteRabbit', a: [88, 276], b: [108, 310] },
       { id: 'WR2', bank: 'whiteRabbit', a: [392, 276], b: [412, 310] },
     ],
@@ -238,9 +250,9 @@ export const ALICE_TABLE = {
       {
         id: 'mushroomGrow',
         pts: makeMushroomGrowPts(),
-        halfWidth: 24,
+        halfWidth: 26.0,
         apex: 0.30,
-        minSpeed: 210,
+        minSpeed: 205,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 320,
