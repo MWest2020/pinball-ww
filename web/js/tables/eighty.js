@@ -1,7 +1,7 @@
 // Table 6: Around the World in 80 Days (nl: De reis om de wereld in 80 dagen)
 // Theme: Warm Victorian travel atlas — Jules Verne's 1872/1873 novel (public domain).
 // Strict book fidelity: train, steamer, elephant Kiouni, land-yacht sledge (1873 book only).
-// Signature mechanic: The Journey Map — 9 city stamps in book order drawn as a ring around the brass
+// Signature mechanic: The Journey Map — 8 city stamps in book order drawn as a ring around the brass
 // calendar dial; each leg lights a different shot with its means of travel on the insert.
 // In CLASSIC ONLY, each leg has a visible countdown in real play time (paused during Finale) that
 // costs "days" when it runs out (never ending the journey); in CALM there are no leg timers and no days lost.
@@ -22,7 +22,7 @@ export const LEG_TIMEOUT_DAYS_LOST = 2; // days lost in Classic when a leg count
 export const FIX_MOVE_PERIOD = 7.0; // seconds of real play between Detective Fix moves
 export const FIX_DELAY_BONUS_SEC = 4.0; // delaying Detective Fix grants +4 s breathing room on the active Classic leg
 export const KIOUNI_FOLLOWUP_SEC = 8.0; // Classic follow-up window from Kiouni Scoop to Railway Ramp
-export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 9 stamps stay shown after arriving in London
+export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 8 ring stamps stay shown after arriving in London
 
 // 9 city stops in exact book order around the world (Stop 0 = London departure, Stops 1..8 = 8 travel legs).
 // Every consecutive leg requires a DIFFERENT shot (including Leg 8 -> Leg 1 wrap), with its book means of travel!
@@ -371,7 +371,7 @@ export function formatEightyLegHud(game, lang, translateFn) {
 export function createEightyState() {
   const firstLeg = JOURNEY_STOPS[1];
   return {
-    // Signature: The Journey Map (9 stamps: 0 = London start stamped, 1..8 = legs to stamp)
+    // Signature: The Journey Map (8 ring stamps across 9 stops: 0 = London start stamped, 1..8 = legs to stamp)
     stamps: JOURNEY_STOPS.map((_, i) => i === 0),
     currentStop: 1, // index 1..8 of the currently lit destination
     legStep: 0, // step index within multi-step legs (Calcutta & San Francisco)
@@ -397,7 +397,7 @@ export function createEightyState() {
     legTimerInit: false,
     dateLineCrossings: 0,
     stampCelebration: 0,
-    londonCelebration: 0, // keeps final daysUsed & all 9 stamps displayed until celebration ends
+    londonCelebration: 0, // keeps final daysUsed & all 8 ring stamps displayed until celebration ends
     pendingJourneyReset: false,
 
     // Reform Club whist card-table targets (Rank 1 + bonus)
@@ -540,7 +540,16 @@ function completeCurrentLeg(game, addScore, emitLabel) {
         game.missions.progress < game.missions.target - 1
       ) {
         game.missions.progress++;
+        game.missions.hintTimer = 0;
+        game.missions.hintActive = false;
         ts.finaleShortcutLit = false;
+        emitLabel('label.wagerShortcut', 0, MAP_CENTRE.x, 380, true);
+        game.frameEvents.push({
+          kind: 'missionProgress',
+          rank: 5,
+          progress: game.missions.progress,
+          target: game.missions.target,
+        });
       } else {
         ts.finaleShortcutLit = true;
       }
@@ -700,7 +709,7 @@ export function stepEightyTable(game, events) {
     ts.stampCelebration = Math.max(0, ts.stampCelebration - STEP);
   }
 
-  // Keep daysUsed & all 9 stamps visible until London celebration finishes
+  // Keep daysUsed & all 8 ring stamps visible until London celebration finishes
   if (isRealPlay && ts.londonCelebration > 0) {
     ts.londonCelebration = Math.max(0, ts.londonCelebration - STEP);
     if (ts.londonCelebration === 0 && ts.pendingJourneyReset) {

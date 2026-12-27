@@ -48,7 +48,14 @@ export const GAM_SHIPS = Object.freeze([
   'delight',
 ]);
 
-// Centre post between flippers (rises ONLY during Finale ball saver; >= 30 u clear of lowered flipper tips!)
+// Centre post between flippers (rises ONLY during Finale ball saver).
+// No-wedge geometry constraint: Moby's lowered flipper tip sits at (222.6, 920.4) with r1=6,
+// only 31.4 u horizontally from XC=254. Keeping >= 30 u clearance between post and lowered tips
+// (hypot(31.4, y - 920.4) - r - 6 >= 30) mathematically forces y >= 947.6 at r=5.5 (or y >= 946.0
+// even at r=4.5; e.g. y=930, r=4.5 would leave only 22.3 u < 28 u ball width and wedge the ball).
+// With the current flipper geometry we therefore keep the no-wedge rule at y=952, r=5.5 (33.0 u
+// room): dead-centre drops rebound above the tips onto a flipper to be saved, while wider shoulder
+// grazes cannot be blocked without breaking the >= 30 u no-wedge rule.
 export const CENTRE_POST = Object.freeze({
   id: 'centre-post',
   x: XC,
@@ -802,6 +809,12 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
     }
   } else if (ev.kind === 'spinner' && ev.id === 'windSpinner') {
     ts.spinnerVel = Math.max(ts.spinnerVel, Math.min(44, 14 + (ev.speed || 400) * 0.032));
+    // Only UPWARD passes (dir < 0, or synthetic events with dir omitted) count for wind pips, score & missions.
+    // A ball falling back down through the spinner (dir > 0) flutters the blade visually but must not count again.
+    if (ev.dir > 0) {
+      ev.rejected = true;
+      return;
+    }
     ts.windSpins++;
     ts.doubloonJackpot = Math.min(2750, ts.doubloonJackpot + 35);
     ts.windPips++;
