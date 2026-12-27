@@ -29,7 +29,7 @@ function runSteps(game, steps, input = {}) {
 }
 
 // 1. MED: Alice Trial finale must not switch on rabbit-hole multiball rules
-test('r4d-1: Alice Trial finale keeps banked rabbit locks, skips Tarts jackpot on mushrooms, allows locking, and keeps 10 s 2-ball saver', () => {
+test('r4d-1: Alice Trial finale keeps banked rabbit locks, skips Tarts jackpot on mushrooms, blocks new locks during finale, and keeps 10 s 2-ball saver', () => {
   const g = createGame('alice', 'classic', { seed: 101 });
   const bInit = g.world.balls[0];
   g.world.plungerBall = null;
@@ -73,7 +73,7 @@ test('r4d-1: Alice Trial finale keeps banked rabbit locks, skips Tarts jackpot o
   runSteps(g, Math.round(0.6 / STEP));
   assert.equal(g.world.balls.length, 2, 'Trial must launch 2nd ball');
 
-  // Rabbit lock must STILL work during The Trial (bank a 2nd lock!)
+  // Rabbit locks are blocked during The Trial (shared finale rule: banked lock 1 stays intact, no new lock)
   {
     const activeId = WHITE_RABBIT_IDS[g.tableState.rabbitPos];
     g.tableEntry.onEvent(
@@ -89,7 +89,8 @@ test('r4d-1: Alice Trial finale keeps banked rabbit locks, skips Tarts jackpot o
       () => {},
     );
   }
-  assert.equal(g.tableState.locks, 2, 'Rabbit lock must stay active during The Trial (1 -> 2)');
+  assert.equal(g.tableState.locks, 1, 'Rabbit lock must not increment during The Trial (stays at 1)');
+  assert.equal(g.tableState.rabbitMultiball, false, 'Rabbit-Hole Multiball must not start during The Trial');
 
   // 1a. Mushroom ramp during Trial must NOT pay Tarts jackpot on top of Grand Jackpot
   g.frameEvents = [];
@@ -165,8 +166,8 @@ test('r4d-1: Alice Trial finale keeps banked rabbit locks, skips Tarts jackpot o
   assert.equal(g.world.balls.length, 1);
   assert.equal(
     g.tableState.locks,
-    2,
-    `Banked rabbit locks (2) must be kept when Trial drops to 1 ball, got ${g.tableState.locks}`,
+    1,
+    `Banked rabbit locks (1) must be kept when Trial drops to 1 ball, got ${g.tableState.locks}`,
   );
 });
 

@@ -255,7 +255,11 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
       addScore(1660);
       ts.dropResetTimer = 0.7;
       // Drop-target bank of 3 lights the lock faster (and arms a boosted lock at 2 lanterns)!
-      if (!ts.multiball && ts.lanternsLit < 2) {
+      if (game.isTableMultiballBlocked()) {
+        if (ts.multiball) ts.jackpotValue += 500;
+        emitLabel(ts.multiball ? 'label.jackpot' : 'label.lanternBonus', 1660, 390, 560);
+        game.frameEvents.push({ kind: 'chime', step: 3 });
+      } else if (!ts.multiball && ts.lanternsLit < 2) {
         ts.lanternsLit++;
         emitLabel('label.lanternLit', 1660, 390, 560);
         game.frameEvents.push({ kind: 'chime', step: ts.lanternsLit });
@@ -270,7 +274,9 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
       }
     }
   } else if (ev.kind === 'scoop' && ev.id === 'lanternLock') {
-    if (ts.multiball) {
+    if (game.isTableMultiballBlocked()) {
+      addScore(1150);
+    } else if (ts.multiball) {
       addScore(1150);
       emitLabel('label.lanternBonus', 1150, ev.x - 20, ev.y - 24);
     } else {

@@ -770,12 +770,8 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
     }
   } else if (ev.kind === 'scoop' && ev.id === 'whaleboats') {
     game.frameEvents.push({ kind: 'woodCreak' });
-    const finaleReady =
-      game.missions &&
-      game.missions.phase === 'readyStart' &&
-      game.missions.rankIndex >= 4;
-    if (finaleReady) {
-      // Finale starts on this saucer visit — do not lock a boat or start 3-ball Whaleboats Multiball!
+    if (game.isTableMultiballBlocked()) {
+      // Finale is active or starting on this saucer visit — do not lock a boat or start 3-ball Whaleboats Multiball!
       addScore(160);
     } else if (ts.whaleMultiball) {
       addScore(160);
