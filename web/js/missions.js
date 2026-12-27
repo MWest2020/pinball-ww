@@ -413,7 +413,7 @@ export const TABLE_MISSIONS = Object.freeze({
         reward: 920,
         classicDuration: 70,
         goalShots: Object.freeze(['orbits', 'windSpinner']),
-        match: (ev) => ev.kind === 'orbit' || (ev.kind === 'spinner' && ev.id === 'windSpinner'),
+        match: (ev) => ev.kind === 'orbit' || (ev.kind === 'spinner' && ev.id === 'windSpinner' && !(ev.dir > 0)),
       }),
       Object.freeze({
         rank: 4,

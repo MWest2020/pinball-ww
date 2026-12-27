@@ -70,27 +70,27 @@ export const LANTERN_TABLE = {
       sensorY: 202,
     },
     // Classic medium flippers balanced by permanent brass/amber rubber centre post
-    flippers: { pivotX: 147, pivotY: 868, len: 86.5, rest: 0.54, up: -0.40, omegaUp: 38, alphaUp: 6900, transfer: 0.582 },
+    flippers: { pivotX: 148, pivotY: 868, len: 86.5, rest: 0.54, up: -0.40, omegaUp: 38, alphaUp: 6900, transfer: 0.568 },
     // Medium straight inlanes, >= 31 u outlane channel (63.6 - 2.8 - 28 = 32.8 u; post clearance 32.1 u)
-    inlane: { topY: 662, midY: 814, endX: 138, endY: 850, curved: false, outX: 63.6, guideT: 2.8, postR: 3.5, postE: 0.14 },
+    inlane: { topY: 662, midY: 814, endX: 139, endY: 850, curved: false, outX: 63.6, guideT: 2.8, postR: 3.5, postE: 0.14 },
     sling: { a: [116, 682], b: [116, 756], c: [163, 784], upTilt: 0.90, rounded: false },
     apron: { leftPts: [[22, 854], [172, 980]] },
     // Compact upper-left orbit shoulder & upper-right deflector
     walls: [
       { a: [164, 186], b: [162, 224], kind: 'guide', t: 5, e: 0.45 },
-      { a: [374, 206], b: [376, 246], kind: 'guide', t: 5, e: 0.42 },
+      { a: [362, 206], b: [364, 246], kind: 'guide', t: 5, e: 0.42 },
     ],
-    // Upper guide posts + outer-wall outlane rubber guard posts + permanent amber rubber centre post (33 u side clearance)
+    // Upper guide posts + outer-wall outlane rubber guard posts + permanent amber rubber centre post (>= 28 u side clearance)
     posts: [
       [164, 186, 6.5],
       [162, 224, 6.5],
-      [374, 206, 6.5],
-      [376, 246, 6.5],
+      [362, 206, 6.5],
+      [364, 246, 6.5],
       [38.0, 592, 7.5, 0.25],
       [470.0, 592, 7.5, 0.25],
       [32.1, 624, 7.5, 0.35],
       [475.9, 624, 7.5, 0.35],
-      { id: 'centre-post', x: 254, y: 938, r: 5.5, e: 0.58 },
+      { id: 'centre-post', x: 254, y: 938.0, r: 4.8, e: 0.72 },
     ],
     // 3 paper-lantern bumpers clustered in the upper right (x > 300), cleanly above the Bridge Ramp arc
     bumpers: [
@@ -127,9 +127,9 @@ export const LANTERN_TABLE = {
       {
         id: 'bridgeRamp',
         pts: makeBridgeRampPts(),
-        halfWidth: 27.5,
-        apex: 0.34,
-        minSpeed: 205,
+        halfWidth: 29.0,
+        apex: 0.30,
+        minSpeed: 175,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 340,
@@ -244,7 +244,7 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
       addScore(1100);
       const newlyLit = !ts.kickbackLit;
       ts.kickbackLit = true;
-      ts.kickbackTimer = 13.5;
+      ts.kickbackTimer = 12.5;
       emitLabel(newlyLit ? 'label.kickbackLit' : 'label.riverBonus', 1100, 120, 440);
       ts.riverLit.L1 = false;
       ts.riverLit.L2 = false;

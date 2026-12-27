@@ -3,7 +3,7 @@
 // Warm parchment & sepia map, Reform-Club green & antique brass, steamship red & black,
 // deep ocean blue sea routes, and railway-ticket cream (1873 book transport only).
 // Story visible on the playfield:
-// - 9 round city-stamp inserts arranged in a route ring around the pocket-watch / calendar dial
+// - 8 round city-stamp inserts arranged in a route ring around the pocket-watch / calendar dial (London start & finish share 12-o'clock)
 // - Each stamp carries its 3-letter city code (LON, SUE, BOM, CAL, HKG, YOK, SFO, NYC) and a distinct icon
 // - Brass pocket-watch calendar dial shows days used out of 80 + Classic-only high-contrast countdown ring
 //   on a dark bezel with numeric seconds inside (never shown in Calm or during Finale)
@@ -245,7 +245,7 @@ export function drawEightyCentreArt(g, pal) {
   g.lineWidth = 1.0;
   g.stroke();
 
-  // Engraved dotted globe route circle connecting all 9 city stamps
+  // Engraved dotted globe route circle connecting all 8 city stamps around the ring
   g.beginPath();
   g.arc(cx, cy, ringR, 0, Math.PI * 2);
   g.strokeStyle = 'rgba(243, 231, 204, 0.30)';

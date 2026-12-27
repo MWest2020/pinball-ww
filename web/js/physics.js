@@ -854,6 +854,7 @@ function checkSensors(ball, px, py, world, events, dt, rand) {
     const sp = geo.spinners[i];
     if ((py - sp.y) * (ball.y - sp.y) <= 0 && py !== ball.y) {
       if (ball.x >= sp.x0 && ball.x <= sp.x1) {
+        if (sp.upOnly && ball.vy >= 0) continue;
         if (isCoolReady(cool, sp.coolId, t, 0.16)) {
           events.push({
             kind: 'spinner',

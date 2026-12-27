@@ -52,9 +52,9 @@ export const GAM_SHIPS = Object.freeze([
 export const CENTRE_POST = Object.freeze({
   id: 'centre-post',
   x: XC,
-  y: 952,
-  r: 5.5,
-  e: 0.62,
+  y: 949.3,
+  r: 4.5,
+  e: 0.98,
   dynamic: true,
 });
 
@@ -175,8 +175,8 @@ export const MOBY_TABLE = {
       y1: 214,
       sensorY: 194,
     },
-    // Long heavy whalebone flippers: wide stance, slower heavy stroke (omegaUp=30), controlled transfer (0.67 -> <= 2100 u/s tip)
-    flippers: { pivotX: 138, pivotY: 872, len: 97.5, rest: 0.52, up: -0.41, omegaUp: 30, alphaUp: 4800, transfer: 0.67 },
+    // Long heavy whalebone flippers: wide stance, slower heavy stroke (omegaUp=30), controlled transfer (0.614 -> <= 2150 u/s at 0.65 & 0.88)
+    flippers: { pivotX: 138, pivotY: 872, len: 99.6, rest: 0.52, up: -0.41, omegaUp: 30, alphaUp: 4800, transfer: 0.610 },
     // Rope-and-whalebone curved inlanes; >= 31 u outlane channel (64.7 - 2.8 - 28 = 33.9 u; post clearance 33.2 u)
     inlane: { topY: 654, midY: 816, endX: 129, endY: 854, curved: true, outX: 64.7, guideT: 2.8, postR: 3.5, postE: 0.17 },
     // Broad sturdy whaleboat-hull slingshots following the wide flipper stance
@@ -191,7 +191,7 @@ export const MOBY_TABLE = {
       { a: [434, 224], b: [430, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
       // Flared brass right entrance cheek funnelling wide left-flipper shots cleanly into the Masthead Ramp mouth
       { a: [378, 370], b: [406, 420], kind: 'guide', t: 4.0, e: 0.06, mu: 0.002 },
-      // Outer-wall wave deflectors above outlanes (calibrated 40-55% outlane share & 20/20 escape geometry!)
+      // Outer-wall wave deflectors above outlanes (calibrated 42-53% outlane share & 20/20 escape geometry!)
       { a: [22, 560], b: [44.5, 592], kind: 'guide', t: 4.0, e: 0.24 },
       { a: [44.5, 592], b: [22, 634], kind: 'guide', t: 4.0, e: 0.46 },
       { a: [486, 560], b: [463.5, 592], kind: 'guide', t: 4.0, e: 0.24 },
@@ -245,9 +245,9 @@ export const MOBY_TABLE = {
         ejectVy: 270,
       },
     ],
-    // Try-the-Wind brass anemometer spinner spanning the open left-centre lane (between Whaleboats Saucer & Doubloon!)
+    // Try-the-Wind brass anemometer spinner spanning the open left-centre lane (between Whaleboats Saucer & Doubloon; upward passes only!)
     spinners: [
-      { id: 'windSpinner', x0: 160, x1: 224, y: 540 },
+      { id: 'windSpinner', x0: 160, x1: 224, y: 540, upOnly: true },
     ],
     rollovers: [],
     // Tall right-side Masthead Ramp to the Crow's Nest (return rail cleanly left of right Gam Orbit & clear of up-leg!)
@@ -801,6 +801,7 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.thereSheBlows', 310, 340, 250);
     }
   } else if (ev.kind === 'spinner' && ev.id === 'windSpinner') {
+    if (ev.dir > 0) return; // count only upward passes for missions, pips, and scoring
     ts.spinnerVel = Math.max(ts.spinnerVel, Math.min(44, 14 + (ev.speed || 400) * 0.032));
     ts.windSpins++;
     ts.doubloonJackpot = Math.min(2750, ts.doubloonJackpot + 35);

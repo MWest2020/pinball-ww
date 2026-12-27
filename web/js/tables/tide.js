@@ -71,34 +71,34 @@ export const TIDE_TABLE = {
       sensorY: 214,
     },
     // Calm, longer, softer flippers with flatter/wider rest angle (0.49), slower stroke and softer tip than Lantern
-    flippers: { pivotX: 144, pivotY: 866, len: 99.2, rest: 0.49, up: -0.38, omegaUp: 33, alphaUp: 5600, transfer: 0.555 },
-    // Short deeply curved sea-glass inlanes, >= 31 u outlane channel (62.8 - 2.8 - 28 = 32.0 u; post 31.3 u), plump rounded slings
-    inlane: { topY: 680, midY: 814, endX: 135, endY: 848, curved: true, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.18 },
+    flippers: { pivotX: 145.5, pivotY: 866, len: 99.2, rest: 0.49, up: -0.38, omegaUp: 31, alphaUp: 4800, transfer: 0.566 },
+    // Short deeply curved sea-glass inlanes, >= 31 u outlane channel (64.2 - 2.8 - 28 = 33.4 u; post 32.7 u), plump rounded slings
+    inlane: { topY: 680, midY: 814, endX: 136.5, endY: 848, curved: true, outX: 64.2, guideT: 2.8, postR: 3.5, postE: 0.18 },
     sling: { a: [115, 702], b: [115, 756], c: [160, 784], upTilt: 0.92, rounded: true },
     apron: { leftPts: sampleCubic([22, 846], [56, 922], [116, 962], [182, 980], 10) },
     // Slim outer-wall sea-stone deflectors above outlanes (deflect falling wall balls toward inlane & rising saves cleanly into playfield)
     walls: [
-      { a: [22, 574], b: [68.5, 620], kind: 'guide', t: 4, e: 0.30 },
-      { a: [68.5, 620], b: [22, 654], kind: 'guide', t: 4, e: 0.48 },
-      { a: [486, 574], b: [439.5, 620], kind: 'guide', t: 4, e: 0.30 },
-      { a: [439.5, 620], b: [486, 654], kind: 'guide', t: 4, e: 0.48 },
+      { a: [22, 560], b: [63.5, 608], kind: 'guide', t: 4, e: 0.28 },
+      { a: [63.5, 608], b: [22, 646], kind: 'guide', t: 4, e: 0.48 },
+      { a: [486, 560], b: [444.5, 608], kind: 'guide', t: 4, e: 0.28 },
+      { a: [444.5, 608], b: [486, 646], kind: 'guide', t: 4, e: 0.48 },
     ],
     // Curved rubber walls and rounded shapes everywhere (flush wall transitions with no pockets)
     curves: [
       // Upper-left kelp arch tucked cleanly clear of left orbit AND upper-left lane-0 bottom post (>= 50 u clearance)
-      { pts: sampleArc(214, 300, 26, Math.PI * 0.85, Math.PI * 1.24, 10), t: 6.5, e: 0.52 },
+      { pts: sampleArc(220, 300, 26, Math.PI * 0.85, Math.PI * 1.24, 10), t: 6.5, e: 0.52 },
       // Upper-right kelp arch tucked cleanly clear of right orbit
-      { pts: sampleArc(298, 260, 36, -Math.PI * 0.24, Math.PI * 0.20, 10), t: 6.5, e: 0.52 },
+      { pts: sampleArc(292, 260, 36, -Math.PI * 0.24, Math.PI * 0.20, 10), t: 6.5, e: 0.52 },
       // Recessed flush-joined curved coral cushion along upper-left wall (x <= 33, ends at y=424 so C1-C3 stay exposed)
       { pts: sampleCubic([22, 332], [33, 358], [33, 396], [22, 424], 10), t: 5.5, e: 0.52 },
       // Subtle recessed sea-stone cushion along right wall below S1-S2 drop targets (clear of right outlane)
       { pts: sampleCubic([486, 480], [469, 508], [469, 544], [486, 574], 10), t: 5.5, e: 0.50 },
     ],
     posts: [
-      [191, 312, 7.5],
-      [195, 282, 7.5],
-      [324, 236, 7.5],
-      [327, 282, 7.5],
+      [197, 312, 7.5],
+      [201, 282, 7.5],
+      [318, 236, 7.5],
+      [321, 282, 7.5],
     ],
     // 2 BIG soft coral/anemone bumpers cleanly below the Kelp Spiral arc while keeping left orbit open
     bumpers: [
@@ -239,7 +239,7 @@ function flipTideCurrent(game, ts, addScore, emitLabel, bonusPts) {
   ts.currentDir = -ts.currentDir;
   ts.currentFlips++;
   ts.jackpotValue = Math.min(6200, ts.jackpotValue + 400); // Current flips grow the Tide Jackpot!
-  lightTideOutlaneCurrent(ts, 3.2);
+  lightTideOutlaneCurrent(ts, 1.4);
   addScore(bonusPts);
   emitLabel(ts.currentDir > 0 ? 'label.currentRight' : 'label.currentLeft', bonusPts, 254, 240);
   game.frameEvents.push({ kind: 'chime', step: 2 });

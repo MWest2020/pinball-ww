@@ -861,7 +861,7 @@ export function drawMobyDynamic(g, game, dt, time, reducedMotion, sprites, targe
   // 2b. Visible Whale Sightings Tally Counter Plaque
   drawWhaleSightingCounter(g, ts.whaleHits || 0, ts.whaleRollTimer || 0, pal, sprites);
 
-  // 2c. Try-the-Wind brass-and-oak mechanical spinner in the right-centre lane + 2 Fair Wind Gam pips
+  // 2c. Try-the-Wind brass-and-oak mechanical spinner in the left-centre lane + 3 Fair Wind Gam pips
   const sp = game.world.geo.spinners && game.world.geo.spinners[0];
   if (sp) {
     const midX = (sp.x0 + sp.x1) * 0.5;

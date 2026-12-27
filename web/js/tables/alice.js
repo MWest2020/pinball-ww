@@ -147,8 +147,8 @@ export const ALICE_TABLE = {
       y1: 212,
       sensorY: 194,
     },
-    // Slightly longer playful flippers with balanced gap (~39 u, passes r=17 cleanly) + earned save
-    flippers: { pivotX: 148, pivotY: 868, len: 93.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.55 },
+    // Slightly longer playful flippers with balanced gap (~37.3 u, passes r=17 cleanly) + earned save
+    flippers: { pivotX: 148, pivotY: 868, len: 94.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.542 },
     // Asymmetric Wonderland lower third: single LONG straight outlane on the LEFT (topY=638), short curved inlane on the RIGHT (topY=694);
     // wide outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
     inlane: {
@@ -250,9 +250,9 @@ export const ALICE_TABLE = {
       {
         id: 'mushroomGrow',
         pts: makeMushroomGrowPts(),
-        halfWidth: 26.0,
+        halfWidth: 27.5,
         apex: 0.30,
-        minSpeed: 205,
+        minSpeed: 195,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 320,

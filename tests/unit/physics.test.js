@@ -644,22 +644,26 @@ test('snappier flipper stroke (0.024-0.034 s across all tables, 0.026-0.030 s La
       );
     }
 
-    const gt = createGame(tid, 'classic', { seed: 15 });
-    const bt = gt.world.balls[0];
-    gt.world.plungerBall = null;
-    gt.phase = 'playing';
-    bt.gate = true;
-    const Ltip = flipperLine('left', fSpec.rest, fSpec);
-    const tPos = 0.88;
-    const rr = Ltip.r0 + (Ltip.r1 - Ltip.r0) * tPos;
-    bt.x = Ltip.p.x + (Ltip.q.x - Ltip.p.x) * tPos + Math.sin(fSpec.rest) * (R + rr + 0.5);
-    bt.y = Ltip.p.y + (Ltip.q.y - Ltip.p.y) * tPos - Math.cos(fSpec.rest) * (R + rr + 0.5);
-    bt.vx = 0;
-    bt.vy = 20;
-    for (let i = 0; i < 16; i++) stepFixed(gt, { left: true });
-    const tipSpeed = Math.hypot(bt.vx, bt.vy);
-    const cap = tid === 'atlas' ? 2100 : 2150;
-    assert.ok(tipSpeed <= cap, `${tid}: full tip shot must be <= ${cap} u/s, got ${tipSpeed.toFixed(0)}`);
+    for (const tPos of [0.65, 0.88]) {
+      const gt = createGame(tid, 'classic', { seed: 15 });
+      const bt = gt.world.balls[0];
+      gt.world.plungerBall = null;
+      gt.phase = 'playing';
+      bt.gate = true;
+      const Ltip = flipperLine('left', fSpec.rest, fSpec);
+      const rr = Ltip.r0 + (Ltip.r1 - Ltip.r0) * tPos;
+      bt.x = Ltip.p.x + (Ltip.q.x - Ltip.p.x) * tPos + Math.sin(fSpec.rest) * (R + rr + 0.5);
+      bt.y = Ltip.p.y + (Ltip.q.y - Ltip.p.y) * tPos - Math.cos(fSpec.rest) * (R + rr + 0.5);
+      bt.vx = 0;
+      bt.vy = 20;
+      for (let i = 0; i < 16; i++) stepFixed(gt, { left: true });
+      const shotSpeed = Math.hypot(bt.vx, bt.vy);
+      const cap = tid === 'atlas' && tPos === 0.88 ? 2100 : 2150;
+      assert.ok(
+        shotSpeed <= cap,
+        `${tid}: shot at t=${tPos} must be <= ${cap} u/s, got ${shotSpeed.toFixed(0)}`,
+      );
+    }
   }
 
   // 2. Dead-flipper catch: 440 u/s drop exits around 120-185 u/s AND exit speed rises strictly with drop speed (250 / 440 / 700) on EVERY table
