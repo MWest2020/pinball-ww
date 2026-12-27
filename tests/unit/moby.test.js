@@ -15,6 +15,7 @@ import {
   closestOnSeg,
 } from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
+import { measureClassicRange as measureClassicRangeModel } from './bots.mjs';
 import { TABLE_IDS, TABLE_LIST } from '../../web/js/tables/index.js';
 import {
   WHALE_SURFACE_TIME,
@@ -1000,4 +1001,20 @@ test('Moby-Dick balance (two disjoint 40-seed whole-game Classic ranges + Calm f
     scoreDev <= 0.20,
     `moby calm score/min (${mobyScorePerMin.toFixed(0)}) must be within +-20% of other tables mean (${otherMean.toFixed(0)}), got ${(scoreDev * 100).toFixed(1)}%`,
   );
+
+  // Multi-bot robustness floors under the other two bot models (A and C, 40 seeds 101..140)
+  for (const altModel of ['A', 'C']) {
+    const alt = measureClassicRangeModel('moby', 101, 40, altModel, 1500);
+    tCtx.diagnostic(
+      `classic moby bot ${altModel} (101..140): drains=${alt.drains} outlane=${(alt.outlaneRatio * 100).toFixed(1)}% lifeMed=${alt.medianLife.toFixed(1)}s`,
+    );
+    assert.ok(
+      alt.medianLife >= 25,
+      `moby (bot ${altModel}): classic median ball life must be >= 25 s, got ${alt.medianLife.toFixed(1)} s`,
+    );
+    assert.ok(
+      alt.outlaneRatio >= 0.25 && alt.outlaneRatio <= 0.70,
+      `moby (bot ${altModel}): classic outlane share must be 25-70%, got ${(alt.outlaneRatio * 100).toFixed(1)}%`,
+    );
+  }
 });

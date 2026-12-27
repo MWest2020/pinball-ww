@@ -230,12 +230,12 @@ export const EIGHTY_TABLE = {
       y1: 214,
       sensorY: 194,
     },
-    // Short quick race-against-time flippers: narrow gap, fast snappy solenoid (omegaUp=43)
-    flippers: { pivotX: 158, pivotY: 864, len: 82.0, rest: 0.49, up: -0.44, omegaUp: 43, alphaUp: 8200, transfer: 0.522 },
+    // Short quick race-against-time flippers: narrow gap, fast snappy solenoid (omegaUp=41.5 -> 25 ms stroke, <= 2150 u/s)
+    flippers: { pivotX: 151.0, pivotY: 864, len: 88.5, rest: 0.485, up: -0.44, omegaUp: 41.5, alphaUp: 8500, transfer: 0.506 },
     // Straight brass-railway-track inlanes feeding inward to the narrow pivot stance; >= 31 u outlane channel
-    inlane: { topY: 658, midY: 806, endX: 149, endY: 846, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
-    // Short compact rounded railway-buffer slingshots (c=[156,766] stays cleanly behind/above pivot!)
-    sling: { a: [120, 682], b: [120, 738], c: [156, 766], upTilt: 0.90, rounded: true },
+    inlane: { topY: 658, midY: 806, endX: 142.0, endY: 846, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
+    // Short compact rounded railway-buffer slingshots (c=[150,766] stays cleanly behind/above pivot!)
+    sling: { a: [120, 682], b: [120, 738], c: [150, 766], upTilt: 0.90, rounded: true },
     // 3-stepped Victorian luggage-trunk & Reform-Club apron
     apron: { leftPts: [[22, 838], [62, 876], [108, 938], [182, 980]] },
     // Aimable Left Steamer Orbit & Right Date-Line Lane inner guide walls + outer railway-buffer deflectors
@@ -245,10 +245,10 @@ export const EIGHTY_TABLE = {
       // Right Date-Line Lane entrance inner wall
       { a: [426, 224], b: [420, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
       // Outer-wall railway-buffer deflectors above outlanes
-      { a: [22, 568], b: [43.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
-      { a: [43.0, 602], b: [22, 639], kind: 'guide', t: 4.0, e: 0.44 },
-      { a: [486, 568], b: [465.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
-      { a: [465.0, 602], b: [486, 639], kind: 'guide', t: 4.0, e: 0.44 },
+      { a: [22, 568], b: [40.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
+      { a: [40.0, 602], b: [22, 639], kind: 'guide', t: 4.0, e: 0.44 },
+      { a: [486, 568], b: [468.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
+      { a: [468.0, 602], b: [486, 639], kind: 'guide', t: 4.0, e: 0.44 },
     ],
     curves: [
       // Left Steamer Orbit inner arch curve
@@ -791,20 +791,20 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(45);
+    addScore(52);
   } else if (ev.kind === 'sling') {
-    addScore(30);
+    addScore(35);
   } else if (ev.kind === 'lanesComplete') {
     // Express Ticket! Completing the 3 top lanes grants +4 s in Classic and a score bonus in Calm (no free rank step).
-    addScore(400);
+    addScore(460);
     if (game.mode === 'classic') {
       if (ts.legTimer !== null && ts.legDuration !== null) {
         ts.legTimer = Math.min(ts.legDuration, ts.legTimer + FIX_DELAY_BONUS_SEC);
         ts.legLastTickSec = Math.ceil(ts.legTimer) + 1;
       }
-      emitLabel('label.expressTicketClassic', 400, ev.x || XC, (ev.y || 200) + 34, true);
+      emitLabel('label.expressTicketClassic', 460, ev.x || XC, (ev.y || 200) + 34, true);
     } else {
-      emitLabel('label.expressTicketCalm', 400, ev.x || XC, (ev.y || 200) + 34, true);
+      emitLabel('label.expressTicketCalm', 460, ev.x || XC, (ev.y || 200) + 34, true);
     }
     game.frameEvents.push({ kind: 'chime', step: 4 });
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
@@ -812,44 +812,44 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
     ts.detourSaveTimer = 0;
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
-    addScore(150);
-    emitLabel('label.detourSave', 150, ev.side === 'left' ? 110 : 398, 740);
+    addScore(175);
+    emitLabel('label.detourSave', 175, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'target' && ev.bank === 'reformClub') {
-    addScore(180);
+    addScore(210);
     ts.reformLit[ev.id] = true;
     const allLit = REFORM_IDS.every((id) => ts.reformLit[id]);
     if (allLit) {
-      addScore(550);
+      addScore(630);
       ts.reformResetTimer = 0.85;
-      emitLabel('label.reformBonus', 550, 126, 486, true);
+      emitLabel('label.reformBonus', 630, 126, 486, true);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     } else {
       game.frameEvents.push({ kind: 'chime', step: 1 });
     }
   } else if (ev.kind === 'target' && ev.bank === 'detectiveFix') {
     ts.fixDelays++;
-    addScore(450);
+    addScore(520);
     if (game.mode === 'classic' && ts.legTimer !== null && ts.legDuration !== null) {
       ts.legTimer = Math.min(ts.legDuration, ts.legTimer + FIX_DELAY_BONUS_SEC);
       ts.legLastTickSec = Math.ceil(ts.legTimer) + 1;
     }
     moveFixSafely(game);
-    emitLabel('label.fixDelayed', 450, ev.x || MAP_CENTRE.x, (ev.y || 400) - 26);
+    emitLabel('label.fixDelayed', 520, ev.x || MAP_CENTRE.x, (ev.y || 400) - 26);
     game.frameEvents.push({ kind: 'calendarTick' });
   } else if (ev.kind === 'dropTarget' && ev.bank === 'detours') {
-    addScore(200);
+    addScore(230);
     const allDropped = DETOUR_IDS.every((id) => game.world.dropTargets[id]);
     if (allDropped) {
       ts.detoursCompleted++;
       ts.detourResetTimer = 0.9;
       if (game.mode === 'classic') {
         ts.detourSaveLit = true;
-        ts.detourSaveTimer = 8.0;
-        addScore(650);
-        emitLabel('label.detoursClassic', 650, 360, 410, true);
+        ts.detourSaveTimer = 7.5;
+        addScore(750);
+        emitLabel('label.detoursClassic', 750, 360, 410, true);
       } else {
-        addScore(800);
-        emitLabel('label.detoursCalm', 800, 360, 410, true);
+        addScore(920);
+        emitLabel('label.detoursCalm', 920, 360, 410, true);
       }
       game.frameEvents.push({ kind: 'chime', step: 4 });
       // Yokohama leg requires the FULL detour bank!
@@ -866,14 +866,14 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       const jp = ts.multiballJackpot;
       addScore(jp);
       ts.multiballJackpotsScored++;
-      ts.multiballJackpot = Math.min(2250, ts.multiballJackpot + 170);
+      ts.multiballJackpot = Math.min(2550, ts.multiballJackpot + 195);
       emitLabel('label.fullSteamJackpot', jp, 178, 286, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(500);
+      addScore(575);
       if (!legMatch) {
-        emitLabel('label.railwayRamp', 500, 178, 286);
+        emitLabel('label.railwayRamp', 575, 178, 286);
       }
     }
     if (legMatch) {
@@ -889,9 +889,9 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
         ts.dateLineBanked = true;
       }
       const legMatch = ts.currentLegShot === 'dateLine';
-      addScore(500);
+      addScore(575);
       if (!legMatch) {
-        emitLabel('label.dateLineCrossed', 500, 344, 174);
+        emitLabel('label.dateLineCrossed', 575, 344, 174);
       }
       if (legMatch) {
         advanceLegShot(game, 'dateLine', addScore, emitLabel);
@@ -903,14 +903,14 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
         const jp = ts.multiballJackpot;
         addScore(jp);
         ts.multiballJackpotsScored++;
-        ts.multiballJackpot = Math.min(2250, ts.multiballJackpot + 170);
+        ts.multiballJackpot = Math.min(2550, ts.multiballJackpot + 195);
         emitLabel('label.fullSteamJackpot', jp, 166, 174, true);
         game.frameEvents.push({ kind: 'jackpot' });
         game.awardExtraBallEligible();
       } else {
-        addScore(420);
+        addScore(485);
         if (!legMatch) {
-          emitLabel('label.steamerOrbit', 420, 166, 174);
+          emitLabel('label.steamerOrbit', 485, 166, 174);
         }
       }
       if (legMatch) {
@@ -926,11 +926,11 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
     const isMissionStartVisit = !!(game.missions && game.missions.phase === 'readyStart');
     if (game.isTableMultiballBlocked() || isMissionStartVisit) {
       // No Kiouni locks or Full Steam Multiball during Finale OR on any mission-start visit (prevents lock farming!)
-      addScore(320);
+      addScore(370);
     } else if (ts.fullSteamMultiball) {
-      addScore(360);
+      addScore(415);
       if (!legRes) {
-        emitLabel('label.fullSteam', 360, ev.x - 24, ev.y - 28);
+        emitLabel('label.fullSteam', 415, ev.x - 24, ev.y - 28);
       }
     } else {
       ts.locks = Math.min(3, ts.locks + 1);
@@ -939,16 +939,16 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
         ts.multiball = true;
         ts.fullSteamMultiball = true;
         ts.multiballSaverLeft = 10.0;
-        ts.multiballJackpot = Math.max(1150, ts.multiballJackpot);
+        ts.multiballJackpot = Math.max(1320, ts.multiballJackpot);
         const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
-        addScore(1000);
-        emitLabel('label.fullSteamMultiball', 1000, XC, 336, true);
+        addScore(1150);
+        emitLabel('label.fullSteamMultiball', 1150, XC, 336, true);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
-        addScore(360);
+        addScore(415);
         if (!legRes) {
-          emitLabel('label.steamerLocked', 360, ev.x - 28, ev.y - 28);
+          emitLabel('label.steamerLocked', 415, ev.x - 28, ev.y - 28);
         }
       }
     }

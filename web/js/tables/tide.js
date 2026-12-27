@@ -71,34 +71,34 @@ export const TIDE_TABLE = {
       sensorY: 214,
     },
     // Calm, longer, softer flippers with flatter/wider rest angle (0.49), slower stroke and softer tip than Lantern
-    flippers: { pivotX: 145.5, pivotY: 866, len: 99.2, rest: 0.49, up: -0.38, omegaUp: 31, alphaUp: 4800, transfer: 0.566 },
-    // Short deeply curved sea-glass inlanes, >= 31 u outlane channel (64.2 - 2.8 - 28 = 33.4 u; post 32.7 u), plump rounded slings
-    inlane: { topY: 680, midY: 814, endX: 136.5, endY: 848, curved: true, outX: 64.2, guideT: 2.8, postR: 3.5, postE: 0.18 },
+    flippers: { pivotX: 143.0, pivotY: 866, len: 96.2, rest: 0.49, up: -0.38, omegaUp: 31, alphaUp: 4800, transfer: 0.576 },
+    // Short deeply curved sea-glass inlanes, >= 31 u outlane channel (63.6 - 2.8 - 28 = 32.8 u; post 32.1 u), plump rounded slings
+    inlane: { topY: 680, midY: 814, endX: 134.0, endY: 848, curved: true, outX: 63.6, guideT: 2.8, postR: 3.5, postE: 0.18 },
     sling: { a: [115, 702], b: [115, 756], c: [160, 784], upTilt: 0.92, rounded: true },
     apron: { leftPts: sampleCubic([22, 846], [56, 922], [116, 962], [182, 980], 10) },
     // Slim outer-wall sea-stone deflectors above outlanes (deflect falling wall balls toward inlane & rising saves cleanly into playfield)
     walls: [
-      { a: [22, 560], b: [63.5, 608], kind: 'guide', t: 4, e: 0.28 },
-      { a: [63.5, 608], b: [22, 646], kind: 'guide', t: 4, e: 0.48 },
-      { a: [486, 560], b: [444.5, 608], kind: 'guide', t: 4, e: 0.28 },
-      { a: [444.5, 608], b: [486, 646], kind: 'guide', t: 4, e: 0.48 },
+      { a: [22, 574], b: [69.5, 620], kind: 'guide', t: 4, e: 0.30 },
+      { a: [69.5, 620], b: [22, 654], kind: 'guide', t: 4, e: 0.48 },
+      { a: [486, 574], b: [438.5, 620], kind: 'guide', t: 4, e: 0.30 },
+      { a: [438.5, 620], b: [486, 654], kind: 'guide', t: 4, e: 0.48 },
     ],
     // Curved rubber walls and rounded shapes everywhere (flush wall transitions with no pockets)
     curves: [
       // Upper-left kelp arch tucked cleanly clear of left orbit AND upper-left lane-0 bottom post (>= 50 u clearance)
-      { pts: sampleArc(220, 300, 26, Math.PI * 0.85, Math.PI * 1.24, 10), t: 6.5, e: 0.52 },
+      { pts: sampleArc(224, 300, 26, Math.PI * 0.85, Math.PI * 1.24, 10), t: 6.5, e: 0.52 },
       // Upper-right kelp arch tucked cleanly clear of right orbit
-      { pts: sampleArc(292, 260, 36, -Math.PI * 0.24, Math.PI * 0.20, 10), t: 6.5, e: 0.52 },
+      { pts: sampleArc(288, 260, 36, -Math.PI * 0.24, Math.PI * 0.20, 10), t: 6.5, e: 0.52 },
       // Recessed flush-joined curved coral cushion along upper-left wall (x <= 33, ends at y=424 so C1-C3 stay exposed)
       { pts: sampleCubic([22, 332], [33, 358], [33, 396], [22, 424], 10), t: 5.5, e: 0.52 },
       // Subtle recessed sea-stone cushion along right wall below S1-S2 drop targets (clear of right outlane)
       { pts: sampleCubic([486, 480], [469, 508], [469, 544], [486, 574], 10), t: 5.5, e: 0.50 },
     ],
     posts: [
-      [197, 312, 7.5],
-      [201, 282, 7.5],
-      [318, 236, 7.5],
-      [321, 282, 7.5],
+      [201, 312, 7.5],
+      [205, 282, 7.5],
+      [314, 236, 7.5],
+      [317, 282, 7.5],
     ],
     // 2 BIG soft coral/anemone bumpers cleanly below the Kelp Spiral arc while keeping left orbit open
     bumpers: [
@@ -238,8 +238,8 @@ function lightTideOutlaneCurrent(ts, duration = 3.2) {
 function flipTideCurrent(game, ts, addScore, emitLabel, bonusPts) {
   ts.currentDir = -ts.currentDir;
   ts.currentFlips++;
-  ts.jackpotValue = Math.min(6200, ts.jackpotValue + 400); // Current flips grow the Tide Jackpot!
-  lightTideOutlaneCurrent(ts, 1.4);
+  ts.jackpotValue = Math.min(5400, ts.jackpotValue + 340); // Current flips grow the Tide Jackpot!
+  lightTideOutlaneCurrent(ts, 4.5);
   addScore(bonusPts);
   emitLabel(ts.currentDir > 0 ? 'label.currentRight' : 'label.currentLeft', bonusPts, 254, 240);
   game.frameEvents.push({ kind: 'chime', step: 2 });
@@ -250,50 +250,50 @@ export function onTideEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(140);
+    addScore(120);
   } else if (ev.kind === 'sling') {
-    addScore(75);
+    addScore(65);
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
     // Strictly one use per light!
     ts.outlaneCurrentTimer = 0;
     ts.outlaneCurrentLit = false;
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;
-    addScore(240);
-    emitLabel('label.currentSave', 240, ev.side === 'left' ? 110 : 398, 740);
+    addScore(210);
+    emitLabel('label.currentSave', 210, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'laneLit') {
     // Flip the current on 2 lit top lanes (with flipper lane-change); only the Current flip lights outlane current
     const litCount = (game.topLanes[0] ? 1 : 0) + (game.topLanes[1] ? 1 : 0) + (game.topLanes[2] ? 1 : 0);
     if (litCount >= 2) {
       game.topLanes = [false, false, false];
-      flipTideCurrent(game, ts, addScore, emitLabel, 780);
+      flipTideCurrent(game, ts, addScore, emitLabel, 680);
     }
   } else if (ev.kind === 'lanesComplete') {
-    flipTideCurrent(game, ts, addScore, emitLabel, 780);
+    flipTideCurrent(game, ts, addScore, emitLabel, 680);
   } else if (ev.kind === 'orbit') {
-    addScore(660);
+    addScore(570);
     ts.orbitsSinceFlip++;
     if (ts.orbitsSinceFlip >= 2) {
       ts.orbitsSinceFlip = 0;
-      flipTideCurrent(game, ts, addScore, emitLabel, 650);
+      flipTideCurrent(game, ts, addScore, emitLabel, 560);
     }
     if (!ts.highTide) {
       ts.tideLevel = Math.min(3, ts.tideLevel + 1);
       if (ts.tideLevel >= 3) {
         ts.highTide = true;
-        emitLabel('label.highTide', 880, 254, 200);
-        addScore(880);
+        emitLabel('label.highTide', 760, 254, 200);
+        addScore(760);
         game.frameEvents.push({ kind: 'chime', step: 3 });
       } else {
-        emitLabel('label.tideRising', 660, 254, 165);
+        emitLabel('label.tideRising', 570, 254, 165);
         game.frameEvents.push({ kind: 'chime', step: ts.tideLevel });
       }
     } else {
-      emitLabel('label.orbit', 660, 254, 165);
+      emitLabel('label.orbit', 570, 254, 165);
     }
   } else if (ev.kind === 'scoop' && ev.id === 'tidePool') {
-    addScore(820);
-    emitLabel('label.tidePool', 820, ev.x, ev.y - 26);
+    addScore(710);
+    emitLabel('label.tidePool', 710, ev.x, ev.y - 26);
     game.frameEvents.push({ kind: 'chime', step: 2 });
     if (!ts.highTide && ts.tideLevel < 3) {
       ts.tideLevel++;
@@ -310,20 +310,20 @@ export function onTideEvent(game, ev, addScore, emitLabel) {
       ts.jackpotsScored++;
       ts.highTide = false;
       ts.tideLevel = 0;
-      ts.jackpotValue = 2650 + ts.jackpotsScored * 460;
+      ts.jackpotValue = 2300 + ts.jackpotsScored * 400;
       emitLabel('label.tideJackpot', jackpot, 254, 300, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(880);
-      emitLabel('label.kelpRamp', 880, 320, 330);
+      addScore(760);
+      emitLabel('label.kelpRamp', 760, 320, 330);
     }
   } else if (ev.kind === 'target' && ev.bank === 'coral') {
-    addScore(260);
+    addScore(225);
     ts.coralLit[ev.id] = true;
     if (ts.coralLit.C1 && ts.coralLit.C2 && ts.coralLit.C3) {
-      addScore(880);
-      emitLabel('label.coralBonus', 880, 120, 520);
+      addScore(760);
+      emitLabel('label.coralBonus', 760, 120, 520);
       ts.coralLit.C1 = false;
       ts.coralLit.C2 = false;
       ts.coralLit.C3 = false;
@@ -336,11 +336,11 @@ export function onTideEvent(game, ev, addScore, emitLabel) {
       }
     }
   } else if (ev.kind === 'dropTarget' && ev.bank === 'seaglass') {
-    addScore(340);
+    addScore(295);
     if (game.world.dropTargets.S1 && game.world.dropTargets.S2) {
-      addScore(780);
+      addScore(680);
       ts.dropResetTimer = 0.7;
-      emitLabel('label.seaglassBonus', 780, 390, 430);
+      emitLabel('label.seaglassBonus', 680, 390, 430);
     }
   }
 }

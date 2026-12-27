@@ -258,7 +258,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.alice.r1.goal',
         type: 'sequence',
         target: 2,
-        reward: 850,
+        reward: 600,
         classicDuration: 58,
         goalShots: Object.freeze(['standTargets', 'rabbitHole']),
         steps: Object.freeze([
@@ -280,7 +280,7 @@ export const TABLE_MISSIONS = Object.freeze({
         comboWindow: 20, // Classic shrink lasts 20 s; Calm ties directly to 30 s shrink timer (no separate 20 s cutoff)
         tieToShrink: true,
         target: 2,
-        reward: 1100,
+        reward: 780,
         classicDuration: 62,
         goalShots: Object.freeze(['mushroomShrink', 'littleDoor']),
         steps: Object.freeze([
@@ -301,7 +301,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'combo',
         comboWindow: 12, // 2 orbits within 12 s ("everybody has won")
         target: 2,
-        reward: 1300,
+        reward: 920,
         classicDuration: 58,
         goalShots: Object.freeze(['orbits']),
         match: (ev) => ev.kind === 'orbit',
@@ -312,7 +312,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.alice.r4.goal',
         type: 'sequence', // "Move down!" — lit shot shifts 1 seat round the table each time hit
         target: 4,
-        reward: 1500,
+        reward: 1060,
         classicDuration: 95,
         refreshTimer: true,
         goalShots: Object.freeze(['mushroomShrink', 'orbits', 'mushroomGrow', 'scoop']),
@@ -341,7 +341,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.alice.r5.goal',
         type: 'sequence', // drop all 5 card guards, then 2 orbits through the standing card arches
         target: 3,
-        reward: 1700,
+        reward: 1200,
         classicDuration: 95,
         refreshTimer: true,
         goalShots: Object.freeze(['dropTargets', 'orbits']),
@@ -366,7 +366,7 @@ export const TABLE_MISSIONS = Object.freeze({
       goalKey: 'mission.alice.finale.goal',
       summaryKey: 'label.aliceFinaleSummary',
       summaryKeyOne: 'label.aliceFinaleSummaryOne',
-      jackpotBase: 3500,
+      jackpotBase: 2400,
       classicDuration: FINALE_CLASSIC_DURATION,
       calmMaxJackpots: FINALE_CALM_JACKPOTS,
       goalShots: Object.freeze(['mushroomShrink', 'mushroomGrow']),

@@ -15,6 +15,7 @@ import {
   mirrorX,
 } from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
+import { measureClassicRange } from './bots.mjs';
 
 function runSteps(game, steps, input = {}) {
   const all = [];
@@ -933,6 +934,21 @@ test('classic outlane balance (>= 40 seeds whole-game: Lantern 40-55%/life>=40s/
         `${tableId}: classic earned save armed time must be <= 25%, got ${(armedRatio * 100).toFixed(1)}%`,
       );
       assert.ok(medRanks >= 3, `${tableId}: classic median completed ranks must be >= 3, got ${medRanks}`);
+    }
+    // Multi-bot robustness floors under the other two bot models (B and C, 40 seeds 101..140)
+    for (const altModel of ['B', 'C']) {
+      const alt = measureClassicRange(tableId, CLASSIC_SEED_START, CLASSIC_SEEDS, altModel, MAX_GAME_SEC);
+      tCtx.diagnostic(
+        `classic ${tableId} bot ${altModel} (seeds ${CLASSIC_SEED_START}..${CLASSIC_SEED_START + CLASSIC_SEEDS - 1}): drains=${alt.drains} outlane=${(alt.outlaneRatio * 100).toFixed(1)}% lifeMed=${alt.medianLife.toFixed(1)}s`,
+      );
+      assert.ok(
+        alt.medianLife >= 25,
+        `${tableId} (bot ${altModel}): classic median ball life must be >= 25 s, got ${alt.medianLife.toFixed(1)} s`,
+      );
+      assert.ok(
+        alt.outlaneRatio >= 0.25 && alt.outlaneRatio <= 0.70,
+        `${tableId} (bot ${altModel}): classic outlane share must be 25-70%, got ${(alt.outlaneRatio * 100).toFixed(1)}%`,
+      );
     }
   }
 

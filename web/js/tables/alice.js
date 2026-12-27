@@ -147,14 +147,14 @@ export const ALICE_TABLE = {
       y1: 212,
       sensorY: 194,
     },
-    // Slightly longer playful flippers with balanced gap (~37.3 u, passes r=17 cleanly) + earned save
-    flippers: { pivotX: 148, pivotY: 868, len: 94.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.542 },
+    // Slightly longer playful flippers with balanced gap (~36.5 u, passes r=17 cleanly) + earned save
+    flippers: { pivotX: 149.0, pivotY: 868, len: 94.6, rest: 0.508, up: -0.42, omegaUp: 35.5, alphaUp: 6100, transfer: 0.542 },
     // Asymmetric Wonderland lower third: single LONG straight outlane on the LEFT (topY=638), short curved inlane on the RIGHT (topY=694);
     // wide outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
     inlane: {
       topY: 638,
       midY: 812,
-      endX: 139,
+      endX: 140.0,
       endY: 850,
       curved: false,
       right: { topY: 694, curved: true },
@@ -178,8 +178,8 @@ export const ALICE_TABLE = {
       // Asymmetric outer-wall hedge deflectors: higher above the long left outlane (topY=638), lower above short right outlane (topY=694)
       { a: [22, 534], b: [68.0, 562], kind: 'guide', t: 4.0, e: 0.22 },
       { a: [68.0, 562], b: [22, 620], kind: 'guide', t: 4.0, e: 0.52 },
-      { a: [486, 588], b: [448.0, 620], kind: 'guide', t: 4.0, e: 0.22 },
-      { a: [448.0, 620], b: [486, 652], kind: 'guide', t: 4.0, e: 0.46 },
+      { a: [486, 588], b: [445.5, 624], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [445.5, 624], b: [486, 652], kind: 'guide', t: 4.0, e: 0.50 },
     ],
     // Two Little Door posts (r=4.0, 34.4 u apart -> 26.4 u clear gap: passes r=10, blocks r=14 & r=17!) + funnel tips
     posts: [
@@ -250,9 +250,9 @@ export const ALICE_TABLE = {
       {
         id: 'mushroomGrow',
         pts: makeMushroomGrowPts(),
-        halfWidth: 27.5,
+        halfWidth: 29.0,
         apex: 0.30,
-        minSpeed: 195,
+        minSpeed: 185,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 320,
@@ -300,7 +300,7 @@ export function createAliceState() {
 
     // Card Guards & painted roses & earned outlane save
     rosesPainted: { CG1: false, CG2: false, CG3: false, CG4: false, CG5: false },
-    croquetValue: 540,
+    croquetValue: 460,
     dropResetTimer: 0,
     cardSaveLit: false, // earned Classic outlane save (one use per light)
     cardSaveTimer: 0,
@@ -623,9 +623,9 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
   if (ev.kind === 'bumper') {
     scoreHit(54);
   } else if (ev.kind === 'sling') {
-    scoreHit(32);
+    scoreHit(30);
   } else if (ev.kind === 'laneLit') {
-    if (grownMult > 1) addScore(80); // top lanes also double while grown
+    if (grownMult > 1) addScore(75); // top lanes also double while grown
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
     ts.cardSaveLit = false;
     ts.cardSaveTimer = 0;
@@ -634,7 +634,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     const pts = scoreHit(140);
     emitLabel('label.roseSave', pts, ev.side === 'left' ? 110 : 398, 740);
   } else if (ev.kind === 'target' && ev.bank === 'whiteRabbit') {
-    const pts = scoreHit(290);
+    const pts = scoreHit(285);
     ts.lockLit = true;
     ts.rabbitHopTimer = RABBIT_HOP_PERIOD;
     ts.rabbitPos = (ts.rabbitPos + 1) % WHITE_RABBIT_IDS.length;
@@ -646,10 +646,10 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     ts.rosesPainted[ev.id] = true;
     const allDown = CARD_GUARD_IDS.every((id) => game.world.dropTargets[id]);
     if (allDown) {
-      const bankPts = scoreHit(700);
-      ts.croquetValue = Math.min(1800, ts.croquetValue + 200);
+      const bankPts = scoreHit(680);
+      ts.croquetValue = Math.min(1750, ts.croquetValue + 200);
       ts.cardSaveLit = true;
-      ts.cardSaveTimer = 22.0;
+      ts.cardSaveTimer = 28.0;
       ts.dropResetTimer = 0.7;
       emitLabel('label.rosesPainted', bankPts, 382, 485, true);
       game.frameEvents.push({ kind: 'chime', step: 4 });
@@ -658,7 +658,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'chime', step: 1 });
     }
   } else if (ev.kind === 'scoop' && ev.id === 'hatterScoop') {
-    const pts = scoreHit(390);
+    const pts = scoreHit(385);
     emitLabel('label.hatterScoop', pts, ev.x + 20, ev.y - 24);
     game.frameEvents.push({ kind: 'teaClink' });
   } else if (ev.kind === 'scoop' && ev.id === 'rabbitHole') {
@@ -672,7 +672,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         game.frameEvents.push({ kind: 'jackpot' });
         game.awardExtraBallEligible();
       } else {
-        const pts = scoreHit(440);
+        const pts = scoreHit(430);
         emitLabel('label.rabbitHole', pts, ev.x + 28, ev.y - 24);
       }
     } else if (ts.lockLit && !game.isTableMultiballBlocked()) {
@@ -682,7 +682,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       ts.sizeTimer = 0;
       ts.lockLit = false;
       ts.locks = Math.min(3, ts.locks + 1);
-      const pts = scoreHit(540);
+      const pts = scoreHit(520);
       game.frameEvents.push({ kind: 'chime', step: ts.locks });
       if (ts.locks >= 3) {
         ts.multiball = true;
@@ -694,7 +694,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         resetAliceSizes(game, true);
         const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
-        const mbPts = scoreHit(1250);
+        const mbPts = scoreHit(1200);
         emitLabel('label.rabbitMultiball', mbPts, 254, 330, true);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
@@ -717,7 +717,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      const pts = scoreHit(560);
+      const pts = scoreHit(550);
       emitLabel('label.shrunk', pts, 196, 330);
     }
     ts.sizeMode = 'shrunk';
@@ -741,7 +741,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      const pts = scoreHit(560);
+      const pts = scoreHit(550);
       emitLabel('label.grown', pts, 310, 330);
     }
     ts.sizeMode = 'grown';
@@ -754,7 +754,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     }
   } else if (ev.kind === 'rollover' && ev.id === 'garden') {
     ts.gardenVisits++;
-    const pts = scoreHit(1600);
+    const pts = scoreHit(1550);
     emitLabel('label.theGarden', pts, LITTLE_DOOR.cx - 10, LITTLE_DOOR.cy - 34, true);
     game.frameEvents.push({ kind: 'garden', x: ev.x, y: ev.y });
     game.notifyMissionEvent({ kind: 'garden', x: ev.x, y: ev.y });
@@ -765,7 +765,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       ts.cheshireCycleTimer = CHESHIRE_PERIOD;
       ts.cheshireHits++;
       syncDynamicSensors(game);
-      const pts = scoreHit(680);
+      const pts = scoreHit(650);
       emitLabel('label.cheshireGrin', pts, 244, 224, true);
       game.frameEvents.push({ kind: 'chime', step: 5 });
       // Spotting Rank 2 ("Drink Me") step 0 must also shrink the ball so it can physically fit through the Little Door

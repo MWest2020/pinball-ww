@@ -13,7 +13,7 @@ function makeOrreryRampPts() {
   // Left-center hairpin Orrery Ramp (kept as Star Atlas's single hairpin):
   // Enters at [188, 396] (cleanly clear of Telescope at (254, 530) AND leaves late-timing left orbit wide open!),
   // rises to [160, 188], turns on constant-radius R=40 arc, and returns to left inlane [92, 690].
-  const up = sampleCubic([188, 396], [176, 314], [160, 246], [160, 188], 10);
+  const up = sampleCubic([183, 396], [173, 314], [160, 246], [160, 188], 10);
   const arc = sampleArc(120, 188, 40, 0, -Math.PI, 14);
   const down = sampleCubic([80, 188], [82, 362], [88, 535], [92, 690], 12);
   return [...up, ...arc.slice(1), ...down.slice(1)];
@@ -92,7 +92,7 @@ export const ATLAS_TABLE = {
   coverImg: 'img/cover-atlas.webp',
   fieldImg: 'img/field-atlas-2.webp',
   fieldImgFallback: 'img/field-atlas.webp',
-  gravityMult: 1.06, // fastest table
+  gravityMult: 1.02, // fastest table
   bumperKick: 850,
   slingKick: 980,
   skillBands: Object.freeze([
@@ -134,19 +134,19 @@ export const ATLAS_TABLE = {
       sensorY: 176,
     },
     // Precision snappy strong flippers (fast 29 ms stroke < Tide 33 ms, steepest rest angle, classic precision gap)
-    flippers: { pivotX: 148.5, pivotY: 866, len: 87.0, rest: 0.61, up: -0.39, omegaUp: 40, alphaUp: 8000, transfer: 0.535 },
+    flippers: { pivotX: 150, pivotY: 866, len: 90.0, rest: 0.59, up: -0.39, omegaUp: 40, alphaUp: 8000, transfer: 0.506 },
     // Longest straight inlanes, >= 31 u outlane channel (63.2 - 2.8 - 28 = 32.4 u; post 31.6 u), tall steep slings, dedicated left kickback lane
-    inlane: { topY: 620, midY: 792, endX: 139.5, endY: 848, curved: false, outX: 63.2, guideT: 2.8, postR: 3.6, postE: 0.20 },
+    inlane: { topY: 620, midY: 792, endX: 141, endY: 848, curved: false, outX: 63.2, guideT: 2.8, postR: 3.6, postE: 0.20 },
     sling: { a: [118, 634], b: [118, 750], c: [162, 778], upTilt: 0.80, rounded: false },
     apron: { leftPts: [[22, 836], [116, 898], [184, 980]], leftKickbackLane: true },
     // True LONG orbit lane: funnelled left entry + inner wall arc r ~ 200 concentric with top arch + angled outer-wall deflectors
     walls: [
       { a: [110, 356], b: [80, 274], kind: 'guide', t: 5.5, e: 0.32, mu: 0.005 },
       { a: [434, 210], b: [426, 294], kind: 'guide', t: 5.5, e: 0.32, mu: 0.005 },
-      { a: [22, 526], b: [52.5, 558], kind: 'guide', t: 4, e: 0.30 },
-      { a: [52.5, 558], b: [22, 606], kind: 'guide', t: 4, e: 0.54 },
-      { a: [486, 526], b: [455.5, 558], kind: 'guide', t: 4, e: 0.30 },
-      { a: [455.5, 558], b: [486, 606], kind: 'guide', t: 4, e: 0.54 },
+      { a: [22, 526], b: [43.0, 558], kind: 'guide', t: 4, e: 0.30 },
+      { a: [43.0, 558], b: [22, 606], kind: 'guide', t: 4, e: 0.54 },
+      { a: [486, 526], b: [465.0, 558], kind: 'guide', t: 4, e: 0.30 },
+      { a: [465.0, 558], b: [486, 606], kind: 'guide', t: 4, e: 0.54 },
     ],
     curves: [
       // Left inner orbit arc r = 200 around ARCH(280, 274), stopping at 216 deg (118.2, 156.4) for >= 42 u clearance
@@ -186,7 +186,7 @@ export const ATLAS_TABLE = {
         id: 'telescope',
         x: 254,
         y: 530,
-        r: 22,
+        r: 28,
         holdTime: 6.0, // waits for player flipper press; safety auto-fire after 6 s
         aimMin: -2.48, // sweeps across Orrery Ramp, upper observatory, and short steep Comet Ramp
         aimMax: -0.66,
@@ -201,9 +201,9 @@ export const ATLAS_TABLE = {
       {
         id: 'orreryRamp',
         pts: makeOrreryRampPts(),
-        halfWidth: 20,
+        halfWidth: 22,
         apex: 0.26,
-        minSpeed: 220,
+        minSpeed: 190,
         returnSpeed: 600,
         exitVx: 0,
         exitVy: 360,
@@ -231,7 +231,7 @@ export function createAtlasState() {
     constellationIndex: 0,
     constellationLines: 0, // 0..5; reaching 5 awards Star Jackpot + starts next pattern
     constellationsCompleted: 0,
-    jackpotValue: 1950, // Observatory Star Jackpot: grows with Telescope shots & constellations
+    jackpotValue: 1700, // Observatory Star Jackpot: grows with Telescope shots & constellations
     jackpotsScored: 0,
     telescopeJackpotTimer: 0, // 6 s window after firing Telescope where either ramp awards Telescope Jackpot
     telescopeActive: false,
@@ -242,7 +242,7 @@ export function createAtlasState() {
     telescopeFiredCount: 0,
     spinnerAngle: 0,
     spinnerVel: 0,
-    spinnerValue: 16,
+    spinnerValue: 14,
     lensLit: { A1: false, A2: false },
     dropResetTimer: 0,
     cometGateLit: false, // earned outlane "comet" gate lit by completing a constellation line
@@ -359,7 +359,7 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
   if (ev.kind === 'bumper') {
-    addScore(46);
+    addScore(45);
   } else if (ev.kind === 'sling') {
     addScore(22);
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
@@ -380,12 +380,12 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
     ts.telescopePhase = 0;
     ts.telescopeAngle = (sc.aimMin + sc.aimMax) * 0.5;
     ts.telescopeAutoTimer = sc.holdTime;
-    addScore(150);
-    emitLabel('label.telescopeReady', 150, ev.x - 20, ev.y - 28);
+    addScore(145);
+    emitLabel('label.telescopeReady', 145, ev.x - 20, ev.y - 28);
   } else if (ev.kind === 'orbit') {
     ts.constellationLines++;
     ts.cometGateLit = true; // completing a constellation line lights the outlane comet gate briefly (one use)
-    ts.cometGateTimer = 2.3;
+    ts.cometGateTimer = 1.8;
     if (ts.constellationLines >= 5) {
       // Constellation Complete -> Observatory Star Jackpot!
       const jackpot = ts.jackpotValue;
@@ -394,13 +394,13 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
       ts.jackpotsScored++;
       ts.constellationLines = 0;
       ts.constellationIndex = (ts.constellationIndex + 1) % CONSTELLATIONS.length;
-      ts.jackpotValue = 1750 + ts.jackpotsScored * 260;
+      ts.jackpotValue = 1700 + ts.jackpotsScored * 260;
       emitLabel('label.starJackpot', jackpot, 254, 280, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
     } else {
-      addScore(230);
-      emitLabel('label.starLine', 230, 254, 175);
+      addScore(225);
+      emitLabel('label.starLine', 225, 254, 175);
       game.frameEvents.push({ kind: 'chime', step: ts.constellationLines });
     }
   } else if (ev.kind === 'ramp' && (ev.id === 'orreryRamp' || ev.id === 'cometRamp')) {
@@ -412,31 +412,31 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.telescopeJackpot', pts, 254, 290, true);
       game.frameEvents.push({ kind: 'jackpot' });
     } else if (ev.id === 'orreryRamp') {
-      addScore(320);
-      emitLabel('label.orreryRamp', 320, 170, 290);
+      addScore(315);
+      emitLabel('label.orreryRamp', 315, 170, 290);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     } else {
-      addScore(355);
-      emitLabel('label.cometRamp', 355, 350, 290);
+      addScore(350);
+      emitLabel('label.cometRamp', 350, 350, 290);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     }
   } else if (ev.kind === 'target' && ev.bank === 'lens') {
     addScore(84);
     ts.lensLit[ev.id] = true;
     if (ts.lensLit.A1 && ts.lensLit.A2) {
-      ts.spinnerValue = Math.min(62, ts.spinnerValue + 12);
-      addScore(230);
-      emitLabel('label.spinnerBoost', 230, 380, 540);
+      ts.spinnerValue = Math.min(60, ts.spinnerValue + 11);
+      addScore(225);
+      emitLabel('label.spinnerBoost', 225, 380, 540);
       ts.lensLit.A1 = false;
       ts.lensLit.A2 = false;
     }
   } else if (ev.kind === 'dropTarget' && ev.bank === 'astrolabe') {
-    addScore(110);
+    addScore(108);
     const dt = game.world.dropTargets;
     if (dt.T1 && dt.T2 && dt.T3) {
-      addScore(320);
+      addScore(315);
       ts.dropResetTimer = 0.7;
-      emitLabel('label.astrolabeBonus', 320, 120, 470);
+      emitLabel('label.astrolabeBonus', 315, 120, 470);
     }
   }
 }

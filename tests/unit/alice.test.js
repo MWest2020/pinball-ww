@@ -18,6 +18,7 @@ import {
   flipperLine,
 } from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
+import { measureClassicRange } from './bots.mjs';
 import { TABLE_IDS, TABLE_LIST } from '../../web/js/tables/index.js';
 import {
   LITTLE_DOOR,
@@ -834,4 +835,20 @@ test('Alice balance: classic outlane 42-53%, median ball life 45-90 s, save arme
     scoreDev <= 0.20,
     `alice calm score/min (${aliceScorePerMin.toFixed(0)}) must be within +-20% of other tables mean (${otherMean.toFixed(0)}), got ${(scoreDev * 100).toFixed(1)}%`,
   );
+
+  // Multi-bot robustness floors under the other two bot models (B and C, 40 seeds 101..140)
+  for (const altModel of ['B', 'C']) {
+    const alt = measureClassicRange('alice', CLASSIC_SEED_START, CLASSIC_SEEDS, altModel, MAX_GAME_SEC);
+    tCtx.diagnostic(
+      `classic alice bot ${altModel} (seeds ${CLASSIC_SEED_START}..${CLASSIC_SEED_START + CLASSIC_SEEDS - 1}): drains=${alt.drains} outlane=${(alt.outlaneRatio * 100).toFixed(1)}% lifeMed=${alt.medianLife.toFixed(1)}s`,
+    );
+    assert.ok(
+      alt.medianLife >= 25,
+      `alice (bot ${altModel}): classic median ball life must be >= 25 s, got ${alt.medianLife.toFixed(1)} s`,
+    );
+    assert.ok(
+      alt.outlaneRatio >= 0.25 && alt.outlaneRatio <= 0.70,
+      `alice (bot ${altModel}): classic outlane share must be 25-70%, got ${(alt.outlaneRatio * 100).toFixed(1)}%`,
+    );
+  }
 });
