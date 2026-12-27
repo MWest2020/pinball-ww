@@ -34,6 +34,17 @@ import {
   drawAliceBumperBody,
   drawAliceDynamic,
 } from './tables/alice-draw.js';
+import { DOUBLOON_TARGET } from './tables/moby.js';
+import {
+  drawMobyCabinetFrame,
+  drawMobyStaticBackdrop,
+  drawMobyCentreArt,
+  drawMobyStaticFeatures,
+  drawMobyRampsOverlay,
+  drawMobyBumperBody,
+  drawMobySaucer,
+  drawMobyDynamic,
+} from './tables/moby-draw.js';
 import { t, formatScore } from './i18n.js';
 
 // Tight cabinet bounds inside W x H so phone viewports fill cleanly without large empty bands
@@ -155,7 +166,14 @@ export function createRenderer(canvas) {
   const tideGlowSprite = createGlowSprite('rgba(247, 184, 176, 0.64)', 'rgba(110, 196, 180, 0)');
   const seaGlowSprite = createGlowSprite('rgba(158, 224, 204, 0.56)', 'rgba(110, 196, 180, 0)');
   const warmGlowSprite = createGlowSprite('rgba(255, 236, 188, 0.60)', 'rgba(255, 214, 138, 0)');
-  const glowSprites = { lantern: lanternGlowSprite, tide: tideGlowSprite, sea: seaGlowSprite, warm: warmGlowSprite };
+  const corposantGlowSprite = createGlowSprite('rgba(143, 216, 245, 0.66)', 'rgba(110, 190, 235, 0)');
+  const glowSprites = {
+    lantern: lanternGlowSprite,
+    tide: tideGlowSprite,
+    sea: seaGlowSprite,
+    warm: warmGlowSprite,
+    corposant: corposantGlowSprite,
+  };
 
   // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
@@ -243,7 +261,7 @@ export function createRenderer(canvas) {
       img.onerror = () => {
         if (fallbackSrc) {
           tryLoad(fallbackSrc, 'v1', null);
-        } else {
+      } else {
           rec.ready = false;
           rec.tier = 'none';
         }
@@ -312,6 +330,10 @@ export function createRenderer(canvas) {
       drawAliceCabinetFrame(g, { x0: CAB_X0, y0: CAB_Y0, x1: CAB_X1, y1: CAB_Y1 }, def.palette);
       return;
     }
+    if (def.id === 'moby') {
+      drawMobyCabinetFrame(g, { x0: CAB_X0, y0: CAB_Y0, x1: CAB_X1, y1: CAB_Y1 }, def.palette);
+      return;
+    }
     const pal = def.palette;
     const frameGrad = g.createLinearGradient(CAB_X0, CAB_Y0, CAB_X1, CAB_Y1);
     if (def.id === 'lantern') {
@@ -364,6 +386,10 @@ export function createRenderer(canvas) {
 
     if (def.id === 'alice') {
       drawAliceCentreArt(g, pal);
+      return;
+    }
+    if (def.id === 'moby') {
+      drawMobyCentreArt(g, pal);
       return;
     }
 
@@ -622,6 +648,8 @@ export function createRenderer(canvas) {
     // Base painterly gradient undercoat + texture
     if (def.id === 'alice') {
       drawAliceStaticBackdrop(sctx, def, imgRec);
+    } else if (def.id === 'moby') {
+      drawMobyStaticBackdrop(sctx, def, imgRec);
     } else {
       const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
       fieldGrad.addColorStop(0, pal.bgTop);
@@ -682,7 +710,7 @@ export function createRenderer(canvas) {
           vig.addColorStop(1, pal.vignette);
           sctx.fillStyle = vig;
           sctx.fillRect(0, 0, W, H);
-        } else {
+      } else {
           const vig = sctx.createRadialGradient(XC, 460, 120, XC, 480, 520);
           vig.addColorStop(0, 'rgba(6, 12, 24, 0.12)');
           vig.addColorStop(1, pal.vignette);
@@ -705,6 +733,8 @@ export function createRenderer(canvas) {
     drawTableInlays(sctx, def, geo);
     if (def.id === 'alice') {
       drawAliceStaticFeatures(sctx, def);
+    } else if (def.id === 'moby') {
+      drawMobyStaticFeatures(sctx, def, geo);
     }
 
     // Shooter lane recessed wooden/stone trough with inner bevel shadow
@@ -747,7 +777,7 @@ export function createRenderer(canvas) {
         sctx.arc(o.x + 4.5, o.y + 8, o.r + 1.5, 0, Math.PI * 2);
         sctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
         sctx.fill();
-      } else if (o.kind === 'post') {
+      } else if (o.kind === 'post' && !o.dynamic) {
         sctx.beginPath();
         sctx.arc(o.x + 2.5, o.y + 4.5, o.r + 0.5, 0, Math.PI * 2);
         sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
@@ -925,9 +955,9 @@ export function createRenderer(canvas) {
       strokeBeveled((ox, oy) => tracePolyline(sctx, cv.pts, ox, oy), cv.t, cv.kind === 'apron');
     }
 
-    // Beveled rubber posts
+    // Beveled rubber posts (skip dynamic posts such as Moby's rising Finale centre post)
     for (const o of geo.circles) {
-      if (o.kind !== 'post') continue;
+      if (o.kind !== 'post' || o.dynamic) continue;
       sctx.beginPath();
       sctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
       sctx.fillStyle = pal.wallHighlight;
@@ -1085,6 +1115,8 @@ export function createRenderer(canvas) {
       }
       if (def.id === 'alice') {
         drawAliceRampsOverlay(rctx, def);
+      } else if (def.id === 'moby') {
+        drawMobyRampsOverlay(rctx, def);
       }
       rctx.restore();
     }
@@ -1300,7 +1332,8 @@ export function createRenderer(canvas) {
         (def.id === 'lantern' && ts.multiball) ||
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
-        (def.id === 'alice' && ts.rabbitMultiball);
+        (def.id === 'alice' && ts.rabbitMultiball) ||
+        (def.id === 'moby' && ts.whaleMultiball);
       if (rampActive) {
         const p0 = ramp.pts[0];
         drawLitArrow(p0[0], p0[1] + 48, 10, -Math.PI * 0.5, glowSpr, pulseAlt, pal.bumperB);
@@ -1315,6 +1348,25 @@ export function createRenderer(canvas) {
       }
       if (doorReady) {
         drawLitArrow(LITTLE_DOOR.cx - 14, LITTLE_DOOR.cy + 34, 12, Math.atan2(LITTLE_DOOR.uy, LITTLE_DOOR.ux), glowSpr, pulse, pal.warmGlow);
+      }
+    }
+
+    // 1c. Moby-Dick Doubloon, White Whale & Corposant Bumper mission/jackpot cues
+    if (def.id === 'moby') {
+      if (wants('doubloon') || ts.doubloonLit) {
+        drawLitArrow(DOUBLOON_TARGET.x, DOUBLOON_TARGET.y + 38, 12, -Math.PI * 0.5, glowSpr, pulse, pal.warmGlow);
+      }
+      if (wants('whale') && ts.whaleSurfaced) {
+        drawLitArrow(ts.whaleX, ts.whaleY + 34, 12, -Math.PI * 0.5, seaGlowSprite, pulse, pal.ivory);
+      }
+      if (wants('bumpers')) {
+        for (const o of geo.circles) {
+          if (o.kind === 'bumper' && (!ts.corposantsLit || !ts.corposantsLit[o.index])) {
+            g.globalAlpha = pulse * 0.52;
+            g.drawImage(corposantGlowSprite, o.x - 32, o.y - 32, 64, 64);
+            g.globalAlpha = 1;
+          }
+        }
       }
     }
 
@@ -1461,7 +1513,11 @@ export function createRenderer(canvas) {
     const glowSpr = def.id === 'tide' ? tideGlowSprite : def.id === 'lantern' ? lanternGlowSprite : warmGlowSprite;
 
     const bankState =
-      game.tableState.riverLit || game.tableState.coralLit || game.tableState.lensLit || {};
+      game.tableState.riverLit ||
+      game.tableState.coralLit ||
+      game.tableState.lensLit ||
+      game.tableState.spouterLit ||
+      {};
 
     const drawTargetBlock = (a, b, lit, dropped, flash, isDrop) => {
       const mx = (a[0] + b[0]) * 0.5;
@@ -1555,9 +1611,13 @@ export function createRenderer(canvas) {
   }
 
   /** Draw one themed bumper body at (cx, cy) with radius rr and flash intensity fl [0..1]. */
-  function drawBumperBody(g, defId, pal, baseCol, index, cx, cy, rr, fl) {
+  function drawBumperBody(g, defId, pal, baseCol, index, cx, cy, rr, fl, lit = false) {
     if (defId === 'alice') {
       drawAliceBumperBody(g, pal, baseCol, index, cx, cy, rr, fl);
+      return;
+    }
+    if (defId === 'moby') {
+      drawMobyBumperBody(g, pal, baseCol, index, cx, cy, rr, fl, lit);
       return;
     }
     if (defId === 'lantern') {
@@ -1713,17 +1773,27 @@ export function createRenderer(canvas) {
     for (const o of geo.circles) {
       if (o.kind !== 'bumper') continue;
       const fl = bumperFlash[o.index] || 0;
+      const isCorposantLit = def.id === 'moby' && game.tableState.corposantsLit && game.tableState.corposantsLit[o.index];
       const spr = bumperSprites[o.index];
-      if (fl <= 0.02 && spr) {
+      if (fl <= 0.02 && !isCorposantLit && spr) {
         g.drawImage(spr.canvas, o.x - spr.half, o.y - spr.half, spr.half * 2, spr.half * 2);
         continue;
       }
       const rr = o.r + fl * 3.2;
-      const haloR = rr + 18 * fl + 8;
-      g.globalAlpha = fl * (reducedMotion ? 0.38 : 0.72);
-      g.drawImage(glowSpr, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
-      g.globalAlpha = 1;
-      drawBumperBody(g, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, o.x, o.y, rr, fl);
+      if (isCorposantLit) {
+        // Calm steady pale-blue St Elmo's Fire glow (no flashing)
+        const calmHaloR = rr + 16;
+        g.globalAlpha = 0.68;
+        g.drawImage(corposantGlowSprite, o.x - calmHaloR, o.y - calmHaloR, calmHaloR * 2, calmHaloR * 2);
+        g.globalAlpha = 1;
+      }
+      if (fl > 0.02) {
+        const haloR = rr + 18 * fl + 8;
+        g.globalAlpha = fl * (reducedMotion ? 0.38 : 0.72);
+        g.drawImage(def.id === 'moby' ? corposantGlowSprite : glowSpr, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
+        g.globalAlpha = 1;
+      }
+      drawBumperBody(g, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, o.x, o.y, rr, fl, isCorposantLit);
     }
   }
 
@@ -1760,7 +1830,8 @@ export function createRenderer(canvas) {
         (def.id === 'lantern' && ts.multiball) ||
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
-        (def.id === 'alice' && ts.rabbitMultiball);
+        (def.id === 'alice' && ts.rabbitMultiball) ||
+        (def.id === 'moby' && ts.whaleMultiball);
       if (!rampLit) continue;
       const p0 = ramp.pts[0];
       g.globalAlpha = pulse * 0.72;
@@ -1885,6 +1956,10 @@ export function createRenderer(canvas) {
 
     if (def.id === 'alice') {
       drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
+      return;
+    }
+    if (def.id === 'moby') {
+      drawMobyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
       return;
     }
 
@@ -2271,6 +2346,8 @@ export function createRenderer(canvas) {
         ctx.strokeStyle = 'rgba(138, 112, 74, 0.45)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
+      } else if (def.id === 'moby' && sc.id === 'whaleboats') {
+        drawMobySaucer(ctx, sc, game.tableState, time, reducedMotion, pal, glowSprites);
       } else {
         ctx.beginPath();
         ctx.arc(sc.x, sc.y, sc.r + 3, 0, Math.PI * 2);
@@ -2295,7 +2372,7 @@ export function createRenderer(canvas) {
           ctx.moveTo(sc.x, sc.y - sc.r * 0.72);
           ctx.lineTo(sc.x, sc.y + sc.r * 0.72);
           ctx.stroke();
-        } else {
+      } else {
           ctx.beginPath();
           ctx.arc(sc.x, sc.y, sc.r * 0.52, 0, Math.PI * 2);
           ctx.strokeStyle = pal.warmGlow;
@@ -2345,7 +2422,7 @@ export function createRenderer(canvas) {
             ctx.globalAlpha = 1;
             ctx.fillStyle = pal.warmGlow;
             drawChevron(ctx, sxPos, outY, 9, -Math.PI * 0.5);
-          } else {
+      } else {
             // Brass Comet Gate bar across right outlane mouth
             ctx.strokeStyle = pal.warmGlow;
             ctx.lineWidth = 3;
@@ -2358,7 +2435,7 @@ export function createRenderer(canvas) {
           // Upward current chevron pushing back at Tide outlane mouth
           ctx.fillStyle = pal.wallHighlight;
           drawChevron(ctx, sxPos, outY, 8, -Math.PI * 0.5);
-        } else {
+      } else {
           ctx.beginPath();
           ctx.arc(sxPos, outY, 9.5, 0, Math.PI * 2);
           ctx.fillStyle = pal.accentSoft;

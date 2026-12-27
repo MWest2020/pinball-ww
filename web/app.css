@@ -167,14 +167,14 @@ body {
   color: var(--accent-ink);
 }
 
-/* Portrait / Responsive 4-Card Table Grid (fits 4 cards at 390x844 and 768x1024, no overflow) */
+/* Portrait / Responsive 5-Card Table Grid */
 .table-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
 }
 
-@media (max-width: 1059px) and (min-width: 721px) {
+@media (max-width: 1120px) and (min-width: 721px) {
   .menu-screen {
     padding: max(14px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
     gap: 12px;
@@ -184,7 +184,7 @@ body {
     gap: 5px;
   }
   .table-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
 }
@@ -336,6 +336,12 @@ body {
     linear-gradient(180deg, #d8dfc8 0%, #a5b894 55%, #4b6546 100%);
 }
 
+.table-card--moby .table-card__art {
+  background:
+    radial-gradient(circle at 50% 32%, rgba(239, 228, 204, 0.42) 0%, rgba(143, 216, 245, 0.16) 40%, transparent 70%),
+    linear-gradient(180deg, #273e44 0%, #192d33 55%, #0f1b1f 100%);
+}
+
 .table-card__img {
   position: absolute;
   inset: 0;
@@ -398,6 +404,14 @@ body {
   height: 60px;
   background: radial-gradient(circle at 42% 38%, #fff6dd, #c43b42 78%);
   border-color: rgba(36, 41, 35, 0.48);
+}
+
+.table-card__emblem--moby::before {
+  width: 64px;
+  height: 44px;
+  border-radius: 54% 46% 48% 52%;
+  background: radial-gradient(circle at 46% 36%, #faf6ea, #c59b4b 82%);
+  border-color: rgba(242, 234, 216, 0.56);
 }
 
 .table-card__body {

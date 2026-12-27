@@ -172,18 +172,28 @@ export function isOutside(ball) {
  * Compute dynamic substep count for the current step so neither ball velocity nor
  * fast flipper sweep can close more than SUB_SHARE * ball.r in one substep.
  */
-export function computeSubsteps(balls, flippers, dt = STEP, flipLen = FLIP_LEN) {
+export function computeSubsteps(balls, flippers, dt = STEP, flipLen = FLIP_LEN, kinematicCapsules = null) {
   const flipMove =
     (Math.abs(flippers.left.w) > 0 || Math.abs(flippers.right.w) > 0)
       ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (flipLen + 6 + FLIP_R1)
       : 0;
-  let maxN = Math.max(2, Math.ceil((flipMove * dt) / (R * SUB_SHARE)));
+  let capMove = 0;
+  if (kinematicCapsules && kinematicCapsules.length) {
+    for (let i = 0; i < kinematicCapsules.length; i++) {
+      const cap = kinematicCapsules[i];
+      if (!cap || !cap.active) continue;
+      const spd = Math.hypot(cap.vx || 0, cap.vy || 0);
+      if (spd > capMove) capMove = spd;
+    }
+  }
+  const extraMove = Math.max(flipMove, capMove);
+  let maxN = Math.max(2, Math.ceil((extraMove * dt) / (R * SUB_SHARE)));
   for (let i = 0; i < balls.length; i++) {
     const b = balls[i];
     if (b.scoopId) continue;
     const br = b.r || R;
     const v = Math.hypot(b.vx, b.vy);
-    const closing = Math.min(v, VMAX * 1.05) + flipMove;
+    const closing = Math.min(v, VMAX * 1.05) + extraMove;
     const need = Math.ceil((closing * dt) / (br * SUB_SHARE));
     if (need > maxN) maxN = need;
   }
@@ -222,6 +232,7 @@ export function hasRoomForRadius(ball, testR, world, x = ball.x, y = ball.y, tol
 
   for (let i = 0; i < geo.circles.length; i++) {
     const o = geo.circles[i];
+    if (world.hiddenCircles && world.hiddenCircles[o.id]) continue;
     if (Math.hypot(x - o.x, y - o.y) < testR + o.r - tol) return false;
   }
 
@@ -305,6 +316,7 @@ export function stepBallRadius(ball, world, dt = STEP) {
     }
     for (let i = 0; i < geo.circles.length; i++) {
       const o = geo.circles[i];
+      if (world.hiddenCircles && world.hiddenCircles[o.id]) continue;
       const dx = ball.x - o.x;
       const dy = ball.y - o.y;
       const d = Math.hypot(dx, dy);
@@ -484,9 +496,10 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
     }
   }
 
-  // Circles: bumpers & rubber posts
+  // Circles: bumpers, circular targets & rubber posts (skipping temporarily lowered dynamic posts)
   for (let i = 0; i < geo.circles.length; i++) {
     const o = geo.circles[i];
+    if (world.hiddenCircles && world.hiddenCircles[o.id]) continue;
     let dx = ball.x - o.x;
     let dy = ball.y - o.y;
     const d = Math.hypot(dx, dy);
@@ -509,8 +522,48 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
       const kick = (o.kick ?? world.bumperKick) * kickScale;
       kickOut(ball, kx, ky, kick);
       events.push({ kind: 'bumper', id: o.id, index: o.index, x: o.x, y: o.y, ballId: ball.id });
+    } else if (o.kind === 'targetCircle') {
+      if (vin > 35 && isCoolReady(cool, o.id, t, 0.18)) {
+        events.push({ kind: 'target', id: o.targetId, bank: o.bank, x: o.x, y: o.y, ballId: ball.id });
+      }
     } else if (o.kind === 'post' && vin > 320 && isCoolReady(cool, o.id, t, 0.12)) {
       events.push({ kind: 'post', x: o.x, y: o.y, v: vin, ballId: ball.id });
+    }
+  }
+
+  // Dynamic kinematic capsules (e.g., Moby-Dick's moving surfaced white whale):
+  // surface velocity (vx, vy) is added at contact just like a moving flipper.
+  if (world.kinematicCapsules && world.kinematicCapsules.length > 0) {
+    for (let i = 0; i < world.kinematicCapsules.length; i++) {
+      const cap = world.kinematicCapsules[i];
+      if (!cap || !cap.active) continue;
+      const c = closestOnSeg(ball.x, ball.y, cap.a[0], cap.a[1], cap.b[0], cap.b[1]);
+      let dx = ball.x - c.x;
+      let dy = ball.y - c.y;
+      const d = Math.hypot(dx, dy);
+      const reach = br + cap.r;
+      if (d >= reach) continue;
+      if (d < 1e-6) {
+        dx = 0;
+        dy = -1;
+      } else {
+        dx /= d;
+        dy /= d;
+      }
+      const vx = cap.vx || 0;
+      const vy = cap.vy || 0;
+      const vin = resolveContact(ball, dx, dy, reach - d, cap.e ?? 0.56, vx, vy, cap.mu ?? 0.03);
+      if ((vin > 18 || Math.hypot(vx, vy) > 4) && isCoolReady(cool, cap.id, t, cap.cooldown ?? 0.24)) {
+        events.push({
+          kind: cap.eventKind || 'kinematicHit',
+          id: cap.id,
+          x: c.x,
+          y: c.y,
+          vx,
+          vy,
+          ballId: ball.id,
+        });
+      }
     }
   }
 
@@ -895,7 +948,13 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
   }
 
   // 2. Substep active balls & flipper sweep
-  const n = computeSubsteps(balls, world.flippers, STEP, fSpec ? fSpec.len : FLIP_LEN);
+  const n = computeSubsteps(
+    balls,
+    world.flippers,
+    STEP,
+    fSpec ? fSpec.len : FLIP_LEN,
+    world.kinematicCapsules,
+  );
   if (n > world.maxSubsteps) world.maxSubsteps = n;
   const dt = STEP / n;
   const g = world.gravity;

@@ -358,13 +358,39 @@ export function buildTableGeo(spec) {
   if (apronLeft.length > 3) curves.push({ pts: apronLeft, t: WALL_T, kind: 'apron' });
   if (apronRight.length > 3) curves.push({ pts: apronRight, t: WALL_T, kind: 'apron' });
   for (const p of spec.posts || []) {
+    if (Array.isArray(p)) {
+      circles.push({
+        x: p[0],
+        y: p[1],
+        r: p[2] ?? 8,
+        e: p[3] ?? 0.62,
+        kind: 'post',
+        id: p[4] || `tpost-${circles.length}`,
+      });
+    } else {
+      circles.push({
+        x: p.x,
+        y: p.y,
+        r: p.r ?? 8,
+        e: p.e ?? 0.62,
+        kind: 'post',
+        dynamic: !!p.dynamic,
+        id: p.id || `tpost-${circles.length}`,
+      });
+    }
+  }
+
+  // 8b. Circular targets (e.g., Moby-Dick's Doubloon on the mainmast)
+  for (const tc of spec.targetCircles || []) {
     circles.push({
-      x: p[0],
-      y: p[1],
-      r: p[2] ?? 8,
-      e: p[3] ?? 0.62,
-      kind: 'post',
-      id: `tpost-${circles.length}`,
+      x: tc.x,
+      y: tc.y,
+      r: tc.r ?? 14,
+      e: tc.e ?? 0.52,
+      kind: 'targetCircle',
+      targetId: tc.id,
+      bank: tc.bank,
+      id: `tc-${tc.id}`,
     });
   }
 

@@ -64,6 +64,21 @@ const TABLE_VOICES = Object.freeze({
     dropFreq: 523,
     fanfare: [523.25, 698.46, 880.0, 1046.5, 1396.91],
   }),
+  moby: Object.freeze({
+    lpFreq: 3150,
+    chimeNotes: [293.66, 349.23, 392.0, 440.0, 523.25, 587.33], // warm nautical D Dorian / sea-shanty
+    chimeType: 'triangle',
+    chimeHarmonic: 1.5,
+    bumperBase: 128,
+    bumperStep: 20,
+    bumperType: 'sine',
+    bumperOver: 'sine',
+    slingFreq: 184,
+    targetFreq: 523.25,
+    targetType: 'triangle',
+    dropFreq: 330,
+    fanfare: [293.66, 349.23, 440.0, 523.25, 587.33],
+  }),
 });
 
 export function createAudio(initialEnabled = true) {
@@ -203,6 +218,10 @@ export function createAudio(initialEnabled = true) {
       // Delicate music-box / celesta bell thump
       tone(base, 0.12, 'sine', 0.30, base * 0.72);
       tone(base * 3.0, 0.16, 'sine', 0.16, base * 2.98);
+    } else if (currentTable === 'moby') {
+      // Low ship-timber hull thump with calm pale-blue corposant harmonic shimmer
+      tone(base, 0.14, 'sine', 0.36, base * 0.62);
+      tone(base * 3.5, 0.15, 'sine', 0.12, base * 3.45);
     } else {
       // Warm wooden lantern drum thump
       tone(base, 0.13, v.bumperType, 0.40, base * 0.52);
@@ -246,6 +265,43 @@ export function createAudio(initialEnabled = true) {
     notes.forEach((f, i) => {
       tone(f, 0.32, 'sine', 0.18, null, i * 0.055);
     });
+  }
+
+  // Deep, quiet synthesised whale call when the white whale surfaces
+  function playWhaleSurface() {
+    tone(132, 0.72, 'sine', 0.16, 174);
+    tone(174, 0.68, 'sine', 0.12, 114, 0.42);
+    tone(264, 0.55, 'sine', 0.06, 228, 0.22);
+  }
+
+  // Soft ocean spray spout + low roll on whale sighting hit
+  function playWhaleSpout() {
+    noiseBurst(0.28, 620, 1180, 1.3, 0.16);
+    tone(174, 0.30, 'sine', 0.16, 232);
+  }
+
+  // Old brass ship's bell double strike for the Doubloon
+  function playShipBell() {
+    tone(587.33, 0.48, 'triangle', 0.20, 582);
+    tone(1174.66, 0.34, 'sine', 0.11, 1166);
+    tone(1567.98, 0.22, 'sine', 0.07, 1554);
+    tone(587.33, 0.54, 'triangle', 0.18, 582, 0.14);
+    tone(1174.66, 0.38, 'sine', 0.09, 1166, 0.14);
+  }
+
+  // Sea-shanty-like rising 3-note motif for Crow's Nest sightings
+  function playSightingMotif() {
+    const notes = [293.66, 349.23, 440.0];
+    notes.forEach((f, i) => {
+      tone(f, 0.24, 'triangle', 0.18, null, i * 0.085);
+      tone(f * 1.5, 0.16, 'sine', 0.07, null, i * 0.085);
+    });
+  }
+
+  // Low wooden ship-hull creak for rope/davits on Lower the Boats
+  function playWoodCreak() {
+    tone(118, 0.16, 'triangle', 0.16, 86);
+    noiseBurst(0.12, 420, 260, 2.2, 0.11);
   }
 
   function playSling() {
@@ -455,6 +511,21 @@ export function createAudio(initialEnabled = true) {
           break;
         case 'garden':
           playGarden();
+          break;
+        case 'whaleSurface':
+          playWhaleSurface();
+          break;
+        case 'whaleSpout':
+          playWhaleSpout();
+          break;
+        case 'shipBell':
+          playShipBell();
+          break;
+        case 'sighting':
+          playSightingMotif();
+          break;
+        case 'woodCreak':
+          playWoodCreak();
           break;
         default:
           break;

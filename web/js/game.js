@@ -65,6 +65,8 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       right: { a: flipRest, w: 0, up: false },
     },
     dropTargets: Object.create(null),
+    hiddenCircles: Object.create(null),
+    kinematicCapsules: null,
     scoopBusy: Object.create(null),
     cool: Object.create(null),
     time: 0,
@@ -232,6 +234,13 @@ function applyMissionTransition(game, res) {
       resetAliceSizes(game, true);
       const needed = Math.max(0, 2 - game.world.balls.length);
       if (needed > 0) game.queueMultiball(needed);
+    } else if (game.tableId === 'moby') {
+      // "The Chase - Third Day" finale: 2-ball with ~10 s saver & rising centre post (keeps whaleMultiball off so banked boat locks stay intact)
+      ts.multiball = true;
+      ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
+      ts.whaleWantSurface = true;
+      const needed = Math.max(0, 2 - game.world.balls.length);
+      if (needed > 0) game.queueMultiball(needed);
     }
   } else if (res.type === 'finaleJackpot') {
     game.addScore(res.jackpot);
@@ -376,6 +385,10 @@ function serveNextBall(game) {
     if ('cardSaveLit' in game.tableState) {
       game.tableState.cardSaveLit = false;
       game.tableState.cardSaveTimer = 0;
+    }
+    if ('gamSaveLit' in game.tableState) {
+      game.tableState.gamSaveLit = false;
+      game.tableState.gamSaveTimer = 0;
     }
     game.world.outlaneSaveLeft = false;
     game.world.outlaneSaveRight = false;

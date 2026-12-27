@@ -371,6 +371,87 @@ export const TABLE_MISSIONS = Object.freeze({
       match: (ev) => ev.kind === 'ramp' && (ev.id === 'mushroomShrink' || ev.id === 'mushroomGrow'),
     }),
   }),
+
+  moby: Object.freeze({
+    storyKey: 'story.moby',
+    modeStartScoop: 'whaleboats',
+    modeStartShot: 'scoop',
+    modeStartGoalKey: 'mission.moby.startMode',
+    finaleStartGoalKey: 'mission.moby.startFinale',
+    ranks: Object.freeze([
+      Object.freeze({
+        rank: 1,
+        titleKey: 'mission.moby.r1.title',
+        goalKey: 'mission.moby.r1.goal',
+        type: 'count',
+        target: 3, // hit the Spouter-Inn stand-up targets 3 times
+        reward: 450,
+        classicDuration: 68,
+        goalShots: Object.freeze(['standTargets']),
+        match: (ev) => ev.kind === 'target' && ev.bank === 'spouterInn',
+      }),
+      Object.freeze({
+        rank: 2,
+        titleKey: 'mission.moby.r2.title',
+        goalKey: 'mission.moby.r2.goal',
+        type: 'count',
+        target: 2,
+        reward: 650,
+        classicDuration: 64,
+        goalShots: Object.freeze(['mastheadRamp']),
+        match: (ev) => ev.kind === 'ramp' && ev.id === 'mastheadRamp',
+      }),
+      Object.freeze({
+        rank: 3,
+        titleKey: 'mission.moby.r3.title',
+        goalKey: 'mission.moby.r3.goal',
+        type: 'combo',
+        comboWindow: 12, // 2 gam orbits within 12 s
+        target: 2,
+        reward: 800,
+        classicDuration: 64,
+        goalShots: Object.freeze(['orbits']),
+        match: (ev) => ev.kind === 'orbit',
+      }),
+      Object.freeze({
+        rank: 4,
+        titleKey: 'mission.moby.r4.title',
+        goalKey: 'mission.moby.r4.goal',
+        type: 'alternate',
+        distinctKey: (ev) => String(ev.index), // all 3 corposant bumpers
+        comboWindow: 20, // within 20 s in Classic; any time in Calm
+        classicComboOnly: true,
+        target: 3,
+        reward: 950,
+        classicDuration: 60,
+        goalShots: Object.freeze(['bumpers']),
+        match: (ev) => ev.kind === 'bumper',
+      }),
+      Object.freeze({
+        rank: 5,
+        titleKey: 'mission.moby.r5.title',
+        goalKey: 'mission.moby.r5.goal',
+        type: 'count',
+        target: 3,
+        reward: 1100,
+        classicDuration: 64,
+        goalShots: Object.freeze(['whale']),
+        match: (ev) => ev.kind === 'whaleHit',
+      }),
+    ]),
+    finale: Object.freeze({
+      titleKey: 'mission.moby.finale.title',
+      goalKey: 'mission.moby.finale.goal',
+      summaryKey: 'label.mobyFinaleSummary',
+      summaryKeyOne: 'label.mobyFinaleSummaryOne',
+      jackpotBase: 2000,
+      classicDuration: FINALE_CLASSIC_DURATION,
+      calmMaxJackpots: FINALE_CALM_JACKPOTS,
+      goalShots: Object.freeze(['whale', 'doubloon']),
+      match: (ev) =>
+        ev.kind === 'whaleHit' || (ev.kind === 'target' && ev.id === 'doubloon'),
+    }),
+  }),
 });
 
 export function getMissionDef(tableId) {
@@ -555,6 +636,7 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
     if (ms.comboTimer === 0) {
       ms.progress = 0;
       ms.comboTimer = null;
+      ms.hitKeys = [];
     }
   }
 
@@ -664,7 +746,12 @@ export function handleMissionEvent(ms, ev) {
     ms.hintTimer = 0;
     ms.hintActive = false;
 
-    if (rank.comboWindow > 0 && ms.progress < ms.target && !(rank.tieToShrink && ms.mode === 'calm')) {
+    if (
+      rank.comboWindow > 0 &&
+      ms.progress < ms.target &&
+      !(rank.tieToShrink && ms.mode === 'calm') &&
+      !(rank.classicComboOnly && ms.mode !== 'classic')
+    ) {
       ms.comboTimer = rank.comboWindow;
     }
 
