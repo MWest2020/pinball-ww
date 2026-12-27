@@ -16,6 +16,11 @@ import {
   FLIP_REST,
   FLIP_UP,
   FLIP_R0,
+  FLIP_OMEGA_UP,
+  FLIP_ALPHA_UP,
+  FLIP_OMEGA_DOWN,
+  FLIP_ALPHA_DOWN,
+  FLIP_TRANSFER,
   OUT_GUIDE_X,
   mirrorX,
   mirrorPt,
@@ -223,8 +228,8 @@ export function buildTableGeo(spec) {
     id: 'shooter-gate',
   };
 
-  // 6. Lower playfield (per-table distinct inlane length, slingshot angle & shape)
-  const inl = {
+  // 6. Lower playfield (per-table distinct inlane length/curve, optional left/right asymmetry, slingshot angle & shape)
+  const inlBase = {
     topY: 690,
     midY: 813,
     endX: 137,
@@ -232,7 +237,7 @@ export function buildTableGeo(spec) {
     curved: false,
     ...(spec.inlane || {}),
   };
-  const slSpec = {
+  const slBase = {
     a: SLING_LEFT.a,
     b: SLING_LEFT.b,
     c: SLING_LEFT.c,
@@ -242,8 +247,19 @@ export function buildTableGeo(spec) {
   };
 
   const slings = [];
+  const inlanesBySide = {};
   for (const side of ['left', 'right']) {
     const m = side === 'left' ? (p) => p : mirrorPt;
+    const inl = inlBase[side] ? { ...inlBase, ...inlBase[side] } : inlBase;
+    const slSpec = slBase[side] ? { ...slBase, ...slBase[side] } : slBase;
+    inlanesBySide[side] = {
+      topY: inl.topY,
+      midY: inl.midY,
+      endX: inl.endX,
+      endY: inl.endY,
+      curved: !!inl.curved,
+      outX: inl.outX ?? OUT_GUIDE_X,
+    };
 
     // Outlane divider post & inlane feed rail: narrow outlane (x~60-61, uniform t so zero pinch at dMid)
     // and low-e post (~0.34); feeds ball smoothly onto flipper at t~0.1 with >= 4 u gap to pivot
@@ -286,7 +302,7 @@ export function buildTableGeo(spec) {
     const sb = m(slSpec.b);
     const sc = m(slSpec.c);
     if (slSpec.rounded) {
-      // Soft rounded elbow on outer slingshot corner (Tide Garden)
+      // Soft rounded elbow on outer slingshot corner
       const abMid = m([slSpec.b[0], slSpec.b[1] - 14]);
       const bcMid = m([slSpec.b[0] + 16, slSpec.b[1] + 9]);
       addSeg(sa, abMid, 'slingWall', { t: 5.5, e: 0.48 });
@@ -453,6 +469,12 @@ export function buildTableGeo(spec) {
   const fSpecRaw = spec.flippers || {};
   const flipPivotX = fSpecRaw.pivotX ?? PIVOTS.left.x;
   const flipPivotY = fSpecRaw.pivotY ?? PIVOTS.left.y;
+  const flipOmegaUp = fSpecRaw.omegaUp ?? FLIP_OMEGA_UP;
+  const flipAlphaUp = fSpecRaw.alphaUp ?? Math.round(FLIP_ALPHA_UP * (flipOmegaUp / FLIP_OMEGA_UP));
+  const flipOmegaDown = fSpecRaw.omegaDown ?? FLIP_OMEGA_DOWN;
+  const flipAlphaDown = fSpecRaw.alphaDown ?? FLIP_ALPHA_DOWN;
+  const flipTransfer = fSpecRaw.transfer ?? FLIP_TRANSFER;
+  const flipStrength = Math.round(((flipOmegaUp * flipTransfer) / (FLIP_OMEGA_UP * FLIP_TRANSFER)) * 1000) / 1000;
   const flippers = Object.freeze({
     pivots: Object.freeze({
       left: Object.freeze({ x: flipPivotX, y: flipPivotY }),
@@ -461,6 +483,12 @@ export function buildTableGeo(spec) {
     len: fSpecRaw.len ?? FLIP_LEN,
     rest: fSpecRaw.rest ?? FLIP_REST,
     up: fSpecRaw.up ?? FLIP_UP,
+    omegaUp: flipOmegaUp,
+    alphaUp: flipAlphaUp,
+    omegaDown: flipOmegaDown,
+    alphaDown: flipAlphaDown,
+    transfer: flipTransfer,
+    strength: flipStrength,
   });
 
   return {
@@ -481,9 +509,13 @@ export function buildTableGeo(spec) {
     flippers,
     apronLeft,
     apronRight,
+    inlaneLeft: Object.freeze(inlanesBySide.left),
+    inlaneRight: Object.freeze(inlanesBySide.right),
     hasLeftKickbackLane: !!(spec.apron && spec.apron.leftKickbackLane),
-    outX: inl.outX ?? OUT_GUIDE_X,
-    outpostY: inl.topY,
+    hasCentrePost: circles.some((c) => c.id === 'centre-post'),
+    outX: inlanesBySide.left.outX,
+    outpostY: inlanesBySide.left.topY,
+    outpostRightY: inlanesBySide.right.topY,
   };
 }
 

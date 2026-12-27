@@ -162,7 +162,7 @@ function makeRailwayRampPts() {
   // climbs smoothly clear of bumpers (x>=216) and top lanes (x>=182) to [156, 214],
   // sweeps around the upper trestle arch [156, 162] -> [106, 168] -> [104, 236],
   // and returns cleanly down [104, 236] -> [104, 378] -> [102, 520] -> [98, 658] into the left inlane.
-  const up = sampleCubic([180, 434], [170, 358], [160, 284], [156, 214], 10);
+  const up = sampleCubic([186, 434], [174, 358], [162, 284], [156, 214], 10);
   const arch = sampleCubic([156, 214], [156, 162], [106, 168], [104, 236], 12);
   const down = sampleCubic([104, 236], [104, 378], [102, 520], [98, 658], 12);
   return [...up, ...arch.slice(1), ...down.slice(1)];
@@ -226,32 +226,32 @@ export const EIGHTY_TABLE = {
       y1: 214,
       sensorY: 194,
     },
-    // Own distinct lower third (unique pivotX, pivotY, len, rest, up vs all 5 other tables)
-    flippers: { pivotX: 146.4, pivotY: 866, len: 91.9, rest: 0.50, up: -0.43 },
-    // Straight brass-railway-track inlanes; >= 31 u outlane channel (62.8 - 2.8 - 28 = 32.0 u; post 31.3 u)
-    inlane: { topY: 657, midY: 806, endX: 137.9, endY: 848, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
-    // Reform-Club green & brass slingshots
-    sling: { a: [122, 668], b: [122, 746], c: [159, 776], upTilt: 0.90, rounded: false },
-    // Stepped Victorian railway-ticket & Reform-Club apron
-    apron: { leftPts: [[22, 844], [64, 898], [122, 944], [176, 980]] },
+    // Short quick race-against-time flippers: narrow gap, fast snappy solenoid (omegaUp=43)
+    flippers: { pivotX: 158, pivotY: 864, len: 82.0, rest: 0.49, up: -0.44, omegaUp: 43, alphaUp: 8200, transfer: 0.54 },
+    // Straight brass-railway-track inlanes feeding inward to the narrow pivot stance; >= 31 u outlane channel
+    inlane: { topY: 658, midY: 806, endX: 149, endY: 846, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
+    // Short compact rounded railway-buffer slingshots (c=[156,766] stays cleanly behind/above pivot!)
+    sling: { a: [120, 682], b: [120, 738], c: [156, 766], upTilt: 0.90, rounded: true },
+    // 3-stepped Victorian luggage-trunk & Reform-Club apron
+    apron: { leftPts: [[22, 838], [62, 876], [108, 938], [182, 980]] },
     // Aimable Left Steamer Orbit & Right Date-Line Lane inner guide walls + outer railway-buffer deflectors
     walls: [
       // Left Steamer Orbit flared entrance inner wall
       { a: [92, 336], b: [82, 274], kind: 'guide', t: 5.0, e: 0.24, mu: 0.004 },
       // Right Date-Line Lane entrance inner wall
-      { a: [430, 224], b: [426, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
+      { a: [426, 224], b: [420, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
       // Outer-wall railway-buffer deflectors above outlanes
-      { a: [22, 568], b: [59.2, 602], kind: 'guide', t: 4.0, e: 0.23 },
-      { a: [59.2, 602], b: [22, 639], kind: 'guide', t: 4.0, e: 0.40 },
-      { a: [486, 568], b: [448.8, 602], kind: 'guide', t: 4.0, e: 0.23 },
-      { a: [448.8, 602], b: [486, 639], kind: 'guide', t: 4.0, e: 0.40 },
+      { a: [22, 568], b: [43.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
+      { a: [43.0, 602], b: [22, 639], kind: 'guide', t: 4.0, e: 0.44 },
+      { a: [486, 568], b: [465.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
+      { a: [465.0, 602], b: [486, 639], kind: 'guide', t: 4.0, e: 0.44 },
     ],
     curves: [
       // Left Steamer Orbit inner arch curve
       { pts: sampleArc(ARCH.cx, ARCH.cy, 198, Math.PI, Math.PI * 1.19, 12), t: 5.0, e: 0.20, mu: 0.004 },
       // Right Date-Line Lane inner arch curve
       {
-        pts: sampleCubic([418, 148], [427, 170], [430, 196], [430, 224], 8),
+        pts: sampleCubic([418, 148], [425, 170], [426, 196], [426, 224], 8),
         t: 4.8,
         e: 0.20,
         mu: 0.004,
@@ -261,7 +261,7 @@ export const EIGHTY_TABLE = {
       [92, 336, 5.5, 0.34, 'steamer-left-mouth'],
       [116.3, 162.7, 5.0, 0.30, 'steamer-left-top'],
       [418, 148, 5.0, 0.30, 'dateline-right-top'],
-      [426, 304, 5.5, 0.34, 'dateline-right-mouth'],
+      [420, 304, 5.5, 0.34, 'dateline-right-mouth'],
     ],
     // 3 Paddle-Wheel / Steam-Vent Pop Bumpers (clear of top lanes, Railway Ramp, and orbits)
     bumpers: [
@@ -304,7 +304,7 @@ export const EIGHTY_TABLE = {
       {
         id: 'railwayRamp',
         pts: makeRailwayRampPts(),
-        halfWidth: 27,
+        halfWidth: 28,
         apex: 0.34,
         minSpeed: 165,
         returnSpeed: 540,

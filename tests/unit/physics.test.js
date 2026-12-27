@@ -139,36 +139,49 @@ test('cradle: ball dropped onto a raised still flipper comes to rest within 2 s'
   }
 });
 
-test('dead-flipper catch: ball dropped onto a lowered still flipper loses most of its speed', () => {
-  const game = createGame('tide', 'classic', { seed: 11 });
-  const b = game.world.balls[0];
-  game.world.plungerBall = null;
-  game.phase = 'playing';
-  const fSpec = game.world.geo.flippers;
-  game.world.flippers.left.a = fSpec.rest;
+test('dead-flipper catch: ball dropped at 440 u/s onto a lowered still flipper loses > 55% of its speed (<= 200 u/s out)', () => {
+  for (const tableId of ['lantern', 'tide', 'atlas', 'alice', 'moby', 'eighty']) {
+    const game = createGame(tableId, 'classic', { seed: 11 });
+    const b = game.world.balls[0];
+    game.world.plungerBall = null;
+    game.phase = 'playing';
+    const fSpec = game.world.geo.flippers;
+    game.world.flippers.left.a = fSpec.rest;
 
-  const L = flipperLine('left', fSpec.rest, fSpec);
-  b.x = L.p.x + (L.q.x - L.p.x) * 0.45;
-  b.y = L.p.y - 24;
-  b.vx = 0;
-  b.vy = 520;
-  b.gate = true;
+    const L = flipperLine('left', fSpec.rest, fSpec);
+    const tPos = 0.45;
+    const rr = L.r0 + (L.r1 - L.r0) * tPos;
+    b.x = L.p.x + (L.q.x - L.p.x) * tPos;
+    b.y = L.p.y + (L.q.y - L.p.y) * tPos - (R + rr + 3);
+    b.vx = 0;
+    b.vy = 440;
+    b.gate = true;
 
-  let hit = false;
-  let postBounceVy = 0;
-  for (let i = 0; i < 40; i++) {
-    stepFixed(game, { left: false, right: false, pull: false });
-    if (!hit && b.vy < 400) {
-      hit = true;
-      postBounceVy = Math.abs(b.vy);
-      break;
+    let hitStep = -1;
+    let inSpeed = 0;
+    let outSpeed = 0;
+    for (let i = 0; i < 40; i++) {
+      const vBefore = Math.hypot(b.vx, b.vy);
+      stepFixed(game, { left: false, right: false, pull: false });
+      const vNow = Math.hypot(b.vx, b.vy);
+      if (hitStep < 0 && vNow < vBefore - 50) {
+        hitStep = i;
+        inSpeed = vBefore;
+      }
+      if (hitStep >= 0 && i === hitStep + 5) {
+        outSpeed = vNow;
+        break;
+      }
     }
+    assert.ok(hitStep >= 0, `${tableId}: ball should contact the lowered flipper`);
+    assert.ok(inSpeed >= 435, `${tableId}: expected ~440 u/s impact speed, got ${inSpeed.toFixed(1)}`);
+    assert.ok(
+      outSpeed <= 200,
+      `${tableId}: dead flipper must absorb >55% of 440 u/s drop (<= 200 u/s out), got ${outSpeed.toFixed(1)} u/s`,
+    );
+    const loss = 1 - outSpeed / inSpeed;
+    assert.ok(loss > 0.55, `${tableId}: expected >55% speed loss on dead-flipper catch, got ${(loss * 100).toFixed(1)}%`);
   }
-  assert.ok(hit, 'Ball should contact the lowered flipper');
-  assert.ok(
-    postBounceVy < 260,
-    `Expected dead flipper to absorb most bounce speed, got |vy|=${postBounceVy.toFixed(1)}`,
-  );
 });
 
 test('aiming by contact point: base shot vs tip shot produce distinct angles and tip hits harder', () => {
