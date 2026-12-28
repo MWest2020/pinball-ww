@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#111d30" />
     <meta name="robots" content="noindex, nofollow" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="description" content="Calm, ad-free pinball for all ages by Westerweel Works." />
     <title>Stillwater Pinball</title>
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -156,8 +157,45 @@
               <button id="btn-lang-nl" type="button" class="segmented__btn">Nederlands</button>
             </div>
           </div>
+          <div id="settings-full-row" class="setting-row is-hidden">
+            <span id="settings-full-label" class="setting-row__label">Full version</span>
+            <button id="btn-settings-full" type="button" class="btn-secondary setting-row__action">Unlock</button>
+            <span id="settings-full-open" class="setting-row__value is-hidden">Open</span>
+          </div>
           <div class="modal-stack">
             <button id="btn-settings-close" type="button" class="btn-primary">Done</button>
+          </div>
+        </div>
+
+        <div id="unlock-modal" class="modal-card is-hidden">
+          <h2 id="unlock-title" class="modal-card__title">Full version</h2>
+          <p id="unlock-body" class="modal-card__story"></p>
+          <p id="unlock-status" class="unlock-status is-hidden" aria-live="polite"></p>
+          <div id="unlock-actions" class="modal-stack">
+            <button id="btn-unlock-buy" type="button" class="btn-primary">For parents: buy the full version</button>
+            <button id="btn-unlock-restore" type="button" class="btn-secondary">Restore purchase</button>
+            <button id="btn-unlock-code" type="button" class="btn-secondary">I have a code</button>
+          </div>
+          <form id="unlock-code-box" class="unlock-code is-hidden" autocomplete="off">
+            <label id="unlock-code-label" for="unlock-code-input" class="unlock-code__label">Your code</label>
+            <textarea id="unlock-code-input" class="unlock-code__input" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="BZB1.…"></textarea>
+            <button id="btn-unlock-code-submit" type="submit" class="btn-primary">Unlock</button>
+          </form>
+          <div class="modal-stack">
+            <button id="btn-unlock-close" type="button" class="btn-ghost">Later</button>
+          </div>
+        </div>
+
+        <div id="gate-modal" class="modal-card is-hidden">
+          <h2 id="gate-title" class="modal-card__title">For parents</h2>
+          <form id="gate-form" class="unlock-code" autocomplete="off">
+            <label id="gate-question" for="gate-input" class="unlock-code__label"></label>
+            <input id="gate-input" class="unlock-code__input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" />
+            <p id="gate-hint" class="unlock-status"></p>
+            <button id="btn-gate-ok" type="submit" class="btn-primary">OK</button>
+          </form>
+          <div class="modal-stack">
+            <button id="btn-gate-cancel" type="button" class="btn-ghost">Cancel</button>
           </div>
         </div>
 

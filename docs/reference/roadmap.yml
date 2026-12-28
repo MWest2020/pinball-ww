@@ -76,3 +76,11 @@ items:
     title: Store builds (Android first), pay once, no ads
     status: todo
     blocked_by: feel-and-tables
+  - id: store-prep
+    title: "Store prep: Capacitor wrapper (Android, iOS project), free part plus one-time unlock (Play product full_unlock or a BZB1 code, offline), parental gate, signed internal-test APK"
+    status: done
+    evidence: "branch store-prep: tests/unit/store-gate.test.js (15 tests), docs/reference/store-prep.md, docs/how-to/android.md; APK work.westerweel.pinball versionCode 1 signed with the new upload key (apksigner verify)"
+  - id: store-release
+    title: "Store release: name, Play Console app, product full_unlock, listing, screenshots, Data safety, internal track (docs/reference/store-prep.md, Mark's list)"
+    status: todo
+    blocked_by: mark
