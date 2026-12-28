@@ -355,7 +355,7 @@ test('R8b #3: Cheshire Branch lane & Move Down Tea-Party Spinner mechanics, upwa
   g.tableEntry.onEvent(g, upBranch, (p) => g.addScore(p), () => {});
   assert.equal(upBranch.rejected, undefined);
   assert.equal(g.tableState.branchHits, 1);
-  assert.ok(g.score >= scoreBeforeBranch + 480);
+  assert.ok(g.score >= scoreBeforeBranch + 260);
   assert.ok(g.tableState.cheshireTimer >= CHESHIRE_DURATION - 0.1, 'Cheshire Branch must summon the Cheshire Cat & Grin');
 
   // 2. Passive downward pass through teaSpinner must be rejected; upward pass spins & awards bonus every 3 spins

@@ -223,16 +223,16 @@ export const ALICE_TABLE = {
       y1: 212,
       sensorY: 194,
     },
-    // Playful Wonderland flippers with crisp solenoid & balanced gap (~36.9 u, passes r=17 with >= 2.9 u spare) + earned save
-    flippers: { pivotX: 148, pivotY: 868, len: 94.5, rest: 0.53, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.565 },
+    // Slightly longer playful flippers with balanced gap (~39 u, passes r=17 cleanly) + earned save
+    flippers: { pivotX: 148, pivotY: 868, len: 93.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.55 },
     // Upper-left flipper by the Cheshire tree (driven by left button) feeding Cheshire's Branch, Tea-Party Spinner & Rabbit Hole!
     extraFlippers: [
       {
         id: 'upperLeft',
         side: 'left',
-        pivot: { x: 38, y: 438 },
-        length: 56,
-        rest: 0.72,
+        pivot: { x: 36, y: 446 },
+        length: 42,
+        rest: 0.86,
         up: -0.44,
         strength: 1.06,
       },
@@ -264,7 +264,7 @@ export const ALICE_TABLE = {
       { a: LITTLE_DOOR.leftFunnel, b: LITTLE_DOOR.leftPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
       { a: LITTLE_DOOR.rightFunnel, b: LITTLE_DOOR.rightPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
       // Smooth left-wall feed rail ending cleanly above upper-left flipper pivot (zero overhang; never wedges r=17!)
-      { a: [24, 396], b: [34, 426], kind: 'guide', t: 3.5, e: 0.10, mu: 0.06 },
+      { a: [24, 420], b: [32, 438], kind: 'guide', t: 3.5, e: 0.10, mu: 0.06 },
       // Asymmetric outer-wall hedge deflectors: higher above the long left outlane (topY=638), lower above short right outlane (topY=694)
       { a: [22, 534], b: [68.0, 562], kind: 'guide', t: 4.0, e: 0.22 },
       { a: [68.0, 562], b: [22, 620], kind: 'guide', t: 4.0, e: 0.52 },
@@ -280,15 +280,15 @@ export const ALICE_TABLE = {
     ],
     // 3 rose-garden bumpers cleanly ABOVE the mushroom cap crest (y<=292 vs ramp top rail y>=316; >= 40 u apart for r=17!)
     bumpers: [
-      { x: 174, y: 272, r: 18, kick: 760 },
-      { x: 254, y: 274, r: 18, kick: 760 },
-      { x: 334, y: 272, r: 18, kick: 760 },
+      { x: 174, y: 272, r: 18, kick: 720 },
+      { x: 254, y: 274, r: 18, kick: 720 },
+      { x: 334, y: 272, r: 18, kick: 700 },
     ],
-    // Hopping White Rabbit stand-up target: 3 positions REALLY APART (>= 185 u apart, clear of orbits, bumpers & upper flipper!)
+    // Hopping White Rabbit stand-up target: 3 positions REALLY APART (>= 165 u apart, clear of orbits, bumpers & upper flipper!)
     standTargets: [
-      { id: 'WR0', bank: 'whiteRabbit', a: [392, 276], b: [412, 310] },
-      { id: 'WR1', bank: 'whiteRabbit', a: [94, 206], b: [112, 232] },
-      { id: 'WR2', bank: 'whiteRabbit', a: [388, 578], b: [406, 608] },
+      { id: 'WR0', bank: 'whiteRabbit', a: [35, 342], b: [35, 380] },
+      { id: 'WR1', bank: 'whiteRabbit', a: [106, 204], b: [124, 228] },
+      { id: 'WR2', bank: 'whiteRabbit', a: [392, 276], b: [412, 310] },
     ],
     // 5 Card-Guard drop targets on the right wall (each drops to paint a rose insert red; clear of right orbit!)
     dropTargets: [
@@ -911,7 +911,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       return;
     }
     ts.branchHits++;
-    const pts = scoreHit(480);
+    const pts = scoreHit(260);
     emitLabel('label.cheshireBranch', pts, 146, 260, ts.rabbitMultiball);
     game.frameEvents.push({ kind: 'chime', step: 4 });
     // Summon/refresh the Cheshire Cat at the tree & activate the Cheshire Grin target!
@@ -929,10 +929,10 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     }
     ts.teaSpinnerHits++;
     ts.teaSpinnerVel = Math.min(48, ts.teaSpinnerVel + Math.max(12, (ev.speed || 420) * 0.036));
-    const pts = scoreHit(190 + Math.min(240, Math.round((ev.speed || 420) * 0.22)));
+    const pts = scoreHit(95 + Math.min(110, Math.round((ev.speed || 420) * 0.11)));
     game.frameEvents.push({ kind: 'teaClink' });
     if (ts.teaSpinnerHits % 3 === 0) {
-      const bonus = scoreHit(420);
+      const bonus = scoreHit(220);
       emitLabel('label.moveDown', pts + bonus, 108, 304, true);
       enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.teaparty' });
     } else {

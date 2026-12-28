@@ -259,7 +259,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence',
         target: 2,
         reward: 850,
-        classicDuration: 58,
+        classicDuration: 68,
         goalShots: Object.freeze(['standTargets', 'rabbitHole']),
         steps: Object.freeze([
           Object.freeze({
@@ -268,7 +268,9 @@ export const TABLE_MISSIONS = Object.freeze({
           }),
           Object.freeze({
             goalShots: Object.freeze(['rabbitHole']),
-            match: (ev) => ev.kind === 'scoop' && ev.id === 'rabbitHole',
+            match: (ev) =>
+              (ev.kind === 'scoop' && ev.id === 'rabbitHole') ||
+              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
           }),
         ]),
       }),
@@ -281,7 +283,7 @@ export const TABLE_MISSIONS = Object.freeze({
         tieToShrink: true,
         target: 2,
         reward: 1100,
-        classicDuration: 62,
+        classicDuration: 70,
         goalShots: Object.freeze(['mushroomShrink', 'littleDoor']),
         steps: Object.freeze([
           Object.freeze({
@@ -302,7 +304,7 @@ export const TABLE_MISSIONS = Object.freeze({
         comboWindow: 12, // 2 orbits (or Cheshire's Branch / Tea-Party Spinner) within 12 s ("everybody has won")
         target: 2,
         reward: 1300,
-        classicDuration: 58,
+        classicDuration: 68,
         goalShots: Object.freeze(['orbits', 'cheshireBranch', 'teaSpinner']),
         match: (ev) =>
           ev.kind === 'orbit' ||
@@ -360,13 +362,15 @@ export const TABLE_MISSIONS = Object.freeze({
             goalShots: Object.freeze(['orbits', 'cheshireBranch']),
             match: (ev) =>
               ev.kind === 'orbit' ||
-              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
+              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
+              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
           }),
           Object.freeze({
             goalShots: Object.freeze(['orbits', 'cheshireBranch']),
             match: (ev) =>
               ev.kind === 'orbit' ||
-              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
+              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
+              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
           }),
         ]),
       }),
