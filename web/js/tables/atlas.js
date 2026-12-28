@@ -133,20 +133,20 @@ export const ATLAS_TABLE = {
       y1: 196,
       sensorY: 176,
     },
-    // Precision snappy strong flippers (fast 25 ms stroke, steepest rest angle, classic precision gap)
-    flippers: { pivotX: 149, pivotY: 866, len: 87.0, rest: 0.61, up: -0.39, omegaUp: 43, alphaUp: 7400, transfer: 0.49 },
+    // Precision snappy strong flippers (fast 25 ms stroke, steepest rest angle among classics, 54.9 u resting gap, 30.0 u horizGap)
+    flippers: { pivotX: 152.0, pivotY: 866, len: 87.0, rest: 0.542, up: -0.37, omegaUp: 43, alphaUp: 7600, transfer: 0.486 },
     // Longest straight inlanes, >= 31 u outlane channel (63.2 - 2.8 - 28 = 32.4 u; post 31.6 u), tall steep slings, dedicated left kickback lane
-    inlane: { topY: 620, midY: 792, endX: 140, endY: 848, curved: false, outX: 62.6, guideT: 2.8, postR: 3.6, postE: 0.20 },
-    sling: { a: [118, 634], b: [118, 750], c: [162, 778], upTilt: 0.80, rounded: false },
+    inlane: { topY: 620, midY: 792, endX: 143.0, endY: 848, curved: false, outX: 62.6, guideT: 2.8, postR: 3.6, postE: 0.20 },
+    sling: { a: [118, 634], b: [118, 750], c: [165.0, 778], upTilt: 0.80, rounded: false },
     apron: { leftPts: [[22, 836], [116, 898], [184, 980]], leftKickbackLane: true },
     // True LONG orbit lane: funnelled left entry + inner wall arc r ~ 200 concentric with top arch + angled outer-wall deflectors
     walls: [
       { a: [110, 356], b: [80, 274], kind: 'guide', t: 5.5, e: 0.32, mu: 0.005 },
       { a: [434, 210], b: [426, 294], kind: 'guide', t: 5.5, e: 0.32, mu: 0.005 },
-      { a: [22, 526], b: [55.0, 558], kind: 'guide', t: 4, e: 0.30 },
-      { a: [55.0, 558], b: [22, 606], kind: 'guide', t: 4, e: 0.54 },
-      { a: [486, 526], b: [453.0, 558], kind: 'guide', t: 4, e: 0.30 },
-      { a: [453.0, 558], b: [486, 606], kind: 'guide', t: 4, e: 0.54 },
+      { a: [22, 526], b: [51.0, 558], kind: 'guide', t: 4, e: 0.30 },
+      { a: [51.0, 558], b: [22, 606], kind: 'guide', t: 4, e: 0.54 },
+      { a: [486, 526], b: [457.0, 558], kind: 'guide', t: 4, e: 0.30 },
+      { a: [457.0, 558], b: [486, 606], kind: 'guide', t: 4, e: 0.54 },
     ],
     curves: [
       // Left inner orbit arc r = 200 around ARCH(280, 274), stopping at 216 deg (118.2, 156.4) for >= 42 u clearance
@@ -185,7 +185,7 @@ export const ATLAS_TABLE = {
       {
         id: 'telescope',
         x: 254,
-        y: 530,
+        y: 542,
         r: 22,
         holdTime: 6.0, // waits for player flipper press; safety auto-fire after 6 s
         aimMin: -2.48, // sweeps across Orrery Ramp, upper observatory, and short steep Comet Ramp
@@ -385,7 +385,7 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
   } else if (ev.kind === 'orbit') {
     ts.constellationLines++;
     ts.cometGateLit = true; // completing a constellation line lights the outlane comet gate briefly (one use)
-    ts.cometGateTimer = 3.2;
+    ts.cometGateTimer = 2.2;
     if (ts.constellationLines >= 5) {
       // Constellation Complete -> Observatory Star Jackpot!
       const jackpot = ts.jackpotValue;

@@ -147,14 +147,14 @@ export const ALICE_TABLE = {
       y1: 212,
       sensorY: 194,
     },
-    // Slightly longer playful flippers with balanced gap (~39 u, passes r=17 cleanly) + earned save
-    flippers: { pivotX: 148, pivotY: 868, len: 93.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.544 },
+    // Slightly longer playful flippers with balanced gap (~46.7 u rest, passes r=17 cleanly) + earned save
+    flippers: { pivotX: 150.2, pivotY: 868, len: 93.0, rest: 0.525, up: -0.44, omegaUp: 36, alphaUp: 6200, transfer: 0.544 },
     // Asymmetric Wonderland lower third: single LONG straight outlane on the LEFT (topY=638), short curved inlane on the RIGHT (topY=694);
     // wide outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
     inlane: {
       topY: 638,
       midY: 812,
-      endX: 139,
+      endX: 141.2,
       endY: 850,
       curved: false,
       right: { topY: 694, curved: true },
@@ -163,8 +163,8 @@ export const ALICE_TABLE = {
       postR: 3.5,
       postE: 0.14,
     },
-    // Plump rounded rose-bush slingshots (outer edge at 120-5.5=114.5 -> 43 u wide inlane for r=17!; c=[156,774] clears flipper crook cleanly!)
-    sling: { a: [120, 682], b: [120, 748], c: [156, 774], upTilt: 1.02, rounded: true },
+    // Plump rounded rose-bush slingshots (outer edge at 120-5.5=114.5 -> 43 u wide inlane for r=17!; c=[158.2,774] clears flipper crook cleanly!)
+    sling: { a: [120, 682], b: [120, 748], c: [158.2, 774], upTilt: 1.02, rounded: true },
     apron: { leftPts: sampleCubic([22, 858], [74, 926], [124, 956], [174, 980], 8) },
     // Garden alcove walls + short flush flared funnel cheeks + asymmetric outer-wall hedge deflectors above outlanes
     walls: [
@@ -176,10 +176,10 @@ export const ALICE_TABLE = {
       { a: LITTLE_DOOR.leftFunnel, b: LITTLE_DOOR.leftPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
       { a: LITTLE_DOOR.rightFunnel, b: LITTLE_DOOR.rightPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
       // Asymmetric outer-wall hedge deflectors: higher above the long left outlane (topY=638), lower above short right outlane (topY=694)
-      { a: [22, 534], b: [68.0, 562], kind: 'guide', t: 4.0, e: 0.22 },
-      { a: [68.0, 562], b: [22, 620], kind: 'guide', t: 4.0, e: 0.52 },
-      { a: [486, 588], b: [448.0, 620], kind: 'guide', t: 4.0, e: 0.22 },
-      { a: [448.0, 620], b: [486, 652], kind: 'guide', t: 4.0, e: 0.46 },
+      { a: [22, 534], b: [72.0, 562], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [72.0, 562], b: [22, 620], kind: 'guide', t: 4.0, e: 0.52 },
+      { a: [486, 588], b: [440.0, 620], kind: 'guide', t: 4.0, e: 0.22 },
+      { a: [440.0, 620], b: [486, 652], kind: 'guide', t: 4.0, e: 0.46 },
     ],
     // Two Little Door posts (r=4.0, 34.4 u apart -> 26.4 u clear gap: passes r=10, blocks r=14 & r=17!) + funnel tips
     posts: [
