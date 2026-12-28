@@ -9,10 +9,12 @@
 // and rising Finale centre post. Zero per-frame gradients or shadowBlur (all glows via pre-rendered sprites).
 
 import { W, H, XL, LANE_X, XC } from '../physics.js';
+import { drawApronCameo } from './common.js';
 import {
   WHALE_HALF_LEN,
   WHALE_RADIUS,
   WHALE_LANE,
+  WHALE_SURFACE_TIME,
   GAM_SHIPS,
   DOUBLOON_TARGET,
   CENTRE_POST,
@@ -84,59 +86,93 @@ export function drawMobyCabinetFrame(g, bounds, pal) {
   }
 }
 
-/** Draw mid-tone sunlit dawn Atlantic playfield backdrop: warm peach-gold dawn sky to sea-glass and slate-teal below. */
-export function drawMobyStaticBackdrop(g, def, imgRec) {
-  const pal = def.palette;
+/** Draw cover-fitted marine oil painting inside W x H playfield. */
+function drawCoverImage(g, img, alpha = 1) {
+  if (!img) return;
+  const iw = img.naturalWidth || W;
+  const ih = img.naturalHeight || H;
+  const scale = Math.max(W / iw, H / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  g.save();
+  g.globalAlpha = alpha;
+  g.drawImage(img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
+  g.restore();
+}
 
-  // Mid-tone sunlit dawn Atlantic fallback gradient matching field-moby.webp
-  const baseGrad = g.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#dfc59e');
-  baseGrad.addColorStop(0.24, '#b8bd9f');
-  baseGrad.addColorStop(0.52, '#789c97');
-  baseGrad.addColorStop(0.80, '#557b80');
-  baseGrad.addColorStop(1, '#3b5c64');
-  g.fillStyle = baseGrad;
+/**
+ * Draw Moby-Dick's progressive whaling-era marine oil stage background with cross-fade
+ * (1 Nantucket harbour, 2 quarter-deck, 3 the gam, 4 typhoon with corposants, 5 the chase, 6 calm sea).
+ * Baked into the shared offscreen stage canvas when steady; composited live only during cross-fade.
+ */
+export function drawMobyStageBackdrop(g, def, fromImg, toImg, fadeAlpha = 1) {
+  const alpha = Math.max(0, Math.min(1, fadeAlpha));
+  g.fillStyle = def.palette.bgMid || '#7fa19c';
   g.fillRect(0, 0, W, H);
 
-  if (imgRec && imgRec.ready && imgRec.img) {
-    g.save();
-    g.globalAlpha = 0.96;
-    const iw = imgRec.img.naturalWidth || W;
-    const ih = imgRec.img.naturalHeight || H;
-    const scale = Math.max(W / iw, H / ih);
-    const dw = iw * scale;
-    const dh = ih * scale;
-    g.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
-    g.restore();
+  if (fromImg && alpha < 0.999) {
+    drawCoverImage(g, fromImg, 1);
+  }
+  if (toImg) {
+    drawCoverImage(g, toImg, fromImg && alpha < 0.999 ? alpha : 1);
   }
 
-  // Light warm sunlit dawn shimmer at top (never darkening the mid-tone watercolor sea!)
-  const sunGlow = g.createRadialGradient(XC, 130, 10, XC, 136, 220);
-  sunGlow.addColorStop(0, 'rgba(255, 238, 198, 0.24)');
-  sunGlow.addColorStop(0.55, 'rgba(246, 206, 152, 0.08)');
-  sunGlow.addColorStop(1, 'rgba(246, 206, 152, 0)');
-  g.fillStyle = sunGlow;
-  g.fillRect(0, 0, W, 380);
+  // Soft marine-oil atmospheric veil so steel ball, brass rails & pale sperm whale read crisply across all 6 stages
+  const veil = g.createRadialGradient(XC, 460, 140, XC, 480, 540);
+  veil.addColorStop(0, 'rgba(14, 28, 34, 0.08)');
+  veil.addColorStop(0.7, 'rgba(12, 24, 30, 0.14)');
+  veil.addColorStop(1, 'rgba(10, 20, 26, 0.24)');
+  g.fillStyle = veil;
+  g.fillRect(0, 0, W, H);
+}
 
-  // Subtle sunlit dawn sea-foam swells
+/** Draw mid-tone sunlit dawn Atlantic playfield backdrop (transparentBase=true when stage oil paintings composite underneath). */
+export function drawMobyStaticBackdrop(g, def, imgRec, transparentBase = false) {
+  const pal = def.palette;
+
+  if (!transparentBase) {
+    // Mid-tone sunlit dawn Atlantic fallback gradient matching field-moby.webp
+    const baseGrad = g.createLinearGradient(0, 0, 0, H);
+    baseGrad.addColorStop(0, '#dfc59e');
+    baseGrad.addColorStop(0.24, '#b8bd9f');
+    baseGrad.addColorStop(0.52, '#789c97');
+    baseGrad.addColorStop(0.80, '#557b80');
+    baseGrad.addColorStop(1, '#3b5c64');
+    g.fillStyle = baseGrad;
+    g.fillRect(0, 0, W, H);
+
+    if (imgRec && imgRec.ready && imgRec.img) {
+      drawCoverImage(g, imgRec.img, 0.96);
+    }
+
+    // Light warm sunlit dawn shimmer at top (never darkening the mid-tone watercolor sea!)
+    const sunGlow = g.createRadialGradient(XC, 130, 10, XC, 136, 220);
+    sunGlow.addColorStop(0, 'rgba(255, 238, 198, 0.24)');
+    sunGlow.addColorStop(0.55, 'rgba(246, 206, 152, 0.08)');
+    sunGlow.addColorStop(1, 'rgba(246, 206, 152, 0)');
+    g.fillStyle = sunGlow;
+    g.fillRect(0, 0, W, 380);
+
+    // Very gentle edge vignette so the dawn sea stays luminous while steel ball & rails stay crisp
+    const vig = g.createRadialGradient(XC, 460, 170, XC, 480, 540);
+    vig.addColorStop(0, 'rgba(12, 26, 32, 0)');
+    vig.addColorStop(1, pal.vignette);
+    g.fillStyle = vig;
+    g.fillRect(0, 0, W, H);
+  }
+
+  // Subtle sunlit sea-foam swells
   g.save();
   for (let i = 0; i < 6; i++) {
     const wy = 228 + i * 54;
-    g.strokeStyle = i < 2 ? 'rgba(255, 244, 218, 0.16)' : 'rgba(210, 236, 234, 0.12)';
-    g.lineWidth = 1.6;
+    g.strokeStyle = i < 2 ? 'rgba(255, 244, 218, 0.12)' : 'rgba(210, 236, 234, 0.10)';
+    g.lineWidth = 1.4;
     g.beginPath();
     g.moveTo(34, wy);
     g.bezierCurveTo(154, wy - 8, 326, wy + 8, 472, wy - 3);
     g.stroke();
   }
   g.restore();
-
-  // Very gentle edge vignette so the dawn sea stays luminous while steel ball & rails stay crisp
-  const vig = g.createRadialGradient(XC, 460, 170, XC, 480, 540);
-  vig.addColorStop(0, 'rgba(12, 26, 32, 0)');
-  vig.addColorStop(1, pal.vignette);
-  g.fillStyle = vig;
-  g.fillRect(0, 0, W, H);
 
   // Faint old nautical rhumb lines radiating subtly from the mainmast Doubloon
   g.save();
@@ -769,6 +805,456 @@ export function drawMobySaucer(g, sc, ts, time, reducedMotion, pal, sprites) {
   }
 }
 
+/**
+ * Pure helper computing the whale's smooth surfacing/sounding roll, vertical emergence, and heave
+ * so the painterly sperm whale rolls naturally as it surfaces and sounds (respects reducedMotion).
+ */
+export function getWhaleSurfaceRoll(ts, isFinale, time, reducedMotion = false) {
+  const surfaceAge = typeof ts.whaleSurfaceAge === 'number' ? ts.whaleSurfaceAge : 1.2;
+  const surfaceRem = typeof ts.whaleTimer === 'number' ? ts.whaleTimer : WHALE_SURFACE_TIME;
+  const emerge = Math.max(0, Math.min(1, surfaceAge / 0.78));
+  const submerge = isFinale ? 1 : Math.max(0, Math.min(1, surfaceRem / 0.78));
+  const rise = Math.min(emerge, submerge);
+  // Smoothstep emergence factor in [0, 1]
+  const smoothRise = rise * rise * (3 - 2 * rise);
+  const f = typeof ts.whaleFacing === 'number' ? ts.whaleFacing : (ts.whaleDir >= 0 ? 1 : -1);
+
+  if (reducedMotion) {
+    return {
+      rise: smoothRise,
+      rollAng: 0,
+      heaveY: 0,
+      scaleY: 0.84 + 0.16 * smoothRise,
+      alpha: 0.45 + 0.55 * smoothRise,
+    };
+  }
+  const emergePitch = (1 - emerge) * -0.13 * f; // nose rises gently out of the swell
+  const soundPitch = (1 - submerge) * 0.16 * f; // arches and pitches down as it sounds
+  const swellRoll = Math.sin(time * 2.15) * 0.036;
+  const hitRoll = ts.whaleRollTimer > 0 ? Math.sin(ts.whaleRollTimer * 15) * 0.08 * ts.whaleRollTimer : 0;
+  return {
+    rise: smoothRise,
+    rollAng: emergePitch + soundPitch + swellRoll + hitRoll,
+    heaveY: (1 - smoothRise) * 4.5 + Math.sin(time * 2.4) * 1.4,
+    scaleY: 0.76 + 0.24 * smoothRise,
+    alpha: 0.34 + 0.66 * smoothRise,
+  };
+}
+
+/**
+ * Draw the painterly marine-oil sperm whale (zero per-frame gradients or shadowBlur):
+ * layered off-white & bone-ivory impasto body, soft slate-grey underbelly shading,
+ * squared spermaceti brow, arched dorsal hump, organic flukes, corrugated wrinkled skin strokes,
+ * expressive dark eye, and subtle forward-angled misty spout.
+ */
+function drawPainterlySpermWhale(g, ts, isFinale, isChaseGoal, time, reducedMotion, pulse, sprites) {
+  const wx = ts.whaleX;
+  const wy = ts.whaleY;
+  const halfLen = WHALE_HALF_LEN + WHALE_RADIUS; // 61 u (matches physics capsule footprint!)
+  const rad = WHALE_RADIUS; // 18 u
+  const f = typeof ts.whaleFacing === 'number' ? ts.whaleFacing : (ts.whaleDir >= 0 ? 1 : -1);
+  const absF = Math.abs(f);
+  const roll = getWhaleSurfaceRoll(ts, isFinale, time, reducedMotion);
+
+  // Smoothly interpolate brow (leading end) vs peduncle/tail (trailing end) across turnarounds
+  const rightLead = 0.5 + 0.5 * f; // 1 when facing right (blunt spermaceti brow on right)
+  const leftLead = 0.5 - 0.5 * f; // 1 when facing left (blunt spermaceti brow on left)
+
+  const traceBodyPath = (scaleX = 1, scaleY = 1, offX = 0, offY = 0) => {
+    const hl = halfLen * scaleX;
+    const r = rad * scaleY;
+    // Blunt massive squared-off spermaceti brow at leading end; slender tapered peduncle at trailing end
+    const rTopY = -r * (0.28 + 0.56 * rightLead);
+    const rBotY = r * (0.26 + 0.34 * rightLead);
+    const lTopY = -r * (0.28 + 0.56 * leftLead);
+    const lBotY = r * (0.26 + 0.34 * leftLead);
+    const rBulge = (4.8 * rightLead - 2.2 * (1 - rightLead)) * scaleX;
+    const lBulge = (4.8 * leftLead - 2.2 * (1 - leftLead)) * scaleX;
+    // Low arched dorsal hump sits slightly aft of mid-body (-f * 6)
+    const humpX = -f * 7 * scaleX;
+    const browCrownX = f * 30 * scaleX;
+
+    g.beginPath();
+    // Leading/right end face (blunt vertical-ish brow when leading, tapered peduncle when trailing)
+    g.moveTo(offX + hl - 2 * scaleX, offY + rTopY);
+    g.bezierCurveTo(
+      offX + hl + rBulge,
+      offY + rTopY * 0.45,
+      offX + hl + rBulge * 0.85,
+      offY + rBotY * 0.65,
+      offX + hl - 2 * scaleX,
+      offY + rBotY,
+    );
+    // Lower jaw & belly contour curving along the water-line
+    g.bezierCurveTo(
+      offX + hl * 0.46,
+      offY + r * 0.98,
+      offX - hl * 0.46,
+      offY + r * 0.98,
+      offX - hl + 2 * scaleX,
+      offY + lBotY,
+    );
+    // Opposite/left end face
+    g.bezierCurveTo(
+      offX - hl - lBulge * 0.85,
+      offY + lBotY * 0.65,
+      offX - hl - lBulge,
+      offY + lTopY * 0.45,
+      offX - hl + 2 * scaleX,
+      offY + lTopY,
+    );
+    // Upper arched dorsal back with low rounded hump & broad spermaceti forehead crown
+    g.bezierCurveTo(
+      offX + (f >= 0 ? humpX - 18 * scaleX : browCrownX),
+      offY - r * (f >= 0 ? 1.10 : 1.06),
+      offX + (f >= 0 ? browCrownX : humpX + 18 * scaleX),
+      offY - r * (f >= 0 ? 1.06 : 1.10),
+      offX + hl - 2 * scaleX,
+      offY + rTopY,
+    );
+    g.closePath();
+  };
+
+  g.save();
+  g.translate(wx, wy + roll.heaveY);
+  g.rotate(ts.whaleAng + roll.rollAng);
+  if (typeof g.scale === 'function') g.scale(1, roll.scaleY);
+  g.globalAlpha = roll.alpha;
+
+  // 1. Subtle sea-glass chase aura when lit as the active Rank 5 / Finale / Multiball target
+  if (isChaseGoal) {
+    g.globalAlpha = roll.alpha * pulse * 0.56;
+    g.drawImage(sprites.sea, -84, -40, 168, 80);
+    g.globalAlpha = roll.alpha;
+  }
+
+  // 2. Deep oil-painted oceanic water trough & broken wake foam strokes lapping along the flanks
+  const rip = reducedMotion ? 0 : Math.sin(time * 3.1) * 1.8;
+  g.fillStyle = 'rgba(10, 24, 30, 0.40)';
+  g.beginPath();
+  g.ellipse(-f * 4, 7.5, halfLen + 7, rad + 2.5, 0, 0, Math.PI * 2);
+  g.fill();
+
+  g.fillStyle = 'rgba(20, 42, 48, 0.26)';
+  g.beginPath();
+  g.ellipse(-f * 10, 4.5, halfLen + 13 + rip * 0.6, rad + 6.5, 0, 0, Math.PI * 2);
+  g.fill();
+
+  // Broken painterly foam crests along the bow & water-line (never a rigid uniform ellipse!)
+  g.strokeStyle = 'rgba(222, 236, 234, 0.40)';
+  g.lineCap = 'round';
+  g.lineWidth = 2.6;
+  g.beginPath();
+  g.moveTo(f * (halfLen + 3), -4);
+  g.quadraticCurveTo(f * (halfLen + 9 + rip), 5, f * (halfLen - 16), rad + 5.5);
+  g.moveTo(f * 14, rad + 5.2);
+  g.quadraticCurveTo(-f * 14, rad + 7.2 + rip * 0.35, -f * (halfLen - 6), rad * 0.65);
+  g.stroke();
+
+  g.strokeStyle = 'rgba(240, 246, 242, 0.28)';
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.moveTo(f * (halfLen - 8), -rad - 2.5);
+  g.quadraticCurveTo(f * 4, -rad - 5.5 - rip * 0.3, -f * 34, -rad * 0.85);
+  g.stroke();
+
+  // 3. Broad sculptural trailing sperm-whale tail flukes with central notch (smoothly scaled by absF)
+  if (absF > 0.14) {
+    const tx = -f * (halfLen - 3);
+    const span = rad * 0.96 * absF;
+    const back = -f * 12 * absF;
+    g.beginPath();
+    g.moveTo(tx, -3.5);
+    g.bezierCurveTo(tx + back * 0.45, -span * 0.55, tx + back * 0.85, -span, tx + back, -span * 0.92);
+    g.quadraticCurveTo(tx + back * 0.55, -span * 0.26, tx + back * 0.28, 0);
+    g.quadraticCurveTo(tx + back * 0.55, span * 0.26, tx + back, span * 0.92);
+    g.bezierCurveTo(tx + back * 0.85, span, tx + back * 0.45, span * 0.55, tx, 3.5);
+    g.closePath();
+    g.fillStyle = '#8b999a';
+    g.fill();
+    // Sunlit pale-ivory brushstroke across the upper fluke blade
+    g.beginPath();
+    g.moveTo(tx, -2.5);
+    g.quadraticCurveTo(tx + back * 0.68, -span * 0.72, tx + back * 0.9, -span * 0.76);
+    g.quadraticCurveTo(tx + back * 0.42, -span * 0.18, tx + back * 0.18, 0);
+    g.closePath();
+    g.fillStyle = '#cfcab9';
+    g.fill();
+    g.strokeStyle = 'rgba(54, 68, 72, 0.46)';
+    g.lineWidth = 1.1;
+    g.stroke();
+  }
+
+  // 4. Tucked paddle-like pectoral flipper emerging subtly along the shaded lower shoulder
+  if (absF > 0.22) {
+    g.save();
+    g.translate(f * 16, rad * 0.72);
+    g.rotate(f * 0.36);
+    g.beginPath();
+    g.ellipse(0, 0, 11.5 * absF, 4.8, 0, 0, Math.PI * 2);
+    g.fillStyle = '#758587';
+    g.fill();
+    g.strokeStyle = 'rgba(214, 210, 196, 0.42)';
+    g.lineWidth = 1.1;
+    g.stroke();
+    g.restore();
+  }
+
+  // 5. LAYERED MARINE-OIL SPERM WHALE BODY (soft grey underpainting -> warm putty-grey flank -> antique ivory impasto -> sunlit cream dorsal crest!)
+  // Pass A: Deep cool slate-grey submerged base
+  traceBodyPath(1.0, 1.0, 0, 0);
+  g.fillStyle = '#6f8082';
+  g.fill();
+  g.strokeStyle = 'rgba(44, 58, 62, 0.44)';
+  g.lineWidth = 1.4;
+  g.stroke();
+
+  // Pass B: Soft warm putty-grey mid-flank oil brush layer
+  traceBodyPath(0.96, 0.87, f * 0.5, -1.6);
+  g.fillStyle = '#a7aba2';
+  g.fill();
+
+  // Pass C: Main chalky antique-ivory impasto upper flank & massive brow
+  traceBodyPath(0.92, 0.72, f * 1.4, -3.4);
+  g.fillStyle = '#dcd6c6';
+  g.fill();
+
+  // Pass D: Sunlit warm off-white dorsal back & forehead glaze
+  g.beginPath();
+  g.ellipse(f * 10, -6.2, halfLen * 0.68, rad * 0.42, -0.04 * f, 0, Math.PI * 2);
+  g.fillStyle = '#ede8d9';
+  g.fill();
+
+  // Pass E: Feathery cream-white impasto highlight strokes catching dawn sky on the raised hump & brow crown
+  g.fillStyle = '#f7f3e6';
+  g.beginPath();
+  g.ellipse(-f * 5, -9.2, 22, 5.2, 0.05 * f, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.ellipse(f * 28, -8.4, 18, 4.6, -0.06 * f, 0, Math.PI * 2);
+  g.fill();
+
+  // Small authentic sperm-whale dorsal ridge knuckles aft of the hump
+  g.fillStyle = 'rgba(232, 226, 212, 0.82)';
+  for (let k = 0; k < 3; k++) {
+    const kx = -f * (22 + k * 9.5);
+    const ky = -rad * (0.64 - k * 0.11);
+    g.beginPath();
+    g.ellipse(kx, ky, 4.2 - k * 0.6, 2.2 - k * 0.25, f * 0.15, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Pass F: Soft sea-glass ocean reflection grazing the shaded lower water-line flank
+  g.strokeStyle = 'rgba(170, 202, 198, 0.36)';
+  g.lineWidth = 2.2;
+  g.beginPath();
+  g.moveTo(f * 36, rad * 0.72);
+  g.quadraticCurveTo(0, rad * 0.90, -f * 38, rad * 0.56);
+  g.stroke();
+
+  // 6. WRINKLED SKIN STROKES & CORRUGATED BROW FOLDS (weathered, ancient, never wounded!)
+  g.lineCap = 'round';
+  // Soft sepia-slate skin crease strokes curving over the brow & ribbed flank
+  g.strokeStyle = 'rgba(84, 94, 94, 0.36)';
+  g.lineWidth = 1.25;
+  g.beginPath();
+  // Massive corrugated spermaceti forehead wrinkles
+  g.moveTo(f * 52, -7.5);
+  g.quadraticCurveTo(f * 36, -3.5, f * 20, -6.0);
+  g.moveTo(f * 50, -1.0);
+  g.quadraticCurveTo(f * 34, 2.2, f * 17, 0.2);
+  g.moveTo(f * 45, 5.0);
+  g.quadraticCurveTo(f * 30, 8.2, f * 12, 6.2);
+  // Subtle vertical-curved hide folds behind the shoulder & along the hunched back
+  for (let k = 0; k < 4; k++) {
+    const fx = f * (14 - k * 14);
+    g.moveTo(fx, -11.5 + k * 0.8);
+    g.quadraticCurveTo(fx - f * 3.5, -1.5, fx + f * 1.5, 9.5 - k * 1.0);
+  }
+  g.stroke();
+
+  // Paired dry-brush ivory ridge highlights catching light next to the skin folds
+  g.strokeStyle = 'rgba(250, 246, 236, 0.46)';
+  g.lineWidth = 1.0;
+  g.beginPath();
+  g.moveTo(f * 49, -8.6);
+  g.quadraticCurveTo(f * 35, -5.0, f * 20, -7.2);
+  g.moveTo(f * 47, -2.3);
+  g.quadraticCurveTo(f * 33, 0.8, f * 17, -1.0);
+  for (let k = 0; k < 3; k++) {
+    const fx = f * (12 - k * 14) + f * 2.2;
+    g.moveTo(fx, -10.5 + k * 0.8);
+    g.quadraticCurveTo(fx - f * 3.0, -2.0, fx + f * 1.0, 6.5 - k * 0.9);
+  }
+  g.stroke();
+
+  // Subtle lower jaw shadow seam (authentic narrow lower jaw of a sperm whale)
+  if (absF > 0.25) {
+    g.strokeStyle = 'rgba(56, 68, 72, 0.42)';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.moveTo(f * 48, 8.8);
+    g.quadraticCurveTo(f * 36, 12.2, f * 22, 10.6);
+    g.stroke();
+  }
+
+  // 7. EXPRESSIVE DARK EYE (set low & back behind the spermaceti brow; fades smoothly across turnarounds)
+  if (absF > 0.24) {
+    const eyeAlpha = Math.min(1, (absF - 0.24) * 2.4);
+    const ex = f * 32;
+    const ey = 5.4;
+    g.save();
+    g.globalAlpha = roll.alpha * eyeAlpha;
+    // Soft shaded eyelid crease
+    g.strokeStyle = 'rgba(66, 78, 82, 0.56)';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.arc(ex, ey, 3.6, Math.PI * 1.08, Math.PI * 1.92);
+    g.stroke();
+    // Deep oceanic dark eye
+    g.beginPath();
+    g.arc(ex, ey, 2.3, 0, Math.PI * 2);
+    g.fillStyle = '#182226';
+    g.fill();
+    // Subtle moist sea-sky glint
+    g.beginPath();
+    g.arc(ex + f * 0.7, ey - 0.8, 0.75, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(238, 245, 240, 0.78)';
+    g.fill();
+    g.restore();
+  }
+
+  // 8. SUBTLE FORWARD-CANTED MISTY SPOUT (authentic forward-angled sperm-whale blow!)
+  const spoutAmt = Math.max(
+    0.34,
+    Math.min(1.0, ts.whaleSpoutTimer > 0 ? 0.56 + ts.whaleSpoutTimer * 0.34 : 0.38),
+  );
+  const bx = f * 48;
+  const by = -8.2;
+  const driftX = f * (10 + 4 * spoutAmt);
+  g.strokeStyle = `rgba(236, 244, 242, ${(0.36 + spoutAmt * 0.36).toFixed(3)})`;
+  g.lineWidth = 2.4;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(bx, by);
+  g.quadraticCurveTo(bx + driftX * 0.55, by - 13 * spoutAmt, bx + driftX - 3, by - 23 * spoutAmt);
+  g.moveTo(bx, by);
+  g.quadraticCurveTo(bx + driftX * 0.75, by - 12 * spoutAmt, bx + driftX + 5, by - 21 * spoutAmt);
+  g.stroke();
+
+  // Layered soft misty spray wisps at crown of spout
+  g.fillStyle = `rgba(240, 247, 245, ${(0.22 + spoutAmt * 0.24).toFixed(3)})`;
+  g.beginPath();
+  g.arc(bx + driftX - 3.5, by - 24 * spoutAmt, 5.2 * spoutAmt, 0, Math.PI * 2);
+  g.arc(bx + driftX + 4.5, by - 22.5 * spoutAmt, 4.8 * spoutAmt, 0, Math.PI * 2);
+  g.arc(bx + driftX + 0.5, by - 27.5 * spoutAmt, 3.8 * spoutAmt, 0, Math.PI * 2);
+  g.fill();
+
+  g.restore();
+}
+
+/** Draw the painterly marine-oil sounding wake when the white whale dives deep beneath the swells. */
+function drawPainterlyWhaleWake(g, ts, time, reducedMotion) {
+  const fade = Math.max(0.14, 1 - ts.wakeAge / 6.2);
+  const spread = Math.min(34, ts.wakeAge * 6.8);
+  const shimmer = reducedMotion ? 0 : Math.sin(time * 2.2) * 1.4;
+
+  g.save();
+  g.translate(ts.wakeX, ts.wakeY);
+
+  // Dark translucent sunken vortex where the great flukes slipped beneath the surface
+  g.fillStyle = `rgba(14, 30, 36, ${(fade * 0.30).toFixed(3)})`;
+  g.beginPath();
+  g.ellipse(0, 1, 36 + spread * 0.5, 11 + spread * 0.2, 0, 0, Math.PI * 2);
+  g.fill();
+
+  // Outer broken oil-painted foam swell arcs (two asymmetric strokes instead of a dashed oval)
+  g.lineCap = 'round';
+  g.strokeStyle = `rgba(222, 236, 236, ${(fade * 0.44).toFixed(3)})`;
+  g.lineWidth = 2.4;
+  g.beginPath();
+  g.ellipse(0, 0, 50 + spread, 15.5 + spread * 0.38, 0, 0.14, Math.PI * 0.88);
+  g.stroke();
+  g.beginPath();
+  g.ellipse(0, 0, 48 + spread, 14.5 + spread * 0.36, 0, Math.PI * 1.12, Math.PI * 1.88);
+  g.stroke();
+
+  // Inner pale sea-glass swirl & gently dispersing foam dabs
+  g.strokeStyle = `rgba(182, 214, 216, ${(fade * 0.36).toFixed(3)})`;
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.ellipse(0, 0, 26 + spread * 0.55, 8.5 + spread * 0.22, 0, 0.3, Math.PI * 1.65);
+  g.stroke();
+
+  g.fillStyle = `rgba(234, 244, 242, ${(fade * 0.34).toFixed(3)})`;
+  for (let k = -3; k <= 3; k++) {
+    const px = k * (12 + spread * 0.18);
+    const py = Math.sin(k * 1.3 + shimmer * 0.4) * (4.2 + spread * 0.08);
+    g.beginPath();
+    g.ellipse(px, py, 3.2, 1.7, k * 0.18, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
+}
+
+/** Draw the brass spyglass & compass-star floor insert for the upper-left Lookout Lane. */
+function drawMobyLookoutInsert(g, lk, lit, pulse, pal, sprites) {
+  g.save();
+  g.translate(lk.x, lk.y);
+  if (lit) {
+    g.globalAlpha = pulse * 0.72;
+    g.drawImage(sprites.warm, -28, -28, 56, 56);
+    g.globalAlpha = 1;
+  }
+  // Recessed dark nautical compass ring
+  g.beginPath();
+  g.arc(0, 0, 14.5, 0, Math.PI * 2);
+  g.fillStyle = lit ? 'rgba(30, 44, 48, 0.90)' : 'rgba(12, 22, 26, 0.72)';
+  g.fill();
+  g.strokeStyle = lit ? pal.warmGlow : 'rgba(197, 155, 75, 0.55)';
+  g.lineWidth = lit ? 2.2 : 1.5;
+  g.stroke();
+
+  // Miniature brass spyglass silhouette angled up-left along the lookout sightline
+  g.rotate(-0.62);
+  roundRect(g, -9.5, -2.6, 13, 5.2, 1.8);
+  g.fillStyle = lit ? '#f6d884' : pal.brass;
+  g.fill();
+  roundRect(g, 3.0, -2.0, 6.5, 4.0, 1.4);
+  g.fillStyle = lit ? '#fff5cf' : pal.ivory;
+  g.fill();
+  g.strokeStyle = '#1d1915';
+  g.lineWidth = 1.0;
+  g.stroke();
+  g.restore();
+}
+
+/** Draw the 3-step "Gam -> Masthead -> Whale" upper sea Chase Combo indicator pips beside the sighting plaque. */
+function drawChaseComboPips(g, step, pulse, pal, sprites) {
+  if (!(step > 0)) return;
+  const cx = XC;
+  const cy = 493;
+  g.save();
+  for (let i = 0; i < 3; i++) {
+    const px = cx - 16 + i * 16;
+    const done = i < step;
+    const next = i === step;
+    if (done || next) {
+      g.globalAlpha = done ? 0.65 : pulse * 0.7;
+      g.drawImage(sprites.warm, px - 10, cy - 10, 20, 20);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(px, cy, 3.6, 0, Math.PI * 2);
+    g.fillStyle = done ? pal.warmGlow : next ? '#8fd8f5' : 'rgba(12, 22, 26, 0.72)';
+    g.fill();
+    g.strokeStyle = done || next ? pal.ivory : pal.brass;
+    g.lineWidth = 1.2;
+    g.stroke();
+  }
+  g.restore();
+}
+
 /** Draw the visible brass-and-oak Whale Sightings Tally Plaque between the whale lane and Doubloon. */
 function drawWhaleSightingCounter(g, hits, rollTimer, pal, sprites) {
   const px = XC;
@@ -792,16 +1278,17 @@ function drawWhaleSightingCounter(g, hits, rollTimer, pal, sprites) {
   g.lineWidth = glow > 0.1 ? 2.0 : 1.4;
   g.stroke();
 
-  // Miniature ivory whale silhouette icon on left of plaque
+  // Miniature sperm-whale silhouette icon on left of plaque
   g.fillStyle = pal.ivory;
   g.beginPath();
-  g.ellipse(px - 15, py + 0.5, 9.5, 4.4, 0, 0, Math.PI * 2);
-  g.fill();
-  g.beginPath();
-  g.moveTo(px - 23, py + 0.5);
-  g.lineTo(px - 28, py - 3.5);
-  g.lineTo(px - 26.5, py + 0.5);
-  g.lineTo(px - 28, py + 4.5);
+  g.moveTo(px - 6, py - 3.6);
+  g.quadraticCurveTo(px - 4.5, py + 0.5, px - 6.5, py + 3.4);
+  g.quadraticCurveTo(px - 15, py + 4.8, px - 23.5, py + 1.5);
+  g.lineTo(px - 28.5, py + 4.5);
+  g.lineTo(px - 26.8, py + 0.4);
+  g.lineTo(px - 28.5, py - 3.6);
+  g.lineTo(px - 23.5, py - 0.8);
+  g.quadraticCurveTo(px - 14.5, py - 4.6, px - 6, py - 3.6);
   g.closePath();
   g.fill();
 
@@ -858,8 +1345,17 @@ export function drawMobyDynamic(g, game, dt, time, reducedMotion, sprites, targe
     }
   }
 
-  // 2b. Visible Whale Sightings Tally Counter Plaque
+  // 2b. Visible Whale Sightings Tally Counter Plaque + active Chase Combo pips + Lookout Lane spyglass insert
   drawWhaleSightingCounter(g, ts.whaleHits || 0, ts.whaleRollTimer || 0, pal, sprites);
+  drawChaseComboPips(g, ts.chaseComboStep || 0, pulse, pal, sprites);
+  const lookoutRv = game.world.geo.rollovers && game.world.geo.rollovers[0];
+  if (lookoutRv) {
+    const lookoutLit =
+      ts.chaseComboStep === 1 ||
+      finaleLitWhale ||
+      (ms && ms.phase === 'active' && (ms.rankIndex === 1 || ms.rankIndex === 2));
+    drawMobyLookoutInsert(g, lookoutRv, lookoutLit, pulse, pal, sprites);
+  }
 
   // 2c. Try-the-Wind brass-and-oak mechanical spinner in the left-centre lane + 3 Fair Wind Gam pips
   const sp = game.world.geo.spinners && game.world.geo.spinners[0];
@@ -991,183 +1487,16 @@ export function drawMobyDynamic(g, game, dt, time, reducedMotion, sprites, targe
     g.fill();
   }
 
-  // 4. THE GRAND WHITE WHALE (~130x36 u along the lane, smooth turnarounds via ts.whaleFacing — NO 1-frame snap!)
+  // 4. THE PAINTERLY WHITE WHALE (oil-painting sperm whale matching physics capsule, rolling as it surfaces & sounds!)
   if (ts.whaleSurfaced) {
-    const wx = ts.whaleX;
-    const wy = ts.whaleY;
-    const rollWobble =
-      !reducedMotion && ts.whaleRollTimer > 0
-        ? Math.sin(ts.whaleRollTimer * 18) * 0.08 * ts.whaleRollTimer
-        : 0;
     const isChaseGoal =
       finaleLitWhale ||
+      ts.chaseComboStep === 2 ||
       (ms && ms.phase === 'active' && ms.rankIndex === 4) ||
       ts.whaleMultiball;
-    const halfLen = WHALE_HALF_LEN + WHALE_RADIUS; // 65 u (total length 130 u)
-    const rad = WHALE_RADIUS; // 18 u (thickness 36 u)
-    // Continuous turnaround facing in [-1, 1] (smoothly morphs brow & flukes across turns!)
-    const f = typeof ts.whaleFacing === 'number' ? ts.whaleFacing : (ts.whaleDir >= 0 ? 1 : -1);
-    const absF = Math.abs(f);
-
-    g.save();
-    g.translate(wx, wy);
-    g.rotate(ts.whaleAng + rollWobble);
-
-    // Grand sea-foam chase aura when Whale is the lit jackpot/chase goal
-    if (isChaseGoal) {
-      g.globalAlpha = pulse * 0.65;
-      g.drawImage(sprites.sea, -84, -40, 168, 80);
-      g.globalAlpha = 1;
-    }
-
-    // Concentric gentle Atlantic water-line wake ripples lapping around the great whale's flanks
-    const rip = reducedMotion ? 0 : Math.sin(time * 3.4) * 2.2;
-    g.beginPath();
-    g.ellipse(0, 1, halfLen + 11 + rip, rad + 8 + rip * 0.45, 0, 0, Math.PI * 2);
-    g.strokeStyle = 'rgba(224, 244, 246, 0.36)';
-    g.lineWidth = 2.2;
-    g.stroke();
-
-    // Grounded deep-sea shadow under the whale's massive raised back
-    g.beginPath();
-    g.ellipse(2, 7, halfLen + 1, rad + 1.5, 0, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(6, 14, 18, 0.46)';
-    g.fill();
-
-    // Smoothly morphing grand sperm-whale silhouette (full 130x36 u at every turnaround angle!)
-    // Right end height & left end height interpolate smoothly with facing `f`
-    const rightFactor = 0.5 + 0.5 * f; // 1 when facing right (blunt brow), 0 when facing left (tail)
-    const leftFactor = 0.5 - 0.5 * f; // 1 when facing left (blunt brow), 0 when facing right (tail)
-    const rightEndH = rad * (0.30 + 0.44 * rightFactor);
-    const leftEndH = rad * (0.30 + 0.44 * leftFactor);
-    const rightNoseBulge = 3.5 * rightFactor - 3.0 * (1 - rightFactor);
-    const leftNoseBulge = 3.5 * leftFactor - 3.0 * (1 - leftFactor);
-
-    // Subtle broad horizontal tail flukes emerging smoothly at the trailing end (-f * halfLen)
-    if (absF > 0.12) {
-      const tx = -f * (halfLen - 2);
-      const flukeSpan = rad * 0.88 * absF;
-      const flukeBack = -f * 9 * absF;
-      g.beginPath();
-      g.moveTo(tx, -3.5);
-      g.quadraticCurveTo(tx + flukeBack * 0.6, -flukeSpan, tx + flukeBack, -flukeSpan * 0.88);
-      g.quadraticCurveTo(tx + flukeBack * 0.25, 0, tx + flukeBack, flukeSpan * 0.88);
-      g.quadraticCurveTo(tx + flukeBack * 0.6, flukeSpan, tx, 3.5);
-      g.closePath();
-      g.fillStyle = '#ddd6c4';
-      g.fill();
-      g.strokeStyle = '#687b7e';
-      g.lineWidth = 1.4;
-      g.stroke();
-    }
-
-    // Main grand pale whalebone-ivory body capsule (~130x36 u)
-    g.beginPath();
-    g.moveTo(halfLen - 2, -rightEndH);
-    g.quadraticCurveTo(halfLen + rightNoseBulge, 0, halfLen - 2, rightEndH);
-    g.bezierCurveTo(
-      halfLen * 0.34,
-      rad + 1.5,
-      -halfLen * 0.34,
-      rad + 1.5,
-      -halfLen + 2,
-      leftEndH,
-    );
-    g.quadraticCurveTo(-halfLen - leftNoseBulge, 0, -halfLen + 2, -leftEndH);
-    g.bezierCurveTo(
-      -halfLen * 0.34,
-      -rad - 1.5,
-      halfLen * 0.34,
-      -rad - 1.5,
-      halfLen - 2,
-      -rightEndH,
-    );
-    g.closePath();
-    g.fillStyle = '#ede7d8';
-    g.fill();
-    g.strokeStyle = '#5e7377';
-    g.lineWidth = 2.0;
-    g.stroke();
-
-    // Raised snow-white hump & dorsal ridge gleaming along the great back (shifts smoothly with f)
-    g.beginPath();
-    g.ellipse(f * 8, -2.5, 36, 9.5, -0.04 * f, 0, Math.PI * 2);
-    g.fillStyle = '#fbf8ee';
-    g.fill();
-
-    // Subtle naturalistic weathered brow wrinkles (never hurt!) sliding smoothly toward the brow
-    g.strokeStyle = 'rgba(112, 132, 136, 0.44)';
-    g.lineWidth = 1.2;
-    const browBase = f * 28;
-    const browTip = f * 48;
-    g.beginPath();
-    g.moveTo(browBase, -8);
-    g.quadraticCurveTo((browBase + browTip) * 0.5, -4, browTip, -6.5);
-    g.moveTo(browBase - f * 4, 4);
-    g.quadraticCurveTo((browBase + browTip) * 0.5, 7, browTip - f * 2, 3.5);
-    g.stroke();
-
-    // Calm dark eye near the brow (fades smoothly during mid-roll so it never pops abruptly)
-    if (absF > 0.25) {
-      g.globalAlpha = Math.min(1, (absF - 0.25) * 2.5);
-      g.beginPath();
-      g.arc(f * 39, 7.2, 2.2, 0, Math.PI * 2);
-      g.fillStyle = '#223136';
-      g.fill();
-      g.globalAlpha = 1;
-    }
-
-    // Misty white spout plume rising from the blowhole (glides smoothly across the brow during turns!)
-    const spoutAmt = Math.max(0.36, Math.min(1.0, ts.whaleSpoutTimer > 0 ? 0.58 + ts.whaleSpoutTimer * 0.35 : 0.42));
-    const bx = f * 44;
-    const by = -8.0;
-    g.strokeStyle = `rgba(244, 252, 254, ${(0.46 + spoutAmt * 0.44).toFixed(3)})`;
-    g.lineWidth = 2.8;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(bx, by);
-    g.quadraticCurveTo(bx + f * 3, by - 16 * spoutAmt, bx - 6, by - 26 * spoutAmt);
-    g.moveTo(bx, by);
-    g.quadraticCurveTo(bx + f * 5, by - 16 * spoutAmt, bx + 9, by - 25 * spoutAmt);
-    g.stroke();
-
-    // Soft mist spray puffs at crown of spout
-    g.fillStyle = `rgba(246, 252, 254, ${(0.30 + spoutAmt * 0.34).toFixed(3)})`;
-    g.beginPath();
-    g.arc(bx - 6, by - 27 * spoutAmt, 5.2 * spoutAmt, 0, Math.PI * 2);
-    g.arc(bx + 8, by - 26 * spoutAmt, 5.6 * spoutAmt, 0, Math.PI * 2);
-    g.arc(bx + 1, by - 30 * spoutAmt, 4.4 * spoutAmt, 0, Math.PI * 2);
-    g.fill();
-
-    g.restore();
+    drawPainterlySpermWhale(g, ts, isFinale, isChaseGoal, time, reducedMotion, pulse, sprites);
   } else {
-    // SOUNDED (diving): draw only the grand foaming oval sea wake & expanding rings where the whale vanished!
-    const fade = Math.max(0.18, 1 - ts.wakeAge / 6.2);
-    const spread = Math.min(30, ts.wakeAge * 7.2);
-    g.save();
-    g.translate(ts.wakeX, ts.wakeY);
-
-    g.beginPath();
-    g.ellipse(0, 0, 52 + spread, 17 + spread * 0.44, 0, 0, Math.PI * 2);
-    g.strokeStyle = `rgba(218, 240, 244, ${(fade * 0.52).toFixed(3)})`;
-    g.lineWidth = 2.4;
-    g.setLineDash([9, 6]);
-    g.stroke();
-    g.setLineDash([]);
-
-    g.beginPath();
-    g.ellipse(0, 0, 30 + spread * 0.55, 9.5 + spread * 0.24, 0, 0, Math.PI * 2);
-    g.strokeStyle = `rgba(182, 224, 232, ${(fade * 0.40).toFixed(3)})`;
-    g.lineWidth = 1.7;
-    g.stroke();
-
-    g.fillStyle = `rgba(235, 248, 250, ${(fade * 0.36).toFixed(3)})`;
-    for (let k = -3; k <= 3; k++) {
-      g.beginPath();
-      g.arc(k * 14, Math.sin(k * 1.4 + time * 1.5) * 4.2, 2.2, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.restore();
+    drawPainterlyWhaleWake(g, ts, time, reducedMotion);
   }
 
   // 5. Rising brass/whalebone centre post between flippers (visible raised ONLY during Finale ball saver!)
@@ -1210,6 +1539,25 @@ export function drawMobyDynamic(g, game, dt, time, reducedMotion, sprites, targe
       g.fill();
     }
   }
+}
+
+/**
+ * Draw Moby-Dick's active story character cameo on the lower apron below the flippers (never covers ball or shots!).
+ * Delegates to the shared apron cameo renderer with sail-canvas parchment, ship-oak & antique brass styling.
+ */
+export function drawMobyCameo(g, game, lang, reducedMotion, charImages, translateFn) {
+  const pal = game && game.tableDef ? game.tableDef.palette : {};
+  drawApronCameo(g, game, lang, reducedMotion, charImages, translateFn, {
+    ribbonFill: '#f4ecd8',
+    ribbonBorder: pal.tar || '#14181a',
+    ribbonTrim: pal.brass || '#c59b4b',
+    textFill: '#181e20',
+    plateFill: '#dfd6c2',
+    outerStroke: '#1a2224',
+    bezelStroke: pal.brass || '#c59b4b',
+    innerStroke: 'rgba(248, 242, 224, 0.65)',
+    monoFill: '#243438',
+  });
 }
 
 export { SPOUTER_IDS, GAM_SHIPS };

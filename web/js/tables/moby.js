@@ -9,9 +9,18 @@
 // left saucer (3 locks -> 3-ball Whaleboats Multiball), St Elmo's Fire corposant bumpers, Spouter-Inn targets,
 // rope-and-whalebone lower third, and rising centre post during the Finale ball saver.
 
-import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
+import {
+  buildTableGeo,
+  sampleCubic,
+  sampleArc,
+  CAMEO_DURATION,
+  createCameoState,
+  enqueueCameo,
+  stepCameo,
+} from './common.js';
 import { STEP, R, XC, ARCH, closestOnSeg } from '../physics.js';
 
+export { CAMEO_DURATION };
 export const WHALE_SURFACE_TIME = 6.0; // seconds of real play surfaced
 export const WHALE_SOUND_TIME = 6.0; // seconds of real play sounded (diving)
 export const WHALE_RANK5_DIVE = 1.2; // brief dive after a Rank 5 hit so whale surfaces in a new place
@@ -19,6 +28,44 @@ export const WHALE_FINALE_DIVE = 1.4; // brief dive after a Finale hit so whale 
 export const WHALE_MAX_SPEED = 60.0; // hard design ceiling (u/s)
 export const WHALE_HALF_LEN = 43.0; // half segment length (total grand whale length 122 u)
 export const WHALE_RADIUS = 18.0; // capsule radius (thickness 36 u -> ~122x36 u)
+export const CHASE_COMBO_WINDOW = 8.0; // seconds per step in Gam -> Masthead/Lookout -> Whale combo
+export const CHASE_COMBO_BONUS = 1400; // big bonus for completing the 3-shot upper sea chase combo
+
+// 6 whaling-era marine oil stage backgrounds (one per story rank + calm sea Finale)
+export const MOBY_STAGE_BGS = Object.freeze([
+  'img/moby/bg-moby-1-nantucket.webp',
+  'img/moby/bg-moby-2-quarterdeck.webp',
+  'img/moby/bg-moby-3-gam.webp',
+  'img/moby/bg-moby-4-typhoon.webp',
+  'img/moby/bg-moby-5-chase.webp',
+  'img/moby/bg-moby-6-calm.webp',
+]);
+
+// 3 story character oval portraits (transparent corners)
+export const MOBY_CHAR_PORTRAITS = Object.freeze({
+  ishmael: 'img/moby/char-ishmael.webp',
+  queequeg: 'img/moby/char-queequeg.webp',
+  ahab: 'img/moby/char-ahab.webp',
+});
+
+/** Map Moby-Dick's mission progression to one of the 6 marine-oil stage backgrounds (0..5). */
+export function getMobyBackgroundStage(missions) {
+  if (!missions) return 0;
+  if (missions.phase === 'finale') return 5;
+  return Math.max(0, Math.min(4, missions.rankIndex | 0));
+}
+
+/** Queue a Moby-Dick story character cameo (one at a time, deduplicated & bounded). */
+export function enqueueMobyCameo(ts, spec) {
+  if (!ts || !ts.cameo) return;
+  enqueueCameo(ts.cameo, { char: 'ishmael', ...spec });
+}
+
+/** Advance Moby-Dick's active cameo timer by `dt` seconds. */
+export function stepMobyCameo(ts, dt) {
+  if (!ts || !ts.cameo) return;
+  stepCameo(ts.cameo, dt);
+}
 
 export const WHALE_LANE = Object.freeze({
   cx: 199,
@@ -184,6 +231,18 @@ export const MOBY_TABLE = {
     },
     // Long heavy whalebone flippers: wide stance, slower heavy stroke (omegaUp=30), controlled transfer (0.67 -> <= 2100 u/s tip)
     flippers: { pivotX: 138, pivotY: 872, len: 97.5, rest: 0.52, up: -0.41, omegaUp: 30, alphaUp: 4800, transfer: 0.67 },
+    // Upper-right flipper below the Crow's Nest / right Gam Orbit (right button): feeds Lookout Lane, White Whale, Doubloon & Masthead Ramp!
+    extraFlippers: [
+      {
+        id: 'upperRight',
+        side: 'right',
+        pivot: { x: 472, y: 484 },
+        length: 52,
+        rest: 0.72,
+        up: -0.44,
+        strength: 1.02,
+      },
+    ],
     // Rope-and-whalebone curved inlanes; >= 31 u outlane channel (64.7 - 2.8 - 28 = 33.9 u; post clearance 33.2 u)
     inlane: { topY: 654, midY: 816, endX: 129, endY: 854, curved: true, outX: 64.7, guideT: 2.8, postR: 3.5, postE: 0.17 },
     // Broad sturdy whaleboat-hull slingshots following the wide flipper stance
@@ -198,6 +257,8 @@ export const MOBY_TABLE = {
       { a: [434, 224], b: [430, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
       // Flared brass right entrance cheek funnelling wide left-flipper shots cleanly into the Masthead Ramp mouth
       { a: [378, 370], b: [406, 420], kind: 'guide', t: 4.0, e: 0.06, mu: 0.002 },
+      // Smooth right-wall feed rail ending cleanly above upper-right flipper pivot (zero overhang; >= 165 u clear of whale!)
+      { a: [484, 442], b: [475, 472], kind: 'guide', t: 3.5, e: 0.10, mu: 0.06 },
       // Outer-wall wave deflectors above outlanes (calibrated 40-55% outlane share & 20/20 escape geometry!)
       { a: [22, 560], b: [44.5, 592], kind: 'guide', t: 4.0, e: 0.24 },
       { a: [44.5, 592], b: [22, 634], kind: 'guide', t: 4.0, e: 0.46 },
@@ -256,7 +317,10 @@ export const MOBY_TABLE = {
     spinners: [
       { id: 'windSpinner', x0: 160, x1: 224, y: 540 },
     ],
-    rollovers: [],
+    // Upper-left Lookout Lane between Left Gam Orbit wall & corposant bumpers (upward shots only; reachable from lower cradle AND upper-right flipper!)
+    rollovers: [
+      { id: 'lookoutLane', x: 132, y: 332, r: 28, cooldown: 0.75 },
+    ],
     // Tall right-side Masthead Ramp to the Crow's Nest (return rail cleanly left of right Gam Orbit & clear of up-leg!)
     ramps: [
       {
@@ -320,11 +384,25 @@ export function createMobyState() {
     whaleBy: initPose.by,
     whaleSpoutTimer: 0.9,
     whaleRollTimer: 0,
+    whaleSurfaceAge: 1.2, // > 0.75 at start so initial whale is already surfaced and calm
     whaleHits: 0,
     whaleWantSurface: false,
     wakeX: initPose.x,
     wakeY: initPose.y,
     wakeAge: 99,
+
+    // Upper-playfield Lookout Lane & "Gam -> Masthead/Lookout -> Whale" Chase Combo
+    lookoutHits: 0,
+    chaseComboStep: 0, // 0 = idle, 1 = Gam hit (shoot Masthead/Lookout), 2 = Masthead/Lookout hit (shoot Whale!)
+    chaseComboTimer: 0,
+    chaseCombosCompleted: 0,
+
+    // Story character cameo queue (Ishmael narrator at story start: "Call me Ishmael")
+    cameo: createCameoState({
+      char: 'ishmael',
+      textKey: 'cameo.moby.start',
+      duration: CAMEO_DURATION,
+    }),
 
     // Masthead Ramp sightings & Doubloon Jackpot
     sightings: 0, // 0..3; 3 lights the Doubloon
@@ -438,6 +516,19 @@ export function stepMobyTable(game, events) {
   const ts = game.tableState;
   const isRealPlay = game.phase === 'playing' && !game.tilted;
 
+  // 0. Advance story character cameo queue (paused/hidden at gameover)
+  if (game.phase !== 'gameover') {
+    stepMobyCameo(ts, STEP);
+  }
+
+  // 0b. Decay "Gam -> Masthead -> Whale" upper orbit combo window (real play only)
+  if (isRealPlay && ts.chaseComboTimer > 0) {
+    ts.chaseComboTimer = Math.max(0, ts.chaseComboTimer - STEP);
+    if (ts.chaseComboTimer === 0) {
+      ts.chaseComboStep = 0;
+    }
+  }
+
   // 1. Earned outlane save timer & physics sync (Classic mode, earned by completing the Gam flags)
   if (isRealPlay && ts.gamSaveTimer > 0) {
     ts.gamSaveTimer = Math.max(0, ts.gamSaveTimer - STEP);
@@ -476,6 +567,7 @@ export function stepMobyTable(game, events) {
 
     if (ts.whaleSurfaced) {
       ts.whaleCoast = 1.0;
+      ts.whaleSurfaceAge = (ts.whaleSurfaceAge || 0) + STEP;
       ts.whalePhase += activeOmega * STEP;
       if (ts.whalePhase > Math.PI * 2) ts.whalePhase -= Math.PI * 2;
       applyWhalePose(ts, whalePoseAt(ts.whalePhase, activeOmega));
@@ -525,6 +617,7 @@ export function stepMobyTable(game, events) {
             applyWhalePose(ts, chosenPose);
             ts.whaleCoast = 1.0;
             ts.whaleSurfaced = true;
+            ts.whaleSurfaceAge = 0;
             ts.whaleWantSurface = false;
             ts.whaleTimer = WHALE_SURFACE_TIME;
             ts.whaleSpoutTimer = 1.6;
@@ -551,6 +644,7 @@ export function stepMobyTable(game, events) {
             applyWhalePose(ts, chosenPose);
             ts.whaleCoast = 1.0;
             ts.whaleSurfaced = true;
+            ts.whaleSurfaceAge = 0;
             ts.whaleWantSurface = false;
             ts.whaleTimer = WHALE_SURFACE_TIME;
             ts.whaleSpoutTimer = 1.6;
@@ -717,6 +811,7 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       ts.spouterResetTimer = 0.8;
       emitLabel('label.spouterBonus', 410, 128, 488, true);
       game.frameEvents.push({ kind: 'chime', step: 3 });
+      enqueueMobyCameo(ts, { char: 'queequeg', textKey: 'cameo.moby.spouter' });
     } else {
       game.frameEvents.push({ kind: 'chime', step: 1 });
     }
@@ -732,6 +827,7 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.doubloonJackpot', jp, DOUBLOON_TARGET.x, DOUBLOON_TARGET.y - 34, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
+      enqueueMobyCameo(ts, { char: 'ahab', textKey: 'cameo.moby.doubloon' });
     } else {
       addScore(150);
       emitLabel('label.doubloon', 150, DOUBLOON_TARGET.x, DOUBLOON_TARGET.y - 30);
@@ -764,6 +860,23 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.whaleSighting', 400, ts.whaleX, ts.whaleY - 36);
     }
 
+    // Step 3 of "Gam -> Masthead/Lookout -> Whale" upper sea Chase Combo!
+    if (ts.chaseComboStep === 2 && ts.chaseComboTimer > 0) {
+      ts.chaseComboStep = 0;
+      ts.chaseComboTimer = 0;
+      ts.chaseCombosCompleted++;
+      ts.doubloonJackpot = Math.min(2750, ts.doubloonJackpot + 300);
+      addScore(CHASE_COMBO_BONUS);
+      emitLabel('label.chaseCombo', CHASE_COMBO_BONUS, ts.whaleX, ts.whaleY - 62, true);
+      game.frameEvents.push({ kind: 'jackpot' });
+      enqueueMobyCameo(ts, { char: 'ahab', textKey: 'cameo.moby.chase' });
+    } else if (
+      game.missions &&
+      ((game.missions.phase === 'active' && game.missions.rankIndex === 4) || game.missions.phase === 'finale')
+    ) {
+      enqueueMobyCameo(ts, { char: 'ahab', textKey: 'cameo.moby.chase' });
+    }
+
     // During Rank 5 ("The Chase") OR the Finale, the whale rolls, spouts and dives briefly so it never multi-scores!
     const inFinale = game.missions && game.missions.phase === 'finale';
     const inRank5 = game.missions && game.missions.phase === 'active' && game.missions.rankIndex === 4;
@@ -780,6 +893,47 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
         game.world.kinematicCapsules[0].active = false;
       }
     }
+  } else if (ev.kind === 'rollover' && ev.id === 'lookoutLane') {
+    // Upper-left Lookout Lane: count ONLY active upward shots (vy < -140), rejecting passive downward falls!
+    const ball = ev.ballId
+      ? game.world.balls.find((b) => b.id === ev.ballId)
+      : game.world.balls.length === 1
+        ? game.world.balls[0]
+        : null;
+    if (ball && ball.vy > -140) {
+      ev.rejected = true;
+      return;
+    }
+    ts.lookoutHits++;
+    game.frameEvents.push({ kind: 'sighting' });
+    // Spotting from the lookout calls the white whale to surface sooner if currently diving!
+    if (!ts.whaleSurfaced) {
+      ts.whaleWantSurface = true;
+    }
+    // Advance sightings toward lighting the Doubloon
+    let justLitDoubloon = false;
+    if (!ts.doubloonLit) {
+      ts.sightings = Math.min(3, ts.sightings + 1);
+      if (ts.sightings >= 3) {
+        ts.doubloonLit = true;
+        justLitDoubloon = true;
+      }
+    }
+    // Step 2 of "Gam -> Masthead/Lookout -> Whale" Chase Combo!
+    if (ts.chaseComboStep === 1 && ts.chaseComboTimer > 0) {
+      ts.chaseComboStep = 2;
+      ts.chaseComboTimer = CHASE_COMBO_WINDOW;
+      addScore(360);
+      emitLabel('label.chaseArmed', 360, 178, 326, true);
+    } else if (justLitDoubloon) {
+      addScore(340);
+      emitLabel('label.doubloonLit', 340, 254, 480, true);
+      enqueueMobyCameo(ts, { char: 'ahab', textKey: 'cameo.moby.doubloon' });
+    } else {
+      addScore(280);
+      emitLabel('label.lookoutLane', 280, 168, 322);
+      enqueueMobyCameo(ts, { char: 'ishmael', textKey: 'cameo.moby.lookout' });
+    }
   } else if (ev.kind === 'ramp' && ev.id === 'mastheadRamp') {
     game.frameEvents.push({ kind: 'sighting' });
     // Advance sightings toward lighting the Doubloon (3 sightings light the Doubloon!)
@@ -791,6 +945,14 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
         justLitDoubloon = true;
       }
     }
+    // Step 2 of "Gam -> Masthead -> Whale" Chase Combo!
+    let armedChase = false;
+    if (ts.chaseComboStep === 1 && ts.chaseComboTimer > 0) {
+      ts.chaseComboStep = 2;
+      ts.chaseComboTimer = CHASE_COMBO_WINDOW;
+      armedChase = true;
+      if (!ts.whaleSurfaced) ts.whaleWantSurface = true;
+    }
 
     if (ts.whaleMultiball) {
       const jp = ts.multiballJackpot;
@@ -800,9 +962,13 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.whaleboatJackpot', jp, 340, 260, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
+    } else if (armedChase) {
+      addScore(390);
+      emitLabel('label.chaseArmed', 390, 320, 260, true);
     } else if (justLitDoubloon) {
       addScore(390);
       emitLabel('label.doubloonLit', 390, 254, 480, true);
+      enqueueMobyCameo(ts, { char: 'ahab', textKey: 'cameo.moby.doubloon' });
     } else {
       addScore(310);
       emitLabel('label.thereSheBlows', 310, 340, 250);
@@ -822,12 +988,21 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
     if (ts.windPips >= 3) {
       ts.windPips = 0;
       advanceGamShip(game, addScore, emitLabel, 190);
+      enqueueMobyCameo(ts, { char: 'queequeg', textKey: 'cameo.moby.gam' });
     } else {
       addScore(100);
       emitLabel('label.tryTheWind', 100, ev.x || 192, (ev.y || 540) - 24);
     }
   } else if (ev.kind === 'orbit') {
     advanceGamShip(game, addScore, emitLabel, 290);
+    // Step 1 of "Gam -> Masthead -> Whale" upper sea Chase Combo!
+    if (ts.chaseComboStep === 0) {
+      ts.chaseComboStep = 1;
+      ts.chaseComboTimer = CHASE_COMBO_WINDOW;
+    } else if (ts.chaseComboStep === 1) {
+      ts.chaseComboTimer = CHASE_COMBO_WINDOW;
+    }
+    enqueueMobyCameo(ts, { char: 'queequeg', textKey: 'cameo.moby.gam' });
   } else if (ev.kind === 'scoop' && ev.id === 'whaleboats') {
     game.frameEvents.push({ kind: 'woodCreak' });
     if (game.isTableMultiballBlocked()) {
@@ -839,6 +1014,7 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
     } else {
       ts.locks = Math.min(3, ts.locks + 1);
       game.frameEvents.push({ kind: 'chime', step: ts.locks });
+      enqueueMobyCameo(ts, { char: 'queequeg', textKey: 'cameo.moby.boats' });
       if (ts.locks >= 3) {
         ts.multiball = true;
         ts.whaleMultiball = true;

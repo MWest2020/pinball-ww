@@ -416,21 +416,25 @@ export const TABLE_MISSIONS = Object.freeze({
         target: 2,
         reward: 740,
         classicDuration: 70,
-        goalShots: Object.freeze(['mastheadRamp']),
-        match: (ev) => ev.kind === 'ramp' && ev.id === 'mastheadRamp',
+        goalShots: Object.freeze(['mastheadRamp', 'lookoutLane']),
+        match: (ev) =>
+          (ev.kind === 'ramp' && ev.id === 'mastheadRamp') ||
+          (ev.kind === 'rollover' && ev.id === 'lookoutLane' && !ev.rejected),
       }),
       Object.freeze({
         rank: 3,
         titleKey: 'mission.moby.r3.title',
         goalKey: 'mission.moby.r3.goal',
         type: 'combo',
-        comboWindow: 12, // 2 gam orbits or Try-the-Wind spins within 12 s
+        comboWindow: 12, // 2 gam orbits, Try-the-Wind spins, or Lookout Lane shots within 12 s
         target: 2,
         reward: 920,
         classicDuration: 70,
-        goalShots: Object.freeze(['orbits', 'windSpinner']),
+        goalShots: Object.freeze(['orbits', 'windSpinner', 'lookoutLane']),
         match: (ev) =>
-          ev.kind === 'orbit' || (ev.kind === 'spinner' && ev.id === 'windSpinner' && !(ev.dir > 0) && !ev.rejected),
+          ev.kind === 'orbit' ||
+          (ev.kind === 'spinner' && ev.id === 'windSpinner' && !(ev.dir > 0) && !ev.rejected) ||
+          (ev.kind === 'rollover' && ev.id === 'lookoutLane' && !ev.rejected),
       }),
       Object.freeze({
         rank: 4,
@@ -471,7 +475,9 @@ export const TABLE_MISSIONS = Object.freeze({
         Object.freeze({
           id: 'whale',
           goalShots: Object.freeze(['whale']),
-          match: (ev) => ev.kind === 'whaleHit' && !ev.rejected,
+          match: (ev) =>
+            (ev.kind === 'whaleHit' && !ev.rejected) ||
+            (ev.kind === 'rollover' && ev.id === 'lookoutLane' && !ev.rejected),
         }),
         Object.freeze({
           id: 'doubloon',
@@ -480,7 +486,9 @@ export const TABLE_MISSIONS = Object.freeze({
         }),
       ]),
       match: (ev) =>
-        (ev.kind === 'whaleHit' && !ev.rejected) || (ev.kind === 'target' && ev.id === 'doubloon'),
+        (ev.kind === 'whaleHit' && !ev.rejected) ||
+        (ev.kind === 'rollover' && ev.id === 'lookoutLane' && !ev.rejected) ||
+        (ev.kind === 'target' && ev.id === 'doubloon'),
     }),
   }),
 
