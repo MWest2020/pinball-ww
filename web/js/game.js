@@ -18,6 +18,7 @@ import {
 } from './physics.js';
 import { getTable } from './tables/index.js';
 import { resetAliceSizes, enqueueAliceCameo } from './tables/alice.js';
+import { enqueueMobyCameo } from './tables/moby.js';
 import { clearCameo } from './tables/common.js';
 import {
   createMissionState,
@@ -204,11 +205,20 @@ function applyMissionTransition(game, res) {
     game.frameEvents.push({ kind: 'chime', step: 5 });
     game.frameEvents.push({ kind: 'missionComplete', rank: res.rank, nextIsFinale: res.nextIsFinale });
   } else if (res.type === 'missionStart') {
-    if (game.tableId === 'moby' && res.rank === 4 && game.tableState) {
-      game.tableState.corposantsLit[0] = false;
-      game.tableState.corposantsLit[1] = false;
-      game.tableState.corposantsLit[2] = false;
-      game.tableState.corposantResetTimer = 0;
+    if (game.tableId === 'moby' && game.tableState) {
+      if (res.rank === 4) {
+        game.tableState.corposantsLit[0] = false;
+        game.tableState.corposantsLit[1] = false;
+        game.tableState.corposantsLit[2] = false;
+        game.tableState.corposantResetTimer = 0;
+      }
+      const mobyRankCameos = {
+        2: { char: 'ishmael', textKey: 'cameo.moby.rank2' },
+        3: { char: 'ishmael', textKey: 'cameo.moby.rank3' },
+        4: { char: 'ishmael', textKey: 'cameo.moby.rank4' },
+        5: { char: 'ishmael', textKey: 'cameo.moby.rank5' },
+      };
+      if (mobyRankCameos[res.rank]) enqueueMobyCameo(game.tableState, mobyRankCameos[res.rank]);
     }
     if (game.tableId === 'eighty' && res.rank === 5 && game.tableState && game.tableState.finaleShortcutLit) {
       game.tableState.finaleShortcutLit = false;
@@ -282,6 +292,7 @@ function applyMissionTransition(game, res) {
       ts.multiball = true;
       ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
       ts.whaleWantSurface = !ts.whaleSurfaced;
+      enqueueMobyCameo(ts, { char: 'ahab', textKey: 'cameo.moby.finaleStart' });
       const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
       if (needed > 0) game.queueMultiball(needed);
     } else if (game.tableId === 'eighty') {
@@ -337,6 +348,9 @@ function applyMissionTransition(game, res) {
     }
     if (game.tableId === 'alice' && game.tableState && game.phase !== 'gameover') {
       enqueueAliceCameo(game.tableState, { char: 'alice', textKey: 'cameo.alice.riverbank' });
+    }
+    if (game.tableId === 'moby' && game.tableState && game.phase !== 'gameover') {
+      enqueueMobyCameo(game.tableState, { char: 'ishmael', textKey: 'cameo.moby.calmSea' });
     }
     const finDef = getMissionDef(game.tableId).finale;
     const titleKey = finDef.titleKey;

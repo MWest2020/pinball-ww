@@ -46,10 +46,16 @@ import {
   drawAliceDynamic,
   drawAliceCameo,
 } from './tables/alice-draw.js';
-import { DOUBLOON_TARGET } from './tables/moby.js';
+import {
+  DOUBLOON_TARGET,
+  MOBY_STAGE_BGS,
+  MOBY_CHAR_PORTRAITS,
+  getMobyBackgroundStage,
+} from './tables/moby.js';
 import {
   drawMobyCabinetFrame,
   drawMobyStaticBackdrop,
+  drawMobyStageBackdrop,
   drawMobyCentreArt,
   drawMobyStaticFeatures,
   drawMobyRampsOverlay,
@@ -57,6 +63,7 @@ import {
   drawMobySaucer,
   drawMobySpouterSign,
   drawMobyDynamic,
+  drawMobyCameo,
 } from './tables/moby-draw.js';
 import {
   EIGHTY_STAGE_BGS,
@@ -108,6 +115,15 @@ const STAGE_TABLE_CONFIG = Object.freeze({
     scaleDuration: ALICE_BG_SCALE_DURATION,
     drawBackdrop: drawAliceStageBackdrop,
     drawCameo: drawAliceCameo,
+  }),
+  moby: Object.freeze({
+    urls: MOBY_STAGE_BGS,
+    charUrls: MOBY_CHAR_PORTRAITS,
+    getStage: (game) => getMobyBackgroundStage(game.missions),
+    getTargetScale: () => 1.0,
+    scaleDuration: 0.4,
+    drawBackdrop: drawMobyStageBackdrop,
+    drawCameo: drawMobyCameo,
   }),
 });
 
@@ -891,7 +907,13 @@ export function createRenderer(canvas) {
       sctx.restore();
       drawAliceStaticBackdrop(sctx, def, imgRec, true);
     } else if (def.id === 'moby') {
-      drawMobyStaticBackdrop(sctx, def, imgRec);
+      // Punch clean transparent window inside playfieldClipPath so offscreen-cached / cross-fading marine-oil stage backgrounds composite underneath!
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
+      drawMobyStaticBackdrop(sctx, def, imgRec, true);
     } else if (def.id === 'eighty') {
       // Punch clean transparent window inside playfieldClipPath so live cross-fading stage backgrounds composite underneath!
       sctx.save();
@@ -1623,7 +1645,7 @@ export function createRenderer(canvas) {
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
-        (def.id === 'moby' && ts.whaleMultiball) ||
+        (def.id === 'moby' && (ts.whaleMultiball || ts.chaseComboStep === 1)) ||
         (def.id === 'eighty' && ts.fullSteamMultiball);
       if (rampActive) {
         const p0 = ramp.pts[0];
@@ -1652,7 +1674,7 @@ export function createRenderer(canvas) {
       }
     }
 
-    // 1c. Moby-Dick Doubloon, White Whale, Try-the-Wind spinner & Corposant Bumper mission/jackpot cues
+    // 1c. Moby-Dick Doubloon, White Whale, Lookout Lane, Try-the-Wind spinner & Corposant Bumper mission/jackpot cues
     if (def.id === 'moby') {
       if (wants('doubloon') || ts.doubloonLit) {
         drawLitArrow(DOUBLOON_TARGET.x, DOUBLOON_TARGET.y + 38, 12, -Math.PI * 0.5, glowSpr, pulse, pal.warmGlow);
@@ -1661,7 +1683,15 @@ export function createRenderer(canvas) {
         const sp = geo.spinners[0];
         drawLitArrow((sp.x0 + sp.x1) * 0.5, sp.y + 44, 11, -Math.PI * 0.5, glowSpr, pulseAlt, pal.warmGlow);
       }
-      if (wants('whale') && ts.whaleSurfaced) {
+      const lookoutLit =
+        wants('lookoutLane') ||
+        ts.chaseComboStep === 1 ||
+        (ms && ms.phase === 'finale' && (ms.finaleStep || 0) === 0);
+      if (lookoutLit && geo.rollovers && geo.rollovers[0]) {
+        const lk = geo.rollovers[0];
+        drawLitArrow(lk.x + 2, lk.y + 34, 11, -Math.PI * 0.54, glowSpr, pulse, pal.warmGlow);
+      }
+      if ((wants('whale') || ts.chaseComboStep === 2) && ts.whaleSurfaced) {
         drawLitArrow(ts.whaleX, ts.whaleY + 38, 12, -Math.PI * 0.5, seaGlowSprite, pulse, pal.ivory);
       }
       if (wants('bumpers')) {
@@ -2157,7 +2187,7 @@ export function createRenderer(canvas) {
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
-        (def.id === 'moby' && ts.whaleMultiball) ||
+        (def.id === 'moby' && (ts.whaleMultiball || ts.chaseComboStep === 1)) ||
         (def.id === 'eighty' && ts.fullSteamMultiball);
       if (!rampLit) continue;
       const p0 = ramp.pts[0];

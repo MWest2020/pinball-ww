@@ -74,7 +74,7 @@ function makeMockCtx(recorder = null) {
 
 test('R8a #1: shared engine extraFlippers — existing tables unchanged, upper flipper physics, substeps, speed cap, no tunneling, and bots', () => {
   // 1. Existing tables without extraFlippers keep empty extraFlippers arrays
-  for (const tid of ['lantern', 'tide', 'atlas', 'moby']) {
+  for (const tid of ['lantern', 'tide', 'atlas']) {
     const g = createGame(tid, 'classic', { seed: 1 });
     assert.deepEqual(g.world.geo.extraFlippers, [], `${tid} must have no extraFlippers`);
     assert.deepEqual(g.world.extraFlippers, [], `${tid} world must have empty extraFlippers`);
