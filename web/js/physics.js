@@ -91,6 +91,19 @@ export function flipperLine(side, a, spec = null) {
   };
 }
 
+/** Extra/upper flipper segment geometry at angle `a` (uses efSpec.pivot, length, side/dir). */
+export function extraFlipperLine(efSpec, a) {
+  const p = efSpec.pivot;
+  const len = efSpec.length;
+  const dir = efSpec.dir ?? (efSpec.side === 'left' ? 1 : -1);
+  return {
+    p,
+    q: { x: p.x + dir * Math.cos(a) * len, y: p.y + Math.sin(a) * len },
+    r0: efSpec.r0 ?? FLIP_R0 * 0.9,
+    r1: efSpec.r1 ?? FLIP_R1 * 0.9,
+  };
+}
+
 /** Plunger launch speed for pull power p in [0, 1] and effective gravity g. */
 export function launchSpeed(p, g = BASE_GRAVITY) {
   const q = Math.max(0, Math.min(1, p));
@@ -172,11 +185,28 @@ export function isOutside(ball) {
  * Compute dynamic substep count for the current step so neither ball velocity nor
  * fast flipper sweep can close more than SUB_SHARE * ball.r in one substep.
  */
-export function computeSubsteps(balls, flippers, dt = STEP, flipLen = FLIP_LEN, kinematicCapsules = null) {
-  const flipMove =
+export function computeSubsteps(
+  balls,
+  flippers,
+  dt = STEP,
+  flipLen = FLIP_LEN,
+  kinematicCapsules = null,
+  extraFlippers = null,
+  extraFlipperSpecs = null,
+) {
+  let flipMove =
     (Math.abs(flippers.left.w) > 0 || Math.abs(flippers.right.w) > 0)
       ? Math.max(Math.abs(flippers.left.w), Math.abs(flippers.right.w)) * (flipLen + 6 + FLIP_R1)
       : 0;
+  if (extraFlippers && extraFlipperSpecs && extraFlippers.length) {
+    for (let i = 0; i < extraFlippers.length; i++) {
+      const ef = extraFlippers[i];
+      const efSpec = extraFlipperSpecs[i];
+      if (!ef || !efSpec || ef.w === 0) continue;
+      const move = Math.abs(ef.w) * (efSpec.length + 6 + (efSpec.r1 ?? FLIP_R1));
+      if (move > flipMove) flipMove = move;
+    }
+  }
   let capMove = 0;
   if (kinematicCapsules && kinematicCapsules.length) {
     for (let i = 0; i < kinematicCapsules.length; i++) {
@@ -244,6 +274,18 @@ export function hasRoomForRadius(ball, testR, world, x = ball.x, y = ball.y, tol
     const c = closestOnSeg(x, y, L.p.x, L.p.y, L.q.x, L.q.y);
     const rr = L.r0 + (L.r1 - L.r0) * c.t;
     if (Math.hypot(x - c.x, y - c.y) < testR + rr - tol) return false;
+  }
+
+  const extraSpecs = geo.extraFlippers;
+  if (extraSpecs && extraSpecs.length && world.extraFlippers) {
+    for (let ei = 0; ei < extraSpecs.length; ei++) {
+      const ef = world.extraFlippers[ei];
+      if (!ef) continue;
+      const L = extraFlipperLine(extraSpecs[ei], ef.a);
+      const c = closestOnSeg(x, y, L.p.x, L.p.y, L.q.x, L.q.y);
+      const rr = L.r0 + (L.r1 - L.r0) * c.t;
+      if (Math.hypot(x - c.x, y - c.y) < testR + rr - tol) return false;
+    }
   }
 
   return true;
@@ -340,6 +382,24 @@ export function stepBallRadius(ball, world, dt = STEP) {
       if (pen > 0 && d > 1e-6) {
         ox += (dx / d) * pen;
         oy += (dy / d) * pen;
+      }
+    }
+    const extraSpecs = geo.extraFlippers;
+    if (extraSpecs && extraSpecs.length && world.extraFlippers) {
+      for (let ei = 0; ei < extraSpecs.length; ei++) {
+        const ef = world.extraFlippers[ei];
+        if (!ef) continue;
+        const L = extraFlipperLine(extraSpecs[ei], ef.a);
+        const c = closestOnSeg(ball.x, ball.y, L.p.x, L.p.y, L.q.x, L.q.y);
+        const rr = L.r0 + (L.r1 - L.r0) * c.t;
+        const dx = ball.x - c.x;
+        const dy = ball.y - c.y;
+        const d = Math.hypot(dx, dy);
+        const pen = nextR + rr - d;
+        if (pen > 0 && d > 1e-6) {
+          ox += (dx / d) * pen;
+          oy += (dy / d) * pen;
+        }
       }
     }
   }
@@ -665,6 +725,94 @@ function collidePlayfieldBall(ball, world, events, rand, dt) {
       resolveContact(ball, dx, dy, reach - d, 0.10, vcx, vcy, 0.04);
     }
   }
+
+  // Optional extra/upper flippers (same tapered capsule collision & surface velocity model)
+  const extraSpecs = geo.extraFlippers;
+  if (extraSpecs && extraSpecs.length && world.extraFlippers) {
+    for (let ei = 0; ei < extraSpecs.length; ei++) {
+      const efSpec = extraSpecs[ei];
+      const f = world.extraFlippers[ei];
+      if (!f) continue;
+      const L = extraFlipperLine(efSpec, f.a);
+      const c = closestOnSeg(ball.x, ball.y, L.p.x, L.p.y, L.q.x, L.q.y);
+      const rr = L.r0 + (L.r1 - L.r0) * c.t;
+      let dx = ball.x - c.x;
+      let dy = ball.y - c.y;
+      const d = Math.hypot(dx, dy);
+      const reach = br + rr;
+      if (d >= reach + 2.0) continue;
+      ball.onFlipper = true;
+      ball.onFlipperSide = efSpec.side;
+
+      if (d < 1e-6) {
+        dx = 0;
+        dy = -1;
+      } else {
+        dx /= d;
+        dy /= d;
+      }
+
+      const dir = efSpec.dir ?? (efSpec.side === 'left' ? 1 : -1);
+      const om = dir * f.w;
+      const swingingUp = f.w < -0.5;
+      const still = Math.abs(f.w) < 0.5;
+      const raised = f.a < efSpec.up + (efSpec.rest - efSpec.up) * 0.28;
+
+      if (still && !raised && d < reach + 1.5) {
+        const tx = -dy;
+        const ty = dx;
+        const vt = ball.vx * tx + ball.vy * ty;
+        const absVt = Math.abs(vt);
+        if (absVt > 240) {
+          const excess = absVt - 240;
+          const decel = Math.sign(vt) * (0.008 * absVt * excess) * dt;
+          const clamped = Math.abs(decel) > absVt ? vt : decel;
+          ball.vx -= tx * clamped;
+          ball.vy -= ty * clamped;
+        }
+      }
+
+      if (d >= reach) continue;
+
+      if (still) {
+        const vnIn = -(ball.vx * dx + ball.vy * dy);
+        let e = 0.08;
+        let mu = 0.03;
+        if (!raised) {
+          const impact = Math.max(0, Math.min(1, (vnIn - 180) / 340));
+          e = 0.05 + 0.09 * impact;
+          const grip = Math.max(0, Math.min(1, (vnIn - 180) / 150));
+          mu = 0.03 + 0.20 * grip;
+        }
+        resolveContact(ball, dx, dy, reach - d, e, 0, 0, mu);
+      } else if (swingingUp) {
+        const fTransfer = efSpec.transfer ?? FLIP_TRANSFER;
+        const rx = c.x + dx * rr - L.p.x;
+        const ry = c.y + dy * rr - L.p.y;
+        const vcx = -om * ry * fTransfer;
+        const vcy = om * rx * fTransfer;
+        const hit = resolveContact(ball, dx, dy, reach - d, FLIP_E, vcx, vcy, 0.04);
+        const flipKey = `flipHit-${efSpec.id}`;
+        if (hit > 110 && isCoolReady(cool, flipKey, t, 0.11)) {
+          events.push({
+            kind: 'flipHit',
+            side: efSpec.side,
+            extraFlipperId: efSpec.id,
+            t: c.t,
+            x: c.x,
+            y: c.y,
+            ballId: ball.id,
+          });
+        }
+      } else {
+        const rx = c.x + dx * rr - L.p.x;
+        const ry = c.y + dy * rr - L.p.y;
+        const vcx = -om * ry;
+        const vcy = om * rx;
+        resolveContact(ball, dx, dy, reach - d, 0.10, vcx, vcy, 0.04);
+      }
+    }
+  }
 }
 
 /** Collide an elevated ramp ball (layer 1) against ONLY its ramp's own rail segments. */
@@ -959,6 +1107,31 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
     }
   }
 
+  const extraSpecs = world.geo.extraFlippers;
+  const hasExtras = !!(extraSpecs && extraSpecs.length && world.extraFlippers);
+  if (hasExtras) {
+    for (let ei = 0; ei < extraSpecs.length; ei++) {
+      const efSpec = extraSpecs[ei];
+      const ef = world.extraFlippers[ei];
+      if (!ef) continue;
+      const want = !!input[efSpec.side] && !input.tilted;
+      ef.up = want;
+      if (want) {
+        if (ef.a > efSpec.up) {
+          ef.w = Math.max(-efSpec.omegaUp, Math.min(0, ef.w) - efSpec.alphaUp * STEP);
+        } else {
+          ef.a = efSpec.up;
+          ef.w = 0;
+        }
+      } else if (ef.a < efSpec.rest) {
+        ef.w = Math.min(efSpec.omegaDown, Math.max(0, ef.w) + efSpec.alphaDown * STEP);
+      } else {
+        ef.a = efSpec.rest;
+        ef.w = 0;
+      }
+    }
+  }
+
   const balls = world.balls;
   if (!balls.length) {
     for (let si = 0; si < SIDES.length; si++) {
@@ -966,6 +1139,16 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
       if (f.w !== 0) {
         f.a = Math.max(fUp, Math.min(fRest, f.a + f.w * STEP));
         if (f.a <= fUp || f.a >= fRest) f.w = 0;
+      }
+    }
+    if (hasExtras) {
+      for (let ei = 0; ei < extraSpecs.length; ei++) {
+        const efSpec = extraSpecs[ei];
+        const ef = world.extraFlippers[ei];
+        if (ef && ef.w !== 0) {
+          ef.a = Math.max(efSpec.up, Math.min(efSpec.rest, ef.a + ef.w * STEP));
+          if (ef.a <= efSpec.up || ef.a >= efSpec.rest) ef.w = 0;
+        }
       }
     }
     return events;
@@ -978,6 +1161,8 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
     STEP,
     fSpec ? fSpec.len : FLIP_LEN,
     world.kinematicCapsules,
+    hasExtras ? world.extraFlippers : null,
+    hasExtras ? extraSpecs : null,
   );
   if (n > world.maxSubsteps) world.maxSubsteps = n;
   const dt = STEP / n;
@@ -997,6 +1182,24 @@ export function stepPhysics(world, input = {}, rand = Math.random) {
           f.w = 0;
         } else {
           f.a = nextA;
+        }
+      }
+    }
+    if (hasExtras) {
+      for (let ei = 0; ei < extraSpecs.length; ei++) {
+        const efSpec = extraSpecs[ei];
+        const ef = world.extraFlippers[ei];
+        if (ef && ef.w !== 0) {
+          const nextA = ef.a + ef.w * dt;
+          if (nextA <= efSpec.up) {
+            ef.a = efSpec.up;
+            ef.w = 0;
+          } else if (nextA >= efSpec.rest) {
+            ef.a = efSpec.rest;
+            ef.w = 0;
+          } else {
+            ef.a = nextA;
+          }
         }
       }
     }

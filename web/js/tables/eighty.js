@@ -22,7 +22,89 @@ export const LEG_TIMEOUT_DAYS_LOST = 2; // days lost in Classic when a leg count
 export const FIX_MOVE_PERIOD = 7.0; // seconds of real play between Detective Fix moves
 export const FIX_DELAY_BONUS_SEC = 4.0; // delaying Detective Fix grants +4 s breathing room on the active Classic leg
 export const KIOUNI_FOLLOWUP_SEC = 8.0; // Classic follow-up window from Kiouni Scoop to Railway Ramp
+export const CONNECTION_WINDOW_SEC = 6.0; // Steamer Orbit -> Railway Ramp within 6 s -> Date Line ("Connection")
+export const CONNECTION_DATELINE_SEC = 10.0; // Follow-up window from Railway Ramp to Date Line
+export const CONNECTION_BONUS = 1800; // Big bonus for completing the 3-shot Connection orbit combo
 export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 8 ring stamps stay shown after arriving in London
+export const CAMEO_DURATION = 3.0; // seconds each story character cameo stays on screen
+
+// 6 Victorian travel-poster stage backgrounds (lazy-loaded & SW-precached):
+// 0: London, 1: Suez/Bombay, 2: India, 3: Hong Kong/Yokohama, 4: Pacific/San Francisco, 5: America/Atlantic
+export const EIGHTY_STAGE_BGS = Object.freeze([
+  'img/eighty/bg-eighty-1-london.webp',
+  'img/eighty/bg-eighty-2-suez.webp',
+  'img/eighty/bg-eighty-3-india.webp',
+  'img/eighty/bg-eighty-4-hongkong.webp',
+  'img/eighty/bg-eighty-5-pacific.webp',
+  'img/eighty/bg-eighty-6-america.webp',
+]);
+
+// 4 story character oval portraits (transparent corners, lazy-loaded & SW-precached)
+export const EIGHTY_CHAR_PORTRAITS = Object.freeze({
+  fogg: 'img/eighty/char-fogg.webp',
+  passepartout: 'img/eighty/char-passepartout.webp',
+  fix: 'img/eighty/char-fix.webp',
+  aouda: 'img/eighty/char-aouda.webp',
+});
+
+// Book-faithful speaker & caption key for the start of each leg (stops 1..8)
+const LEG_START_CAMEOS = Object.freeze({
+  suez: Object.freeze({ char: 'fogg', textKey: 'cameo.eighty.leg.suez' }),
+  bombay: Object.freeze({ char: 'passepartout', textKey: 'cameo.eighty.leg.bombay' }),
+  calcutta: Object.freeze({ char: 'fogg', textKey: 'cameo.eighty.leg.calcutta' }),
+  hongKong: Object.freeze({ char: 'aouda', textKey: 'cameo.eighty.leg.hongKong' }),
+  yokohama: Object.freeze({ char: 'passepartout', textKey: 'cameo.eighty.leg.yokohama' }),
+  sanFrancisco: Object.freeze({ char: 'aouda', textKey: 'cameo.eighty.leg.sanFrancisco' }),
+  newYork: Object.freeze({ char: 'fogg', textKey: 'cameo.eighty.leg.newYork' }),
+  londonReturn: Object.freeze({ char: 'fogg', textKey: 'cameo.eighty.leg.londonReturn' }),
+});
+
+/** Map the current journey progress to one of the 6 stage background indices (0..5). */
+export function getEightyBackgroundStage(ts) {
+  if (!ts || ts.londonCelebration > 0) return 0; // 1 London (departure & arrival)
+  const stop = ts.currentStop || 1;
+  if (stop <= 1) return 0; // 1 London -> Suez
+  if (stop === 2) return 1; // 2 Suez / Bombay
+  if (stop === 3) return 2; // 3 India (Bombay -> Calcutta / Kiouni)
+  if (stop === 4 || stop === 5) return 3; // 4 Hong Kong / Yokohama
+  if (stop === 6) return 4; // 5 Pacific / San Francisco
+  return 5; // 6 America / Atlantic (New York & return voyage)
+}
+
+/** Queue a story character cameo (at most one active at a time; deduplicated & bounded). */
+export function enqueueEightyCameo(ts, spec) {
+  if (!ts || !ts.cameo || !spec || !spec.textKey) return;
+  const c = ts.cameo;
+  const tail = c.queue.length > 0 ? c.queue[c.queue.length - 1] : c.active;
+  if (tail && tail.textKey === spec.textKey) return;
+  const item = {
+    char: spec.char || 'fogg',
+    chars: spec.chars ? [...spec.chars] : null,
+    textKey: spec.textKey,
+    duration: spec.duration || CAMEO_DURATION,
+    age: 0,
+  };
+  if (!c.active) {
+    c.active = item;
+  } else {
+    if (c.queue.length >= 6) c.queue.shift();
+    c.queue.push(item);
+  }
+}
+
+/** Advance the active cameo timer by `dt` seconds and pop the next queued cameo when finished. */
+export function stepEightyCameo(ts, dt) {
+  if (!ts || !ts.cameo || dt <= 0) return;
+  const c = ts.cameo;
+  if (!c.active) {
+    if (c.queue.length > 0) c.active = c.queue.shift();
+    return;
+  }
+  c.active.age += dt;
+  if (c.active.age >= c.active.duration) {
+    c.active = c.queue.length > 0 ? c.queue.shift() : null;
+  }
+}
 
 // 9 city stops in exact book order around the world (Stop 0 = London departure, Stops 1..8 = 8 travel legs).
 // Every consecutive leg requires a DIFFERENT shot (including Leg 8 -> Leg 1 wrap), with its book means of travel!
@@ -43,9 +125,10 @@ export const JOURNEY_STOPS = Object.freeze([
     code: 'SUE',
     cityKey: 'city.suez',
     cityNameKey: 'cityName.suez',
-    transport: 'train', // Mont Cenis railway & steamer
+    transport: 'train', // Mont Cenis railway & upper Express lane
     stampIcon: 'train',
     shot: 'railwayRamp',
+    altShots: Object.freeze(['expressLane']),
     legDays: 7,
     classicLegSec: 26,
   }),
@@ -78,9 +161,10 @@ export const JOURNEY_STOPS = Object.freeze([
     code: 'HKG',
     cityKey: 'city.hongKong',
     cityNameKey: 'cityName.hongKong',
-    transport: 'steamer', // Steamer Rangoon / pilot-boat Tankadere
+    transport: 'steamer', // Steamer Rangoon / pilot-boat Tankadere (or upper Ticket bank)
     stampIcon: 'schooner',
     shot: 'steamerOrbit',
+    altShots: Object.freeze(['tickets']),
     legDays: 11,
     classicLegSec: 26,
   }),
@@ -112,9 +196,10 @@ export const JOURNEY_STOPS = Object.freeze([
     code: 'NYC',
     cityKey: 'city.newYork',
     cityNameKey: 'cityName.newYork',
-    transport: 'sledge', // Wind-driven land-yacht sledge across Nebraska & Pacific Railroad
+    transport: 'sledge', // Wind-driven land-yacht sledge across Nebraska & Pacific Express
     stampIcon: 'sledge',
     shot: 'railwayRamp',
+    altShots: Object.freeze(['expressLane', 'tickets']),
     legDays: 7,
     classicLegSec: 26,
   }),
@@ -133,6 +218,7 @@ export const JOURNEY_STOPS = Object.freeze([
 
 export const REFORM_IDS = Object.freeze(['RC1', 'RC2', 'RC3']);
 export const DETOUR_IDS = Object.freeze(['PD1', 'PD2', 'PD3']);
+export const TICKET_IDS = Object.freeze(['TK1', 'TK2', 'TK3']);
 export const FIX_IDS = Object.freeze(['FX0', 'FX1', 'FX2']);
 
 // Centre of the Journey Map route ring & Calendar Dial
@@ -162,11 +248,11 @@ export const STAMP_POSITIONS = Object.freeze(
 
 function makeRailwayRampPts() {
   // Long elevated brass railway on a trestle bridge (Bombay-Calcutta & Transcontinental line).
-  // Enters left-centre at [180, 434] (wide halfWidth=27, >= 4-5 cradle windows),
-  // climbs smoothly clear of bumpers (x>=216) and top lanes (x>=182) to [156, 214],
+  // Enters left-centre at [206, 404] (angled gently up-left so both lower flippers AND upper-right flipper align cleanly!),
+  // climbs smoothly clear of bumpers and top lanes to [156, 214],
   // sweeps around the upper trestle arch [156, 162] -> [106, 168] -> [104, 236],
   // and returns cleanly down [104, 236] -> [104, 378] -> [102, 520] -> [98, 658] into the left inlane.
-  const up = sampleCubic([186, 434], [174, 358], [162, 284], [156, 214], 10);
+  const up = sampleCubic([206, 404], [166, 336], [156, 272], [156, 214], 10);
   const arch = sampleCubic([156, 214], [156, 162], [106, 168], [104, 236], 12);
   const down = sampleCubic([104, 236], [104, 378], [102, 520], [98, 658], 12);
   return [...up, ...arch.slice(1), ...down.slice(1)];
@@ -181,7 +267,7 @@ export const EIGHTY_TABLE = {
   fieldImg: 'img/field-eighty.webp',
   gravityMult: 0.99,
   bumperKick: 715,
-  slingKick: 622,
+  slingKick: 580,
   skillBands: Object.freeze([
     Object.freeze([0.15, 0.36]), // lane 2 (right)
     Object.freeze([0.37, 0.60]), // lane 1 (middle)
@@ -230,25 +316,41 @@ export const EIGHTY_TABLE = {
       y1: 214,
       sensorY: 194,
     },
-    // Short quick race-against-time flippers: narrow gap, fast snappy solenoid (omegaUp=43)
-    flippers: { pivotX: 158, pivotY: 864, len: 82.0, rest: 0.49, up: -0.44, omegaUp: 43, alphaUp: 8200, transfer: 0.54 },
-    // Straight brass-railway-track inlanes feeding inward to the narrow pivot stance; >= 31 u outlane channel
-    inlane: { topY: 658, midY: 806, endX: 149, endY: 846, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
-    // Short compact rounded railway-buffer slingshots (c=[156,766] stays cleanly behind/above pivot!)
-    sling: { a: [120, 682], b: [120, 738], c: [156, 766], upTilt: 0.90, rounded: true },
+    // Quick race-against-time flippers: narrow gap, fast snappy solenoid (omegaUp=43)
+    flippers: { pivotX: 155, pivotY: 864, len: 83.5, rest: 0.492, up: -0.44, omegaUp: 43, alphaUp: 8200, transfer: 0.54 },
+    // Upper-right flipper (driven by right button) for shooting Railway Ramp & upper Express Lane!
+    extraFlippers: [
+      {
+        id: 'upperRight',
+        side: 'right',
+        pivot: { x: 470, y: 546 },
+        length: 60,
+        rest: 0.70,
+        up: -0.44,
+        strength: 1.06,
+      },
+    ],
+    // Straight brass-railway-track inlanes feeding inward cleanly; >= 31 u outlane channel
+    inlane: { topY: 658, midY: 806, endX: 146, endY: 846, curved: false, outX: 62.8, guideT: 2.8, postR: 3.5, postE: 0.14 },
+    // Short compact rounded railway-buffer slingshots kicking cleanly across the playfield
+    sling: { a: [120, 682], b: [120, 738], c: [156, 766], upTilt: 0.46, rounded: true },
     // 3-stepped Victorian luggage-trunk & Reform-Club apron
     apron: { leftPts: [[22, 838], [62, 876], [108, 938], [182, 980]] },
-    // Aimable Left Steamer Orbit & Right Date-Line Lane inner guide walls + outer railway-buffer deflectors
+    // Aimable Left Steamer Orbit, Upper Express Lane & Right Date-Line Lane guide walls + upper-flipper feed & lower deflectors
     walls: [
       // Left Steamer Orbit flared entrance inner wall
       { a: [92, 336], b: [82, 274], kind: 'guide', t: 5.0, e: 0.24, mu: 0.004 },
+      // Upper Express Lane inner divider wall (between right bumper & Date-Line orbit)
+      { a: [326, 254], b: [328, 304], kind: 'guide', t: 4.5, e: 0.24, mu: 0.004 },
       // Right Date-Line Lane entrance inner wall
       { a: [426, 224], b: [420, 304], kind: 'guide', t: 4.8, e: 0.24, mu: 0.004 },
+      // Smooth right-wall feed rail ending outside the pivot (zero overhang above blade; never wedges!)
+      { a: [484, 498], b: [474, 534], kind: 'guide', t: 3.5, e: 0.10, mu: 0.06 },
       // Outer-wall railway-buffer deflectors above outlanes
       { a: [22, 568], b: [43.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
       { a: [43.0, 602], b: [22, 639], kind: 'guide', t: 4.0, e: 0.44 },
-      { a: [486, 568], b: [465.0, 602], kind: 'guide', t: 4.0, e: 0.23 },
-      { a: [465.0, 602], b: [486, 639], kind: 'guide', t: 4.0, e: 0.44 },
+      { a: [486, 598], b: [465.0, 624], kind: 'guide', t: 4.0, e: 0.23 },
+      { a: [465.0, 624], b: [486, 650], kind: 'guide', t: 4.0, e: 0.44 },
     ],
     curves: [
       // Left Steamer Orbit inner arch curve
@@ -264,53 +366,61 @@ export const EIGHTY_TABLE = {
     posts: [
       [92, 336, 5.5, 0.34, 'steamer-left-mouth'],
       [116.3, 162.7, 5.0, 0.30, 'steamer-left-top'],
+      [326, 254, 4.5, 0.30, 'express-top'],
+      [328, 304, 4.5, 0.30, 'express-bot'],
       [418, 148, 5.0, 0.30, 'dateline-right-top'],
       [420, 304, 5.5, 0.34, 'dateline-right-mouth'],
     ],
-    // 3 Paddle-Wheel / Steam-Vent Pop Bumpers (clear of top lanes, Railway Ramp, and orbits)
+    // 3 Paddle-Wheel / Steam-Vent Pop Bumpers (clear of top lanes, Railway Ramp, Express Lane & Ticket bank)
     bumpers: [
-      { x: 234, y: 276, r: 18.0, kick: 715 },
-      { x: 318, y: 272, r: 18.0, kick: 715 },
-      { x: 274, y: 332, r: 17.5, kick: 695 },
+      { x: 224, y: 262, r: 17.5, kick: 715 },
+      { x: 288, y: 260, r: 17.5, kick: 715 },
+      { x: 256, y: 312, r: 16.5, kick: 695 },
     ],
-    // Reform Club whist card-table targets (mid-left wall) + Detective Fix wandering target (3 spots really apart & clear of ramp rails!)
+    // Reform Club whist card-table targets (mid-left wall) + Detective Fix wandering target (3 spots >= 120 u apart & clear of ramp rails!)
     standTargets: [
       { id: 'RC1', bank: 'reformClub', a: [38, 428], b: [35, 462] },
       { id: 'RC2', bank: 'reformClub', a: [36, 468], b: [33, 502] },
       { id: 'RC3', bank: 'reformClub', a: [34, 508], b: [31, 542] },
-      // Detective Fix's 3 wandering positions (only 1 active at a time via world.hiddenTargets; clear of ramp rails & angled so ball never traps!)
-      { id: 'FX0', bank: 'detectiveFix', a: [252, 396], b: [284, 412] },
-      { id: 'FX1', bank: 'detectiveFix', a: [378, 332], b: [398, 362] },
-      { id: 'FX2', bank: 'detectiveFix', a: [152, 598], b: [174, 624] },
+      // Detective Fix's 3 wandering positions (only 1 active at a time via world.hiddenTargets; clear of ramp rails & upper shots!)
+      { id: 'FX0', bank: 'detectiveFix', a: [148, 618], b: [158, 642] },
+      { id: 'FX1', bank: 'detectiveFix', a: [410, 442], b: [426, 464] },
+      { id: 'FX2', bank: 'detectiveFix', a: [298, 514], b: [314, 534] },
     ],
-    // Passepartout's Detours: 3 drop targets on the right wall (Yokohama circus, Medicine Bow bridge, Shanghai typhoon)
+    // Passepartout's Detours (tucked along right wall so right orbit feeds cleanly onto upper-right flipper!) + Upper 3-target "Ticket" drop bank
     dropTargets: [
-      { id: 'PD1', bank: 'detours', a: [466, 356], b: [469, 386] },
-      { id: 'PD2', bank: 'detours', a: [468, 392], b: [471, 422] },
-      { id: 'PD3', bank: 'detours', a: [470, 428], b: [473, 458] },
+      { id: 'PD1', bank: 'detours', a: [475, 356], b: [476, 386] },
+      { id: 'PD2', bank: 'detours', a: [476, 392], b: [477, 422] },
+      { id: 'PD3', bank: 'detours', a: [477, 428], b: [478, 458] },
+      { id: 'TK1', bank: 'tickets', a: [214, 342], b: [236, 350] },
+      { id: 'TK2', bank: 'tickets', a: [241, 352], b: [263, 360] },
+      { id: 'TK3', bank: 'tickets', a: [268, 362], b: [290, 370] },
     ],
-    // Kiouni Scoop on the right (elephant ride; starts lit leg/mode & locks 3 balls for Full Steam Multiball)
+    // Kiouni Scoop on the mid-lower right (below upper-right flipper; angled kick feeds left flipper safely!)
     scoops: [
       {
         id: 'kiouniScoop',
-        x: 382,
-        y: 504,
+        x: 384,
+        y: 610,
         r: 21.0,
         holdTime: 0.70,
-        ejectVx: -225,
-        ejectVy: 275,
+        ejectVx: -340,
+        ejectVy: 115,
       },
     ],
     spinners: [],
-    rollovers: [],
+    // Upper "Express" lane rollover sensor (between Express divider & Date-Line wall; upward shots only)
+    rollovers: [
+      { id: 'expressLane', x: 374, y: 274, r: 34, cooldown: 0.75 },
+    ],
     // Long elevated Railway Ramp on a brass trestle bridge
     ramps: [
       {
         id: 'railwayRamp',
         pts: makeRailwayRampPts(),
-        halfWidth: 28,
-        apex: 0.34,
-        minSpeed: 165,
+        halfWidth: 30,
+        apex: 0.28,
+        minSpeed: 210,
         returnSpeed: 540,
         exitVx: 0,
         exitVy: 320,
@@ -410,6 +520,16 @@ export function createEightyState() {
     detourSaveLit: false,
     detourSaveTimer: 0,
 
+    // Upper-field 3-target "Ticket" drop bank & Upper "Express" lane
+    ticketsCompleted: 0,
+    ticketResetTimer: 0,
+    expressHits: 0,
+
+    // Orbit combo "Connection": Steamer Orbit -> Railway Ramp within 6 s -> Date Line
+    connectionStep: 0, // 0 = idle, 1 = steamer hit (6 s for ramp), 2 = ramp hit (10 s for date line)
+    connectionTimer: 0,
+    connectionsCompleted: 0,
+
     // Detective Fix wandering target (3 positions; calm delay bonus)
     fixPos: 0, // 0 | 1 | 2
     fixTimer: FIX_MOVE_PERIOD,
@@ -425,6 +545,19 @@ export function createEightyState() {
 
     // Finale stamp-by-stamp celebration tracker (wired to game.js & eighty-draw.js)
     finaleStampsLit: 0,
+
+    // Story character cameo queue & Aouda book progression (joins on India/Kiouni leg)
+    aoudaJoined: false,
+    cameo: {
+      active: {
+        char: 'fogg',
+        chars: null,
+        textKey: 'cameo.eighty.start',
+        duration: CAMEO_DURATION,
+        age: 0,
+      },
+      queue: [],
+    },
   };
 }
 
@@ -581,8 +714,23 @@ function completeCurrentLeg(game, addScore, emitLabel) {
     ts.londonCelebration = LONDON_CELEBRATION_SEC;
     ts.pendingJourneyReset = true;
     ts.currentStop = 1;
+    // Story cameo: London arrival (Fogg + Passepartout + Aouda together!)
+    enqueueEightyCameo(ts, {
+      char: 'fogg',
+      chars: ['fogg', 'passepartout', 'aouda'],
+      textKey: wagerWon ? 'cameo.eighty.london' : 'cameo.eighty.londonLate',
+    });
   } else {
     ts.currentStop = stopIdx + 1;
+    // Reaching Calcutta marks Aouda joining the party from India onward
+    if (stop.id === 'calcutta') {
+      ts.aoudaJoined = true;
+    }
+    const nextStopInfo = getCurrentLegDef(ts);
+    const legCameo = LEG_START_CAMEOS[nextStopInfo.id];
+    if (legCameo) {
+      enqueueEightyCameo(ts, legCameo);
+    }
   }
 
   const nextStop = getCurrentLegDef(ts);
@@ -605,12 +753,14 @@ function completeCurrentLeg(game, addScore, emitLabel) {
   }
 }
 
-/** Advance a matching leg shot (supports both single-step and two-step book legs). */
+/** Advance a matching leg shot (supports single-step, two-step book legs, and alternate upper-field shots). */
 function advanceLegShot(game, shotTag, addScore, emitLabel) {
   const ts = game.tableState;
-  if (ts.currentLegShot !== shotTag) return null;
   const stop = getCurrentLegDef(ts);
-  if (stop.steps && ts.legStep < stop.steps.length - 1) {
+  const isPrimary = ts.currentLegShot === shotTag;
+  const isAlt = !isPrimary && !!(stop && stop.altShots && stop.altShots.includes(shotTag));
+  if (!isPrimary && !isAlt) return null;
+  if (isPrimary && stop.steps && ts.legStep < stop.steps.length - 1) {
     ts.legStep++;
     ts.currentLegShot = stop.steps[ts.legStep];
     if (stop.comboSec && game.mode === 'classic') {
@@ -625,6 +775,10 @@ function advanceLegShot(game, shotTag, addScore, emitLabel) {
     const stepLabelKey = stop.id === 'calcutta' ? 'label.kiouniMounted' : 'label.pacificCrossed';
     emitLabel(stepLabelKey, 0, MAP_CENTRE.x, MAP_CENTRE.y - 64, true);
     game.frameEvents.push({ kind: 'chime', step: 2 });
+    if (stop.id === 'calcutta') {
+      ts.aoudaJoined = true;
+      enqueueEightyCameo(ts, { char: 'aouda', textKey: 'cameo.eighty.aouda' });
+    }
     return 'step';
   }
   completeCurrentLeg(game, addScore, emitLabel);
@@ -635,6 +789,11 @@ export function stepEightyTable(game, events) {
   const ts = game.tableState;
   const isRealPlay = game.phase === 'playing' && !game.tilted;
   const inFinale = !!(game.missions && game.missions.phase === 'finale');
+
+  // 0. Advance story character cameo queue (runs smoothly during ready/playing/returning)
+  if (game.phase !== 'gameover') {
+    stepEightyCameo(ts, STEP);
+  }
 
   // 1. Initialize Classic-only leg timer cleanly (Calm ALWAYS stays null!)
   if (!ts.legTimerInit) {
@@ -752,6 +911,22 @@ export function stepEightyTable(game, events) {
     }
   }
 
+  // 6b. Upper-field Ticket drop targets reset after all 3 dropped
+  if (isRealPlay && ts.ticketResetTimer > 0) {
+    ts.ticketResetTimer = Math.max(0, ts.ticketResetTimer - STEP);
+    if (ts.ticketResetTimer === 0) {
+      for (const id of TICKET_IDS) game.world.dropTargets[id] = false;
+    }
+  }
+
+  // 6c. Connection orbit combo timer (Steamer Orbit -> Railway Ramp within 6 s -> Date Line)
+  if (isRealPlay && ts.connectionTimer > 0) {
+    ts.connectionTimer = Math.max(0, ts.connectionTimer - STEP);
+    if (ts.connectionTimer === 0) {
+      ts.connectionStep = 0;
+    }
+  }
+
   // 7. Multiball ball saver & end detection
   if (isRealPlay && ts.multiballSaverLeft > 0) {
     ts.multiballSaverLeft = Math.max(0, ts.multiballSaverLeft - STEP);
@@ -838,6 +1013,7 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
     moveFixSafely(game);
     emitLabel('label.fixDelayed', 450, ev.x || MAP_CENTRE.x, (ev.y || 400) - 26);
     game.frameEvents.push({ kind: 'calendarTick' });
+    enqueueEightyCameo(ts, { char: 'fix', textKey: 'cameo.eighty.fix' });
   } else if (ev.kind === 'dropTarget' && ev.bank === 'detours') {
     addScore(200);
     const allDropped = DETOUR_IDS.every((id) => game.world.dropTargets[id]);
@@ -854,14 +1030,54 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
         emitLabel('label.detoursCalm', 800, 360, 410, true);
       }
       game.frameEvents.push({ kind: 'chime', step: 4 });
+      enqueueEightyCameo(ts, { char: 'passepartout', textKey: 'cameo.eighty.detour' });
       // Yokohama leg requires the FULL detour bank!
       if (ts.currentLegShot === 'detours') {
         advanceLegShot(game, 'detours', addScore, emitLabel);
       }
     }
+  } else if (ev.kind === 'dropTarget' && ev.bank === 'tickets') {
+    addScore(180);
+    const allTickets = TICKET_IDS.every((id) => game.world.dropTargets[id]);
+    if (allTickets) {
+      ts.ticketsCompleted++;
+      ts.ticketResetTimer = 0.9;
+      addScore(750);
+      if (game.mode === 'classic' && ts.legTimer !== null && ts.legDuration !== null) {
+        ts.legTimer = Math.min(ts.legDuration, ts.legTimer + FIX_DELAY_BONUS_SEC);
+        ts.legLastTickSec = Math.ceil(ts.legTimer) + 1;
+      }
+      emitLabel('label.ticketBank', 750, 286, 362, true);
+      game.frameEvents.push({ kind: 'chime', step: 4 });
+      advanceLegShot(game, 'tickets', addScore, emitLabel);
+    } else {
+      game.frameEvents.push({ kind: 'chime', step: 1 });
+    }
+  } else if (ev.kind === 'rollover' && ev.id === 'expressLane') {
+    const ball = ev.ballId ? game.world.balls.find((b) => b.id === ev.ballId) : null;
+    if (ball && ball.vy > -35) {
+      ev.rejected = true;
+      return;
+    }
+    ts.expressHits++;
+    addScore(520);
+    game.frameEvents.push({ kind: 'steamWhistle' });
+    const legRes = advanceLegShot(game, 'expressLane', addScore, emitLabel);
+    if (!legRes) {
+      emitLabel('label.expressLane', 520, ev.x || 389, (ev.y || 274) + 28, true);
+    }
   } else if (ev.kind === 'ramp' && ev.id === 'railwayRamp') {
     game.frameEvents.push({ kind: 'railClack' });
     game.frameEvents.push({ kind: 'steamWhistle' });
+
+    // Connection combo Step 2: Railway Ramp within 6 s of Steamer Orbit -> arms Date Line finale shot!
+    if (ts.connectionStep === 1 && ts.connectionTimer > 0) {
+      ts.connectionStep = 2;
+      ts.connectionTimer = CONNECTION_DATELINE_SEC;
+      addScore(450);
+      emitLabel('label.connectionArmed', 450, 240, 250, true);
+      game.frameEvents.push({ kind: 'chime', step: 4 });
+    }
 
     const legMatch = ts.currentLegShot === 'railwayRamp';
     if (ts.fullSteamMultiball) {
@@ -890,6 +1106,15 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       if (ts.daysUsed > 0 && !ts.dateLineBanked) {
         ts.dateLineBanked = true;
       }
+      // Connection combo Step 3: Date Line after Steamer Orbit -> Railway Ramp!
+      if (ts.connectionStep === 2 && ts.connectionTimer > 0) {
+        ts.connectionStep = 0;
+        ts.connectionTimer = 0;
+        ts.connectionsCompleted++;
+        addScore(CONNECTION_BONUS);
+        emitLabel('label.connectionComplete', CONNECTION_BONUS, 344, 206, true);
+        game.frameEvents.push({ kind: 'jackpot' });
+      }
       const legMatch = ts.currentLegShot === 'dateLine';
       addScore(500);
       if (!legMatch) {
@@ -900,6 +1125,11 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
       }
     } else {
       // LEFT ORBIT: Steamer Orbit (Mongolia, Rangoon, Carnatic, Henrietta sea routes)
+      // Connection combo Step 1: opens 6 s window to shoot Railway Ramp!
+      if (ts.connectionStep === 0 || ts.connectionStep === 1) {
+        ts.connectionStep = 1;
+        ts.connectionTimer = CONNECTION_WINDOW_SEC;
+      }
       const legMatch = ts.currentLegShot === 'steamerOrbit';
       if (ts.fullSteamMultiball) {
         const jp = ts.multiballJackpot;

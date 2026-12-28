@@ -64,6 +64,13 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       left: { a: flipRest, w: 0, up: false },
       right: { a: flipRest, w: 0, up: false },
     },
+    extraFlippers: (geo.extraFlippers || []).map((ef) => ({
+      id: ef.id,
+      side: ef.side,
+      a: ef.rest,
+      w: 0,
+      up: false,
+    })),
     dropTargets: Object.create(null),
     hiddenTargets: Object.create(null),
     hiddenCircles: Object.create(null),
