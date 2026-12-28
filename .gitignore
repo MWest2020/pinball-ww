@@ -4,3 +4,9 @@ playwright-report/
 ref/
 .DS_Store
 .wrangler/
+
+# Signing keys never go in the repo (docs/how-to/android.md)
+*.jks
+*.keystore
+*.p12
+keystore.properties
