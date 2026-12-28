@@ -5,6 +5,19 @@ export const HINT_WAIT = 16.0; // seconds of real play time without progress bef
 export const FINALE_CLASSIC_DURATION = 40; // seconds of real play in Classic Finale mode
 export const FINALE_CALM_JACKPOTS = 6; // Calm Finale ends after 6 jackpots or on ball drain
 
+export const ALICE_UPPER_PASS_WINDOW = 0.6; // seconds: same-ball spinner + branch hit counts as one mission event
+
+function getAliceUpperPassSource(ev) {
+  if (!ev || ev.rejected) return null;
+  if (ev.kind === 'rollover' && ev.id === 'cheshireBranch') return 'cheshireBranch';
+  if (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0)) return 'teaSpinner';
+  return null;
+}
+
+function isAliceOrbitOrUpperShot(ev) {
+  return !!ev && (ev.kind === 'orbit' || getAliceUpperPassSource(ev) !== null);
+}
+
 export function cycleMultiplier(cycle = 1) {
   return 1 + Math.max(0, (cycle || 1) - 1) * 0.5;
 }
@@ -260,17 +273,17 @@ export const TABLE_MISSIONS = Object.freeze({
         target: 2,
         reward: 850,
         classicDuration: 68,
-        goalShots: Object.freeze(['standTargets', 'rabbitHole']),
+        goalShots: Object.freeze(['standTargets', 'rabbitHole', 'cheshireBranch']),
         steps: Object.freeze([
           Object.freeze({
             goalShots: Object.freeze(['standTargets']),
             match: (ev) => ev.kind === 'target' && ev.bank === 'whiteRabbit',
           }),
           Object.freeze({
-            goalShots: Object.freeze(['rabbitHole']),
+            goalShots: Object.freeze(['rabbitHole', 'cheshireBranch']),
             match: (ev) =>
               (ev.kind === 'scoop' && ev.id === 'rabbitHole') ||
-              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
+              getAliceUpperPassSource(ev) === 'cheshireBranch',
           }),
         ]),
       }),
@@ -303,19 +316,16 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'combo',
         comboWindow: 12, // 2 orbits (or Cheshire's Branch / Tea-Party Spinner) within 12 s ("everybody has won")
         target: 2,
-        reward: 1300,
+        reward: 1550,
         classicDuration: 68,
         goalShots: Object.freeze(['orbits', 'cheshireBranch', 'teaSpinner']),
-        match: (ev) =>
-          ev.kind === 'orbit' ||
-          (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
-          (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
+        match: isAliceOrbitOrUpperShot,
       }),
       Object.freeze({
         rank: 4,
         titleKey: 'mission.alice.r4.title',
         goalKey: 'mission.alice.r4.goal',
-        type: 'sequence', // "Move down!" — lit shot shifts 1 seat round the table each time hit
+        type: 'sequence', // "Move one place on!" — lit shot shifts 1 seat round the table each time hit
         target: 4,
         reward: 1500,
         classicDuration: 95,
@@ -328,10 +338,7 @@ export const TABLE_MISSIONS = Object.freeze({
           }),
           Object.freeze({
             goalShots: Object.freeze(['orbits']),
-            match: (ev) =>
-              ev.kind === 'orbit' ||
-              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected) ||
-              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
+            match: isAliceOrbitOrUpperShot,
           }),
           Object.freeze({
             goalShots: Object.freeze(['mushroomGrow']),
@@ -347,30 +354,24 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 5,
         titleKey: 'mission.alice.r5.title',
         goalKey: 'mission.alice.r5.goal',
-        type: 'sequence', // drop all 5 card guards, then 2 orbits or Cheshire's Branch through the standing card arches
+        type: 'sequence', // drop all 5 card guards, then 2 orbits, Cheshire's Branch, or Tea-Party Spinner through the standing card arches
         target: 3,
-        reward: 1700,
+        reward: 2000,
         classicDuration: 95,
         refreshTimer: true,
-        goalShots: Object.freeze(['dropTargets', 'orbits']),
+        goalShots: Object.freeze(['dropTargets', 'orbits', 'cheshireBranch', 'teaSpinner']),
         steps: Object.freeze([
           Object.freeze({
             goalShots: Object.freeze(['dropTargets']),
             match: (ev) => ev.kind === 'cardBankComplete',
           }),
           Object.freeze({
-            goalShots: Object.freeze(['orbits', 'cheshireBranch']),
-            match: (ev) =>
-              ev.kind === 'orbit' ||
-              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
-              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
+            goalShots: Object.freeze(['orbits', 'cheshireBranch', 'teaSpinner']),
+            match: isAliceOrbitOrUpperShot,
           }),
           Object.freeze({
-            goalShots: Object.freeze(['orbits', 'cheshireBranch']),
-            match: (ev) =>
-              ev.kind === 'orbit' ||
-              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
-              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
+            goalShots: Object.freeze(['orbits', 'cheshireBranch', 'teaSpinner']),
+            match: isAliceOrbitOrUpperShot,
           }),
         ]),
       }),
@@ -386,7 +387,7 @@ export const TABLE_MISSIONS = Object.freeze({
       goalShots: Object.freeze(['mushroomShrink', 'mushroomGrow', 'cheshireBranch']),
       match: (ev) =>
         (ev.kind === 'ramp' && (ev.id === 'mushroomShrink' || ev.id === 'mushroomGrow')) ||
-        (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
+        getAliceUpperPassSource(ev) === 'cheshireBranch',
     }),
   }),
 
@@ -475,9 +476,7 @@ export const TABLE_MISSIONS = Object.freeze({
         Object.freeze({
           id: 'whale',
           goalShots: Object.freeze(['whale']),
-          match: (ev) =>
-            (ev.kind === 'whaleHit' && !ev.rejected) ||
-            (ev.kind === 'rollover' && ev.id === 'lookoutLane' && !ev.rejected),
+          match: (ev) => ev.kind === 'whaleHit' && !ev.rejected,
         }),
         Object.freeze({
           id: 'doubloon',
@@ -487,7 +486,6 @@ export const TABLE_MISSIONS = Object.freeze({
       ]),
       match: (ev) =>
         (ev.kind === 'whaleHit' && !ev.rejected) ||
-        (ev.kind === 'rollover' && ev.id === 'lookoutLane' && !ev.rejected) ||
         (ev.kind === 'target' && ev.id === 'doubloon'),
     }),
   }),
@@ -608,6 +606,7 @@ export function createMissionState(tableId = 'lantern', mode = 'calm') {
     comboTimer: null, // live countdown for timed-combo missions when progress > 0
     timerHeld: false, // suppresses badge seconds while timer is paused (e.g. ball held in Alice garden)
     hitKeys: [], // distinct shot keys collected in alternating-shot missions
+    upperPassByBall: Object.create(null), // deduplicates Alice same-ball teaSpinner + cheshireBranch within 0.6 s
     skipStartFire: false, // prevents Atlas rank 4 from counting the telescope fire that started it
     finaleCompleted: 0,
     finaleJackpots: 0,
@@ -751,6 +750,7 @@ export function endFinale(ms) {
   ms.comboTimer = null;
   ms.timerHeld = false;
   ms.hitKeys = [];
+  ms.upperPassByBall = Object.create(null);
   ms.skipStartFire = false;
   ms.finaleRunJackpots = 0;
   ms.finaleRunScore = 0;
@@ -799,6 +799,7 @@ export function stepMissionTimers(ms, dt, isRealPlay) {
     ms.comboTimer = null;
     ms.timerHeld = false;
     ms.hitKeys = [];
+    ms.upperPassByBall = Object.create(null);
     ms.timer = rank.classicDuration != null ? rank.classicDuration : null;
     return { type: 'missionReset', rank: rank.rank };
   }
@@ -853,6 +854,7 @@ export function handleMissionEvent(ms, ev) {
         ms.timer = null;
         ms.comboTimer = null;
         ms.hitKeys = [];
+        ms.upperPassByBall = Object.create(null);
         ms.skipStartFire = false;
         const reward = Math.round(rank.reward * mult);
         return {
@@ -905,6 +907,23 @@ export function handleMissionEvent(ms, ev) {
       ms.hitKeys.push(key);
     }
 
+    // Alice: one upward pass hitting both Tea-Party Spinner and Cheshire's Branch counts as one mission event
+    const upperPassSource = ms.tableId === 'alice' ? getAliceUpperPassSource(ev) : null;
+    if (upperPassSource && ev.ballId != null) {
+      const prev = ms.upperPassByBall && ms.upperPassByBall[ev.ballId];
+      const now = ms.playTime || 0;
+      if (
+        prev &&
+        prev.source !== upperPassSource &&
+        now - prev.time >= 0 &&
+        now - prev.time < ALICE_UPPER_PASS_WINDOW
+      ) {
+        return null;
+      }
+      if (!ms.upperPassByBall) ms.upperPassByBall = Object.create(null);
+      ms.upperPassByBall[ev.ballId] = { source: upperPassSource, time: now };
+    }
+
     ms.progress++;
     ms.hintTimer = 0;
     ms.hintActive = false;
@@ -928,6 +947,7 @@ export function handleMissionEvent(ms, ev) {
       ms.timer = null;
       ms.comboTimer = null;
       ms.hitKeys = [];
+      ms.upperPassByBall = Object.create(null);
       ms.skipStartFire = false;
       const reward = Math.round(rank.reward * mult);
       return {
@@ -956,6 +976,7 @@ export function handleMissionEvent(ms, ev) {
       ms.progress = 0;
       ms.comboTimer = null;
       ms.hitKeys = [];
+      ms.upperPassByBall = Object.create(null);
       ms.skipStartFire = !!next.ignoreStartFire;
       ms.target = next.target;
       ms.timer = ms.mode === 'classic' && next.classicDuration != null ? next.classicDuration : null;

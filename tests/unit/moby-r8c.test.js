@@ -22,6 +22,7 @@ import {
   MOBY_CHAR_PORTRAITS,
   SPOUTER_IDS,
   getMobyBackgroundStage,
+  isMobyLookoutLit,
   enqueueMobyCameo,
   stepMobyCameo,
 } from '../../web/js/tables/moby.js';
@@ -423,15 +424,35 @@ test('R8c #3: Lookout Lane (upward-only), Gam -> Masthead/Lookout -> Whale Chase
   assert.equal(handleMissionEvent(ms, { kind: 'rollover', id: 'lookoutLane' }).type, 'missionProgress');
   assert.equal(handleMissionEvent(ms, { kind: 'orbit', side: 'left' }).type, 'missionComplete');
 
-  // Finale (The Chase — Third Day): Lookout Lane counts on Step 0 (Whale's turn -> Grand Jackpot)
+  // Finale (The Chase — Third Day): "Alternate Whale & Doubloon" requires real whaleHit, NOT Lookout Lane!
   ms.rankIndex = 4;
   ms.completedRanks = 5;
   ms.phase = 'readyStart';
   handleMissionEvent(ms, { kind: 'scoop', id: 'whaleboats' });
   assert.equal(ms.phase, 'finale');
-  const finJp = handleMissionEvent(ms, { kind: 'rollover', id: 'lookoutLane' });
-  assert.equal(finJp.type, 'finaleJackpot');
-  assert.equal(finJp.jackpot, 1720);
+  assert.equal(ms.finaleStep, 0);
+  assert.equal(
+    handleMissionEvent(ms, { kind: 'rollover', id: 'lookoutLane' }),
+    null,
+    'Finale whale step must NOT count Lookout Lane (only real whale hits)',
+  );
+  assert.equal(ms.finaleStep, 0, 'Rejected Lookout Lane must not advance finaleStep');
+  const finWhaleJp = handleMissionEvent(ms, { kind: 'whaleHit' });
+  assert.equal(finWhaleJp.type, 'finaleJackpot');
+  assert.equal(finWhaleJp.jackpot, 1720);
+  assert.equal(ms.finaleStep, 1);
+  assert.equal(handleMissionEvent(ms, { kind: 'rollover', id: 'lookoutLane' }), null);
+  const finDoubJp = handleMissionEvent(ms, { kind: 'target', id: 'doubloon' });
+  assert.equal(finDoubJp.type, 'finaleJackpot');
+  assert.equal(finDoubJp.jackpot, 2580);
+
+  // Shared Lookout lit helper matches Rank 2, Rank 3, and Chase Combo step 1 (and NOT Finale)
+  const tsCheck = { chaseComboStep: 0 };
+  assert.equal(isMobyLookoutLit(tsCheck, { phase: 'active', rankIndex: 0 }), false);
+  assert.equal(isMobyLookoutLit(tsCheck, { phase: 'active', rankIndex: 1 }), true);
+  assert.equal(isMobyLookoutLit(tsCheck, { phase: 'active', rankIndex: 2 }), true);
+  assert.equal(isMobyLookoutLit(tsCheck, { phase: 'finale', finaleStep: 0 }), false);
+  assert.equal(isMobyLookoutLit({ chaseComboStep: 1 }, { phase: 'finale', finaleStep: 0 }), true);
 });
 
 test('R8c #4: Moby character cameos (Ishmael, Queequeg, Ahab), one-at-a-time queue, all-ages nl+en lines, apron bounds & gameover hide', () => {
@@ -535,6 +556,16 @@ test('R8c #4: Moby character cameos (Ishmael, Queequeg, Ahab), one-at-a-time que
     assert.equal(forbidden.test(STRINGS.en[key]), false, `Forbidden violent/harpoon phrase in en[${key}]: ${STRINGS.en[key]}`);
     assert.equal(forbidden.test(STRINGS.nl[key]), false, `Forbidden violent/harpoon phrase in nl[${key}]: ${STRINGS.nl[key]}`);
   }
+  // Third-day chase is in the equatorial Pacific (not Atlantic), Dutch wording fixes, and Rank 2/3 Lookout goals
+  assert.ok(STRINGS.en['cameo.moby.finaleStart'].includes('the wide Pacific'), 'Finale cameo must reference the wide Pacific');
+  assert.equal(/atlantic/i.test(STRINGS.en['cameo.moby.finaleStart']), false, 'Finale cameo must not say Atlantic');
+  assert.ok(STRINGS.nl['cameo.moby.finaleStart'].includes('de wijde Stille Oceaan'), 'Dutch finale cameo must reference de wijde Stille Oceaan');
+  assert.equal(/atlantisch/i.test(STRINGS.nl['cameo.moby.finaleStart']), false, 'Dutch finale cameo must not say Atlantische');
+  assert.ok(STRINGS.nl['cameo.moby.rank2'].includes('Alle hens naar achteren'));
+  assert.ok(STRINGS.nl['cameo.moby.rank4'].includes('Sint-Elmsvuur'));
+  assert.ok(STRINGS.nl['label.corposants'].includes('Sint-Elmsvuur'));
+  assert.ok(/lookout/i.test(STRINGS.en['mission.moby.r2.goal']) && /uitkijk/i.test(STRINGS.nl['mission.moby.r2.goal']));
+  assert.ok(/lookout/i.test(STRINGS.en['mission.moby.r3.goal']) && /uitkijk/i.test(STRINGS.nl['mission.moby.r3.goal']));
 });
 
 test('R8c #5: Moby 6 marine-oil stage backgrounds, offscreen cache, painterly sperm whale roll/shading, cameo-before-balls order, and SW precache', () => {
@@ -568,6 +599,17 @@ test('R8c #5: Moby 6 marine-oil stage backgrounds, offscreen cache, painterly sp
   const rmRoll = getWhaleSurfaceRoll(ts, false, 2.0, true);
   assert.equal(rmRoll.rollAng, 0, 'Reduced motion must suppress oscillatory whale roll');
   assert.equal(rmRoll.heaveY, 0, 'Reduced motion must suppress whale heave');
+
+  // Drawn whale stays clearly visible (no 34%-opacity ghost) whenever its physics shape is active (even at t=0 / end)
+  ts.whaleSurfaceAge = 0;
+  ts.whaleTimer = WHALE_SURFACE_TIME;
+  const freshRoll = getWhaleSurfaceRoll(ts, false, 1.0, false);
+  assert.ok(freshRoll.alpha >= 0.85, `Surfaced whale must be clearly visible at t=0 (alpha >= 0.85), got ${freshRoll.alpha}`);
+  ts.whaleSurfaceAge = WHALE_SURFACE_TIME;
+  ts.whaleTimer = 0.01;
+  const lateRoll = getWhaleSurfaceRoll(ts, false, 1.0, false);
+  assert.ok(lateRoll.alpha >= 0.85, `Surfaced whale must remain clearly visible until it sounds (alpha >= 0.85), got ${lateRoll.alpha}`);
+  assert.ok(getWhaleSurfaceRoll(ts, false, 1.0, true).alpha >= 0.95, 'Reduced motion surfaced whale must be clearly visible');
 
   // Verify drawMobyDynamic draws multi-layer painterly whale fills (slate-grey + putty-grey + ivory + cream highlights) & curved skin strokes
   ts.whaleSurfaceAge = 2.0;

@@ -51,6 +51,7 @@ import {
   MOBY_STAGE_BGS,
   MOBY_CHAR_PORTRAITS,
   getMobyBackgroundStage,
+  isMobyLookoutLit,
 } from './tables/moby.js';
 import {
   drawMobyCabinetFrame,
@@ -1683,11 +1684,7 @@ export function createRenderer(canvas) {
         const sp = geo.spinners[0];
         drawLitArrow((sp.x0 + sp.x1) * 0.5, sp.y + 44, 11, -Math.PI * 0.5, glowSpr, pulseAlt, pal.warmGlow);
       }
-      const lookoutLit =
-        wants('lookoutLane') ||
-        ts.chaseComboStep === 1 ||
-        (ms && ms.phase === 'finale' && (ms.finaleStep || 0) === 0);
-      if (lookoutLit && geo.rollovers && geo.rollovers[0]) {
+      if (isMobyLookoutLit(ts, ms) && geo.rollovers && geo.rollovers[0]) {
         const lk = geo.rollovers[0];
         drawLitArrow(lk.x + 2, lk.y + 34, 11, -Math.PI * 0.54, glowSpr, pulse, pal.warmGlow);
       }

@@ -911,7 +911,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       return;
     }
     ts.branchHits++;
-    const pts = scoreHit(260);
+    const pts = scoreHit(480);
     emitLabel('label.cheshireBranch', pts, 146, 260, ts.rabbitMultiball);
     game.frameEvents.push({ kind: 'chime', step: 4 });
     // Summon/refresh the Cheshire Cat at the tree & activate the Cheshire Grin target!
@@ -922,17 +922,17 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     }
     enqueueAliceCameo(ts, { char: 'cheshire', textKey: 'cameo.alice.cheshire' });
   } else if (ev.kind === 'spinner' && ev.id === 'teaSpinner') {
-    // "Move Down!" Tea-Party Spinner: upward passes only (reject passive downward drops)
+    // "Move one place on!" Tea-Party Spinner: upward passes only (reject passive downward drops)
     if (ev.dir > 0) {
       ev.rejected = true;
       return;
     }
     ts.teaSpinnerHits++;
     ts.teaSpinnerVel = Math.min(48, ts.teaSpinnerVel + Math.max(12, (ev.speed || 420) * 0.036));
-    const pts = scoreHit(95 + Math.min(110, Math.round((ev.speed || 420) * 0.11)));
+    const pts = scoreHit(260 + Math.min(110, Math.round((ev.speed || 420) * 0.11)));
     game.frameEvents.push({ kind: 'teaClink' });
     if (ts.teaSpinnerHits % 3 === 0) {
-      const bonus = scoreHit(220);
+      const bonus = scoreHit(480);
       emitLabel('label.moveDown', pts + bonus, 108, 304, true);
       enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.teaparty' });
     } else {

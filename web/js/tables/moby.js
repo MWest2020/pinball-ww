@@ -55,6 +55,13 @@ export function getMobyBackgroundStage(missions) {
   return Math.max(0, Math.min(4, missions.rankIndex | 0));
 }
 
+/** Shared helper for whether Moby-Dick's Masthead Lookout lane insert & arrow are lit. */
+export function isMobyLookoutLit(ts, ms) {
+  if (!ts) return false;
+  if (ts.chaseComboStep === 1) return true;
+  return !!(ms && ms.phase === 'active' && (ms.rankIndex === 1 || ms.rankIndex === 2));
+}
+
 /** Queue a Moby-Dick story character cameo (one at a time, deduplicated & bounded). */
 export function enqueueMobyCameo(ts, spec) {
   if (!ts || !ts.cameo) return;
@@ -423,7 +430,7 @@ export function createMobyState() {
     multiball: false, // true during Whaleboats 3-ball OR Finale 2-ball (for 10 s saver)
     whaleMultiball: false, // true ONLY during 3-lock Whaleboats Multiball
     multiballSaverLeft: 0,
-    multiballJackpot: 380, // grows with whale hits & jackpots
+    multiballJackpot: 320, // grows with whale hits & jackpots
     multiballJackpotsScored: 0,
 
     // St Elmo's Fire (3 corposant bumpers)
@@ -715,7 +722,7 @@ export function stepMobyTable(game, events) {
     if (ts.whaleMultiball) {
       ts.whaleMultiball = false;
       ts.locks = 0;
-      ts.multiballJackpot = 380;
+      ts.multiballJackpot = 320;
     }
   }
 
@@ -844,14 +851,14 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
     ts.whaleRollTimer = 0.9;
     // The doubloon jackpot (and multiball jackpot) grow with every whale hit!
     ts.doubloonJackpot = Math.min(2750, ts.doubloonJackpot + 150);
-    ts.multiballJackpot = Math.min(2100, ts.multiballJackpot + 130);
+    ts.multiballJackpot = Math.min(1650, ts.multiballJackpot + 85);
     game.frameEvents.push({ kind: 'whaleSpout', x: ev.x, y: ev.y });
 
     if (ts.whaleMultiball) {
       const jp = ts.multiballJackpot;
       addScore(jp);
       ts.multiballJackpotsScored++;
-      ts.multiballJackpot = Math.min(2100, ts.multiballJackpot + 130);
+      ts.multiballJackpot = Math.min(1650, ts.multiballJackpot + 85);
       emitLabel('label.whaleboatJackpot', jp, ts.whaleX, ts.whaleY - 36, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
@@ -958,7 +965,7 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       const jp = ts.multiballJackpot;
       addScore(jp);
       ts.multiballJackpotsScored++;
-      ts.multiballJackpot = Math.min(2100, ts.multiballJackpot + 130);
+      ts.multiballJackpot = Math.min(1650, ts.multiballJackpot + 85);
       emitLabel('label.whaleboatJackpot', jp, 340, 260, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
@@ -1019,11 +1026,11 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
         ts.multiball = true;
         ts.whaleMultiball = true;
         ts.multiballSaverLeft = 10.0;
-        ts.multiballJackpot = Math.max(780, ts.multiballJackpot);
+        ts.multiballJackpot = Math.max(580, ts.multiballJackpot);
         const needed = Math.max(0, 3 - (game.world.balls.length + game.pendingLaunches));
         game.queueMultiball(needed);
-        addScore(780);
-        emitLabel('label.whaleboatsMultiball', 780, 254, 330, true);
+        addScore(580);
+        emitLabel('label.whaleboatsMultiball', 580, 254, 330, true);
         game.frameEvents.push({ kind: 'multiballStart' });
       } else {
         addScore(300);
