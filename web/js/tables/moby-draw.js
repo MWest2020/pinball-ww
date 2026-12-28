@@ -19,6 +19,7 @@ import {
   DOUBLOON_TARGET,
   CENTRE_POST,
   SPOUTER_IDS,
+  isMobyLookoutLit,
 } from './moby.js';
 
 // 8 unmistakably distinct nautical flag hues for the 8 ships gammed with in Melville's 1851 novel
@@ -824,8 +825,8 @@ export function getWhaleSurfaceRoll(ts, isFinale, time, reducedMotion = false) {
       rise: smoothRise,
       rollAng: 0,
       heaveY: 0,
-      scaleY: 0.84 + 0.16 * smoothRise,
-      alpha: 0.45 + 0.55 * smoothRise,
+      scaleY: 0.90 + 0.10 * smoothRise,
+      alpha: 1.0,
     };
   }
   const emergePitch = (1 - emerge) * -0.13 * f; // nose rises gently out of the swell
@@ -836,8 +837,8 @@ export function getWhaleSurfaceRoll(ts, isFinale, time, reducedMotion = false) {
     rise: smoothRise,
     rollAng: emergePitch + soundPitch + swellRoll + hitRoll,
     heaveY: (1 - smoothRise) * 4.5 + Math.sin(time * 2.4) * 1.4,
-    scaleY: 0.76 + 0.24 * smoothRise,
-    alpha: 0.34 + 0.66 * smoothRise,
+    scaleY: 0.84 + 0.16 * smoothRise,
+    alpha: 0.88 + 0.12 * smoothRise,
   };
 }
 
@@ -1350,11 +1351,7 @@ export function drawMobyDynamic(g, game, dt, time, reducedMotion, sprites, targe
   drawChaseComboPips(g, ts.chaseComboStep || 0, pulse, pal, sprites);
   const lookoutRv = game.world.geo.rollovers && game.world.geo.rollovers[0];
   if (lookoutRv) {
-    const lookoutLit =
-      ts.chaseComboStep === 1 ||
-      finaleLitWhale ||
-      (ms && ms.phase === 'active' && (ms.rankIndex === 1 || ms.rankIndex === 2));
-    drawMobyLookoutInsert(g, lookoutRv, lookoutLit, pulse, pal, sprites);
+    drawMobyLookoutInsert(g, lookoutRv, isMobyLookoutLit(ts, ms), pulse, pal, sprites);
   }
 
   // 2c. Try-the-Wind brass-and-oak mechanical spinner in the left-centre lane + 3 Fair Wind Gam pips

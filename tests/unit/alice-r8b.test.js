@@ -43,7 +43,13 @@ import {
 } from '../../web/js/tables/alice-draw.js';
 import { drawEightyCameo } from '../../web/js/tables/eighty-draw.js';
 import { createRenderer, STAGE_IMG_MAX_DECODED } from '../../web/js/render.js';
-import { createMissionState, handleMissionEvent } from '../../web/js/missions.js';
+import {
+  ALICE_UPPER_PASS_WINDOW,
+  createMissionState,
+  handleMissionEvent,
+  stepMissionTimers,
+  getActiveGoalShots,
+} from '../../web/js/missions.js';
 import { STRINGS, t } from '../../web/js/i18n.js';
 import { BOT_MODELS, createBot, getExtraBotReach } from './bots.mjs';
 
@@ -395,10 +401,13 @@ test('R8b #3: Cheshire Branch lane & Move Down Tea-Party Spinner mechanics, upwa
   handleMissionEvent(ms, { kind: 'ramp', id: 'mushroomGrow' });
   assert.equal(handleMissionEvent(ms, { kind: 'scoop', id: 'hatterScoop' }).type, 'missionComplete');
 
-  // Rank 5 (The Queen's Croquet): after card guards, cheshireBranch counts through croquet arches!
+  // Rank 5 (The Queen's Croquet): after card guards, arrows include teaSpinner, and cheshireBranch/teaSpinner count through croquet arches!
   handleMissionEvent(ms, { kind: 'scoop', id: 'hatterScoop' });
   handleMissionEvent(ms, { kind: 'cardBankComplete' });
+  assert.ok(getActiveGoalShots(ms).includes('teaSpinner'), 'Rank 5 step 1 arrows must include teaSpinner');
+  assert.ok(getActiveGoalShots(ms).includes('cheshireBranch'), 'Rank 5 step 1 arrows must include cheshireBranch');
   assert.equal(handleMissionEvent(ms, { kind: 'rollover', id: 'cheshireBranch' }).type, 'missionProgress');
+  assert.ok(getActiveGoalShots(ms).includes('teaSpinner'), 'Rank 5 step 2 arrows must include teaSpinner');
   assert.equal(handleMissionEvent(ms, { kind: 'rollover', id: 'cheshireBranch' }).type, 'missionComplete');
 
   // Finale (The Trial): cheshireBranch awards Grand Jackpot!
@@ -407,6 +416,67 @@ test('R8b #3: Cheshire Branch lane & Move Down Tea-Party Spinner mechanics, upwa
   const finJp = handleMissionEvent(ms, { kind: 'rollover', id: 'cheshireBranch' });
   assert.equal(finJp.type, 'finaleJackpot');
   assert.equal(finJp.jackpot, 3500);
+
+  // 4. Single upward pass firing BOTH teaSpinner and cheshireBranch from the same ball counts as ONE mission event (Rank 3 & Rank 5)
+  for (const rankCase of ['rank3', 'rank5']) {
+    const gPass = createGame('alice', 'classic', { seed: 871 });
+    const bp = gPass.world.balls[0];
+    gPass.world.plungerBall = null;
+    gPass.phase = 'playing';
+    bp.gate = true;
+    if (rankCase === 'rank3') {
+      gPass.missions.rankIndex = 2;
+      gPass.missions.target = 2;
+      gPass.missions.progress = 0;
+    } else {
+      gPass.missions.rankIndex = 4;
+      gPass.missions.target = 3;
+      gPass.missions.progress = 1; // card guards already dropped
+    }
+    const startProgress = gPass.missions.progress;
+
+    // Fire one straight upward pass through teaSpinner (y=300) into cheshireBranch (120, 266)
+    bp.x = 120;
+    bp.y = 326;
+    bp.vx = 0;
+    bp.vy = -780;
+    const passEvs = runSteps(gPass, Math.round(0.22 / STEP));
+    assert.ok(
+      passEvs.some((e) => e.kind === 'spinner' && e.id === 'teaSpinner' && !(e.dir > 0)),
+      `${rankCase}: single upward pass must hit teaSpinner`,
+    );
+    assert.ok(
+      passEvs.some((e) => e.kind === 'rollover' && e.id === 'cheshireBranch' && !e.rejected),
+      `${rankCase}: single upward pass must also hit cheshireBranch`,
+    );
+    assert.equal(
+      gPass.missions.progress,
+      startProgress + 1,
+      `${rankCase}: single upward pass hitting both spinner and branch must count ONLY ONCE`,
+    );
+    assert.equal(gPass.missions.phase, 'active', `${rankCase}: single pass must not complete rank at once`);
+  }
+
+  // Same-ball deduplication window (~0.6 s) allows a later pass (> 0.6 s) or a different ball (multiball) to count
+  const msDedup = createMissionState('alice', 'classic');
+  msDedup.rankIndex = 2;
+  msDedup.target = 2;
+  assert.equal(handleMissionEvent(msDedup, { kind: 'spinner', id: 'teaSpinner', dir: -1, ballId: 1 }).type, 'missionProgress');
+  stepMissionTimers(msDedup, ALICE_UPPER_PASS_WINDOW * 0.5, true);
+  assert.equal(handleMissionEvent(msDedup, { kind: 'rollover', id: 'cheshireBranch', ballId: 1 }), null);
+  assert.equal(msDedup.progress, 1);
+  // Different ball in multiball counts even inside 0.6 s
+  assert.equal(handleMissionEvent(msDedup, { kind: 'rollover', id: 'cheshireBranch', ballId: 2 }).type, 'missionComplete');
+
+  // Same ball after >= 0.6 s counts as a separate shot (reverse order: branch then spinner)
+  const msDedup2 = createMissionState('alice', 'classic');
+  msDedup2.rankIndex = 2;
+  msDedup2.target = 2;
+  assert.equal(handleMissionEvent(msDedup2, { kind: 'rollover', id: 'cheshireBranch', ballId: 1 }).type, 'missionProgress');
+  stepMissionTimers(msDedup2, ALICE_UPPER_PASS_WINDOW - 0.1, true);
+  assert.equal(handleMissionEvent(msDedup2, { kind: 'spinner', id: 'teaSpinner', dir: -1, ballId: 1 }), null);
+  stepMissionTimers(msDedup2, 0.15, true);
+  assert.equal(handleMissionEvent(msDedup2, { kind: 'spinner', id: 'teaSpinner', dir: -1, ballId: 1 }).type, 'missionComplete');
 });
 
 test('R8b #4: Alice character cameos (Alice, Rabbit, Caterpillar, Cheshire Cat, Queen), tree fade leaving grin, playfield art, nl+en all-ages strings', () => {
@@ -441,7 +511,7 @@ test('R8b #4: Alice character cameos (Alice, Rabbit, Caterpillar, Cheshire Cat, 
   stepAliceCameo(ts, CAMEO_DURATION + 0.05);
   assert.equal(ts.cameo.active, null);
 
-  // Completing Card Guards triggers Queen ("Who's been painting my roses? Let the game begin!")
+  // Completing Card Guards triggers Queen (1865 book line)
   for (const id of CARD_GUARD_IDS) {
     g.world.dropTargets[id] = true;
     g.tableEntry.onEvent(g, { kind: 'dropTarget', id, bank: 'cardGuards' }, (p) => g.addScore(p), () => {});
@@ -468,18 +538,65 @@ test('R8b #4: Alice character cameos (Alice, Rabbit, Caterpillar, Cheshire Cat, 
   assert.equal(ts.cameo.active.char, 'queen');
   assert.equal(ts.cameo.active.textKey, 'cameo.alice.trial');
 
-  // 3. Cheshire Cat fades in at the tree, then fades out leaving ONLY the grin!
-  ts.cheshireTimer = CHESHIRE_DURATION; // elapsed = 0
-  assert.equal(getCheshireCatTreeAlpha(ts, false), 0);
-  ts.cheshireTimer = CHESHIRE_DURATION - 1.0; // elapsed = 1.0 (fully visible at tree)
-  assert.equal(getCheshireCatTreeAlpha(ts, false), 1);
-  ts.cheshireTimer = CHESHIRE_DURATION - 2.1; // elapsed = 2.1 (fading out)
-  const midFade = getCheshireCatTreeAlpha(ts, false);
-  assert.ok(midFade > 0 && midFade < 1, `Expected partial fade at 2.1 s, got ${midFade}`);
-  ts.cheshireTimer = CHESHIRE_DURATION - 3.0; // elapsed = 3.0 (cat gone, grin still visible!)
-  ts.cheshireAlpha = 1;
-  assert.equal(getCheshireCatTreeAlpha(ts, false), 0, 'Cheshire Cat must vanish early leaving only the grin');
-  assert.ok(ts.cheshireTimer > 0 && ts.cheshireAlpha > 0, 'Cheshire Grin must remain visible after cat fades out');
+  // 3. Cheshire Cat fades in at the tree, then fades out via REAL stepped simulation leaving ONLY the grin!
+  const gGrin = createGame('alice', 'classic', { seed: 882 });
+  const bGrin = gGrin.world.balls[0];
+  const fGrin = gGrin.world.geo.flippers;
+  gGrin.world.plungerBall = null;
+  gGrin.phase = 'playing';
+  bGrin.gate = true;
+  gGrin.world.flippers.left.a = fGrin.up;
+  gGrin.world.flippers.left.up = true;
+  bGrin.x = fGrin.pivots.left.x + 28;
+  bGrin.y = fGrin.pivots.left.y - 45;
+  bGrin.vx = 0;
+  bGrin.vy = 0;
+  // Advance real play until Cheshire Grin cycle naturally begins
+  let grinStarted = false;
+  for (let i = 0; i < Math.round(7.0 / STEP); i++) {
+    stepFixed(gGrin, { left: true });
+    if (gGrin.tableState.cheshireTimer > 0) {
+      grinStarted = true;
+      break;
+    }
+  }
+  assert.equal(grinStarted, true, 'Cheshire Grin window must start naturally during real play');
+  assert.ok(getCheshireCatTreeAlpha(gGrin.tableState, false) < 0.1, 'Cat starts faded out at window start');
+
+  // Step 1.0 s into window -> both cat and grin fully visible
+  runSteps(gGrin, Math.round(1.0 / STEP), { left: true });
+  assert.equal(getCheshireCatTreeAlpha(gGrin.tableState, false), 1, 'Cat must be fully visible at ~1.0 s');
+  assert.ok(gGrin.tableState.cheshireAlpha > 0.9, 'Grin alpha must be full at ~1.0 s');
+
+  // Step another 1.1 s (elapsed ~2.1 s) -> cat fading out while grin stays full
+  runSteps(gGrin, Math.round(1.1 / STEP), { left: true });
+  const midFade = getCheshireCatTreeAlpha(gGrin.tableState, false);
+  assert.ok(midFade > 0 && midFade < 1, `Expected partial cat fade at ~2.1 s, got ${midFade}`);
+  assert.ok(gGrin.tableState.cheshireAlpha > 0.9, 'Grin must stay full while cat fades');
+
+  // Step another 0.9 s (elapsed ~3.0 s) -> cat completely gone, REAL stepped cheshireAlpha & timer still show grin!
+  runSteps(gGrin, Math.round(0.9 / STEP), { left: true });
+  assert.equal(getCheshireCatTreeAlpha(gGrin.tableState, false), 0, 'Cheshire Cat must vanish early leaving only the grin');
+  assert.ok(
+    gGrin.tableState.cheshireTimer > 0.5 && gGrin.tableState.cheshireAlpha > 0.9,
+    `Real stepped Cheshire Grin must remain visible after cat fades out (timer=${gGrin.tableState.cheshireTimer}, alpha=${gGrin.tableState.cheshireAlpha})`,
+  );
+  const recGrinOnly = { texts: [], ellipses: [], ops: [] };
+  drawAliceDynamic(makeMockCtx(recGrinOnly), gGrin, 0.016, 1.0, false, { warm: {} }, {}, {});
+  assert.equal(
+    recGrinOnly.ellipses.some((e) => e.cx === 64 && e.cy === 356),
+    false,
+    'Cheshire Cat tree portrait must NOT draw once cat has vanished',
+  );
+  assert.ok(
+    recGrinOnly.ops.some((o) => o.op === 'drawImage' && o.x === 254 - 34 && o.y === 232 - 26),
+    'Cheshire Grin must still draw after cat vanishes',
+  );
+
+  // Step past end of window (~1.2 s more) -> grin fades out completely too
+  runSteps(gGrin, Math.round(1.2 / STEP), { left: true });
+  assert.equal(gGrin.tableState.cheshireTimer, 0, 'Cheshire window must conclude after CHESHIRE_DURATION');
+  assert.equal(gGrin.tableState.cheshireAlpha, 0, 'Cheshire Grin alpha must return to 0 after window ends');
 
   // Under reduced motion, snaps cleanly 1 -> 0 without partial fade values
   ts.cheshireTimer = CHESHIRE_DURATION - 0.3;
@@ -517,18 +634,30 @@ test('R8b #4: Alice character cameos (Alice, Rabbit, Caterpillar, Cheshire Cat, 
   drawEightyCameo(makeMockCtx(rec80Over), g80, 'en', false, {}, t);
   assert.equal(rec80Over.texts.length, 0, 'Eighty Days cameo must hide at gameover');
 
-  // 5. All cameo.alice.* keys exist in en & nl with zero violent Queen lines and zero film references
+  // 5. All cameo.alice.* keys exist in en & nl with zero violent Queen lines and zero film references (1865 book-true!)
   const aliceCameoKeys = Object.keys(STRINGS.en).filter((k) => k.startsWith('cameo.alice.'));
   assert.ok(aliceCameoKeys.length >= 12);
-  const forbidden = /off with|kop eraf|onthoofd|doorknob|unbirthday|tulgey|disney/i;
-  for (const key of aliceCameoKeys) {
-    assert.ok(STRINGS.en[key] && STRINGS.nl[key], `Missing en/nl Alice cameo key: ${key}`);
+  const forbidden = /off with|kop eraf|onthoofd|doorknob|unbirthday|tulgey|disney|painting my roses|let the game begin|move down|follow the white rabbit|wie verft mijn rozen|laat het spel beginnen|schuif op|volg het witte konijn/i;
+  for (const key of [...aliceCameoKeys, 'story.alice', 'label.moveDown']) {
+    assert.ok(STRINGS.en[key] && STRINGS.nl[key], `Missing en/nl Alice key: ${key}`);
     assert.equal(forbidden.test(STRINGS.en[key]), false, `Forbidden phrase in en[${key}]: ${STRINGS.en[key]}`);
     assert.equal(forbidden.test(STRINGS.nl[key]), false, `Forbidden phrase in nl[${key}]: ${STRINGS.nl[key]}`);
   }
+  assert.ok(STRINGS.en['cameo.alice.start'].includes('Curiouser and curiouser!'));
+  assert.ok(STRINGS.en['cameo.alice.rabbit'].includes('Oh dear! Oh dear! I shall be too late!'));
   assert.ok(STRINGS.en['cameo.alice.caterpillar'].includes('Who are YOU?'));
-  assert.ok(STRINGS.en['cameo.alice.roses'].includes("Who's been painting my roses?"));
-  assert.ok(STRINGS.en['cameo.alice.trial'].includes('Let the game begin!'));
+  assert.ok(STRINGS.en['cameo.alice.cheshire'].includes("We're all mad here."));
+  assert.ok(STRINGS.en['cameo.alice.teaparty'].includes("Let's all move one place on."));
+  assert.ok(STRINGS.en['cameo.alice.croquet'].includes('Get to your places!'));
+  assert.ok(STRINGS.en['cameo.alice.trial'].includes('Sentence first'));
+
+  // Goal texts mention Cheshire Branch / Tea-Party Spinner where ranks accept them (both en & nl, <= 36 chars)
+  assert.ok(/branch/i.test(STRINGS.en['mission.alice.r1.goal']) && /tak/i.test(STRINGS.nl['mission.alice.r1.goal']));
+  assert.ok(/branch/i.test(STRINGS.en['mission.alice.r3.goal']) && /spinner/i.test(STRINGS.en['mission.alice.r3.goal']));
+  assert.ok(/tak/i.test(STRINGS.nl['mission.alice.r3.goal']) && /spinner/i.test(STRINGS.nl['mission.alice.r3.goal']));
+  assert.ok(/branch/i.test(STRINGS.en['mission.alice.r5.goal']) && /spinner/i.test(STRINGS.en['mission.alice.r5.goal']));
+  assert.ok(/tak/i.test(STRINGS.nl['mission.alice.r5.goal']) && /spinner/i.test(STRINGS.nl['mission.alice.r5.goal']));
+  assert.ok(/branch/i.test(STRINGS.en['mission.alice.finale.goal']) && /tak/i.test(STRINGS.nl['mission.alice.finale.goal']));
 
   // Dedup check
   ts.cameo.active = null;
@@ -562,6 +691,8 @@ test('R8b #5: Alice 6 story backgrounds, shrink/grow 1.12x/0.92x scale, offscree
   const origImg = globalThis.Image;
   const createdImages = [];
   const mainOps = [];
+  const offscreenOps = [];
+  let bgAlice4Errors = 0;
 
   class FakeCanvas {
     constructor(isMain = false) {
@@ -569,7 +700,7 @@ test('R8b #5: Alice 6 story backgrounds, shrink/grow 1.12x/0.92x scale, offscree
       this.height = 844;
       this.style = {};
       this._isMain = isMain;
-      this._ctx = makeMockCtx(isMain ? { texts: [], ellipses: [], ops: mainOps } : null);
+      this._ctx = makeMockCtx(isMain ? { texts: [], ellipses: [], ops: mainOps } : { texts: [], ellipses: [], ops: offscreenOps });
     }
     getContext() {
       return this._ctx;
@@ -592,6 +723,7 @@ test('R8b #5: Alice 6 story backgrounds, shrink/grow 1.12x/0.92x scale, offscree
       if (val && typeof this.onload === 'function') {
         if (val.includes('bg-alice-4')) {
           // Simulate load failure on stage 4 to verify onerror fallback!
+          bgAlice4Errors++;
           if (typeof this.onerror === 'function') this.onerror(new Error('simulated load error'));
         } else {
           this.onload();
@@ -660,7 +792,23 @@ test('R8b #5: Alice 6 story backgrounds, shrink/grow 1.12x/0.92x scale, offscree
     for (let r = 0; r < 5; r++) {
       g.missions.phase = 'active';
       g.missions.rankIndex = r;
+      if (r === 3) offscreenOps.length = 0;
       renderer.render(g, 0.016, 'en');
+      if (r === 3) {
+        assert.ok(bgAlice4Errors >= 1, 'Stage 3 (bg-alice-4) must trigger simulated onerror');
+        const stage3Imgs = offscreenOps
+          .filter((o) => o.op === 'drawImage' && o.img && typeof o.img.src === 'string')
+          .map((o) => o.img.src);
+        assert.ok(
+          stage3Imgs.includes('img/field-alice.webp'),
+          `Stage 3 onerror must fall back to img/field-alice.webp, drew: ${JSON.stringify(stage3Imgs)}`,
+        );
+        assert.equal(
+          stage3Imgs.some((s) => s.includes('bg-alice-4')),
+          false,
+          'Failed bg-alice-4 image must never be drawn',
+        );
+      }
       assert.ok(
         renderer.getStageBgStats().decodedCount <= STAGE_IMG_MAX_DECODED,
         `Decoded stage images (${renderer.getStageBgStats().decodedCount}) must stay <= ${STAGE_IMG_MAX_DECODED}`,
@@ -689,8 +837,8 @@ test('R8b #5: Alice 6 story backgrounds, shrink/grow 1.12x/0.92x scale, offscree
   const swSrc = fs.readFileSync(new URL('../../web/sw.js', import.meta.url), 'utf8');
   const cacheMatch = swSrc.match(/CACHE_NAME\s*=\s*'([^']+)'/);
   assert.ok(
-    cacheMatch && cacheMatch[1] !== 'pinball-ww-v19a' && cacheMatch[1] !== 'pinball-ww-v18o',
-    `web/sw.js CACHE_NAME must be bumped past v19a, got ${cacheMatch && cacheMatch[1]}`,
+    cacheMatch && cacheMatch[1] !== 'pinball-ww-v19c' && cacheMatch[1] !== 'pinball-ww-v19a' && cacheMatch[1] !== 'pinball-ww-v18o',
+    `web/sw.js CACHE_NAME must be bumped past v19c, got ${cacheMatch && cacheMatch[1]}`,
   );
   const allAliceAssets = [...ALICE_STAGE_BGS, ...Object.values(ALICE_CHAR_PORTRAITS)];
   assert.equal(allAliceAssets.length, 11);
