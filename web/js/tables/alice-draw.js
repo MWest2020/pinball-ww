@@ -3,7 +3,7 @@
 // rose red, hedge green, soft gold. Zero film references; no letters or numbers on cards.
 
 import { W, H, XL, LANE_X, XC } from '../physics.js';
-import { drawApronCameo, drawOvalPortrait } from './common.js';
+import { drawApronCameo, drawSprite } from './common.js';
 import {
   LITTLE_DOOR,
   WHITE_RABBIT_IDS,
@@ -11,6 +11,11 @@ import {
   isLittleDoorLit,
   getCheshireCatTreeAlpha,
 } from './alice.js';
+
+// Pre-allocated sprite option objects (zero per-frame allocations)
+const SPR_OPTS = { flipX: false, alpha: 1, rot: 0, shadow: true };
+const SPR_NO_SHADOW = Object.freeze({ shadow: false });
+const SPR_GUARD_OPTS = Object.freeze({ flipX: false, shadow: true });
 
 /** Pure arc-length helper for the pocket-watch size ring: Calm shows a full steady ring (no countdown sweep). */
 export function getAliceSizeRingArc(mode, frac) {
@@ -557,88 +562,31 @@ export function drawAliceStaticFeatures(g, def) {
   }
   g.restore();
 
-  // 2. DISTINCT FLOOR INSERTS below the shrink (small ball) and grow (big ball) mushroom entrances!
+  // 2. DISTINCT FLOOR MEDALLION BEZELS below shrink (bottle) and grow (cake) mushroom entrances
   g.save();
-  // Shrink floor medallion below mushroomShrink [218, 416] -> (218, 444)
-  {
-    const sx = 218;
-    const sy = 444;
-    g.beginPath();
-    g.arc(sx, sy, 15.5, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(243, 236, 216, 0.88)';
-    g.fill();
-    g.strokeStyle = '#3f6a46';
-    g.lineWidth = 2.6;
-    g.stroke();
-    g.strokeStyle = pal.ink;
-    g.lineWidth = 1.0;
-    g.stroke();
-    // Small steel ball icon in center
-    g.beginPath();
-    g.arc(sx, sy, 4.3, 0, Math.PI * 2);
-    g.fillStyle = '#556578';
-    g.fill();
-    g.strokeStyle = pal.ink;
-    g.lineWidth = 1.1;
-    g.stroke();
-    g.beginPath();
-    g.arc(sx - 1.3, sy - 1.3, 1.3, 0, Math.PI * 2);
-    g.fillStyle = '#ffffff';
-    g.fill();
-    // Inward-pointing shrink chevrons (> o <)
-    g.strokeStyle = '#2f5a38';
-    g.lineWidth = 1.8;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(sx - 11.5, sy - 3.5);
-    g.lineTo(sx - 7.5, sy);
-    g.lineTo(sx - 11.5, sy + 3.5);
-    g.moveTo(sx + 11.5, sy - 3.5);
-    g.lineTo(sx + 7.5, sy);
-    g.lineTo(sx + 11.5, sy + 3.5);
-    g.stroke();
-  }
-  // Grow floor medallion below mushroomGrow [290, 416] -> (290, 444)
-  {
-    const gx = 290;
-    const gy = 444;
-    g.beginPath();
-    g.arc(gx, gy, 15.5, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(248, 236, 224, 0.90)';
-    g.fill();
-    g.strokeStyle = pal.roseRed;
-    g.lineWidth = 2.6;
-    g.stroke();
-    g.strokeStyle = pal.ink;
-    g.lineWidth = 1.0;
-    g.stroke();
-    // Large steel ball icon in center
-    g.beginPath();
-    g.arc(gx, gy, 8.2, 0, Math.PI * 2);
-    g.fillStyle = '#556578';
-    g.fill();
-    g.strokeStyle = pal.ink;
-    g.lineWidth = 1.2;
-    g.stroke();
-    g.beginPath();
-    g.arc(gx - 2.6, gy - 2.6, 2.4, 0, Math.PI * 2);
-    g.fillStyle = '#ffffff';
-    g.fill();
-    // Outward-pointing grow chevrons (< O >)
-    g.strokeStyle = pal.roseRed;
-    g.lineWidth = 1.8;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(gx - 10.2, gy - 3.5);
-    g.lineTo(gx - 13.5, gy);
-    g.lineTo(gx - 10.2, gy + 3.5);
-    g.moveTo(gx + 10.2, gy - 3.5);
-    g.lineTo(gx + 13.5, gy);
-    g.lineTo(gx + 10.2, gy + 3.5);
-    g.stroke();
-  }
+  // Shrink floor medallion bezel below mushroomShrink [218, 416] -> (218, 444)
+  g.beginPath();
+  g.arc(218, 444, 16.5, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(243, 236, 216, 0.86)';
+  g.fill();
+  g.strokeStyle = '#3f6a46';
+  g.lineWidth = 2.6;
+  g.stroke();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.0;
+  g.stroke();
+
+  // Grow floor medallion bezel below mushroomGrow [290, 416] -> (290, 444)
+  g.beginPath();
+  g.arc(290, 444, 16.5, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(248, 236, 224, 0.88)';
+  g.fill();
+  g.strokeStyle = pal.roseRed;
+  g.lineWidth = 2.6;
+  g.stroke();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.0;
+  g.stroke();
   g.restore();
 
   // 3. THE LITTLE DOOR & ROSE GARDEN alcove (right-mid meadow, clear of ramp wireforms!)
@@ -714,194 +662,34 @@ export function drawAliceStaticFeatures(g, def) {
     g.fill();
   }
 
-  // 5. Engraved Cheshire Tree bough overhanging the upper-left wall beside the upper flipper
+  // 5. Subtle Cheshire's Branch lane cue on the upper-left branch lane (116, 274)
   g.save();
-  g.strokeStyle = pal.ink;
-  g.lineWidth = 1.4;
-  // Gnarled oak branch curving out from left hedge wall around (22, 378) -> (94, 386)
-  g.fillStyle = '#6f583d';
-  g.beginPath();
-  g.moveTo(22, 374);
-  g.quadraticCurveTo(56, 370, 96, 384);
-  g.quadraticCurveTo(98, 392, 92, 394);
-  g.quadraticCurveTo(54, 384, 22, 394);
-  g.closePath();
-  g.fill();
-  g.stroke();
-  // Engraved oak leaves framing the Cheshire Tree bough
-  g.fillStyle = 'rgba(63, 99, 64, 0.72)';
-  for (const [lx, ly, lr, rot] of [
-    [34, 366, 9, -0.4],
-    [52, 360, 10, -0.2],
-    [72, 366, 9, 0.15],
-    [90, 376, 8, 0.45],
-    [42, 400, 8, 0.3],
-  ]) {
-    g.save();
-    g.translate(lx, ly);
-    g.rotate(rot);
-    g.beginPath();
-    g.ellipse(0, 0, lr, lr * 0.56, 0, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-    g.restore();
-  }
-  // Subtle Cheshire's Branch leafy floor cue on the upper-left branch lane (116, 274)
   g.strokeStyle = 'rgba(63, 95, 62, 0.48)';
   g.lineWidth = 2.0;
   g.beginPath();
   g.moveTo(98, 286);
   g.quadraticCurveTo(116, 270, 134, 258);
   g.stroke();
-  // Faint engraved resting Cheshire Grin watermark in the playfield art layer at (254, 232)
-  g.beginPath();
-  g.moveTo(234, 228);
-  g.quadraticCurveTo(254, 246, 274, 228);
-  g.quadraticCurveTo(254, 237, 234, 228);
-  g.closePath();
-  g.fillStyle = 'rgba(248, 244, 230, 0.22)';
-  g.fill();
-  g.strokeStyle = 'rgba(36, 41, 35, 0.26)';
-  g.lineWidth = 1.1;
-  g.stroke();
   g.restore();
 }
 
-/** Draw Tenniel's plain 1865 wood-engraving field mushroom cap (NO toadstool spots!) onto the elevated ramp overlay canvas. */
+/** Draw subtle antique-gold ramp crest bridge on the elevated ramp overlay (Caterpillar-on-mushroom sprite sits cleanly in the playfield art layer below). */
 export function drawAliceRampsOverlay(rctx, def) {
   const pal = def.palette;
   const { x: mx, y: my } = def.mushroomCrest;
 
   rctx.save();
-  // Subtle drop shadow under mushroom cap
+  rctx.strokeStyle = 'rgba(36, 41, 35, 0.40)';
+  rctx.lineWidth = 4.2;
+  rctx.lineCap = 'round';
   rctx.beginPath();
-  rctx.ellipse(mx + 3, my + 7, 54, 22, 0, Math.PI, Math.PI * 2);
-  rctx.ellipse(mx + 3, my + 7, 54, 9, 0, 0, Math.PI);
-  rctx.fillStyle = 'rgba(20, 28, 20, 0.22)';
-  rctx.fill();
-
-  // Cream underside gills
-  rctx.beginPath();
-  rctx.ellipse(mx, my + 2, 50, 11, 0, 0, Math.PI * 2);
-  rctx.fillStyle = '#e9e0c5';
-  rctx.fill();
-  rctx.strokeStyle = pal.ink;
-  rctx.lineWidth = 1.4;
+  rctx.moveTo(mx - 42, my + 2);
+  rctx.quadraticCurveTo(mx, my - 10, mx + 42, my + 2);
   rctx.stroke();
 
-  // Fine engraved radiating gill lines (Tenniel pen-and-ink style)
-  rctx.strokeStyle = 'rgba(36, 41, 35, 0.42)';
-  rctx.lineWidth = 0.85;
-  for (let i = -8; i <= 8; i++) {
-    rctx.beginPath();
-    rctx.moveTo(mx + i * 2.5, my + 1);
-    rctx.lineTo(mx + i * 5.8, my + 9.5);
-    rctx.stroke();
-  }
-
-  // Tenniel's plain field-mushroom domed cap: warm ivory-parchment to soft taupe-cream (NO polka-dot spots!)
-  const capGrad = rctx.createLinearGradient(mx - 50, my - 30, mx + 50, my + 4);
-  capGrad.addColorStop(0, '#ebe2c9');
-  capGrad.addColorStop(0.55, '#dfd2b2');
-  capGrad.addColorStop(1, '#c3b28e');
-  rctx.beginPath();
-  rctx.moveTo(mx - 52, my + 2);
-  rctx.bezierCurveTo(mx - 48, my - 36, mx + 48, my - 36, mx + 52, my + 2);
-  rctx.quadraticCurveTo(mx, my - 6, mx - 52, my + 2);
-  rctx.closePath();
-  rctx.fillStyle = capGrad;
-  rctx.fill();
-  rctx.strokeStyle = pal.ink;
-  rctx.lineWidth = 1.8;
+  rctx.strokeStyle = pal.rail;
+  rctx.lineWidth = 2.2;
   rctx.stroke();
-
-  // Fine 1860s wood-engraving contour hatching lines across the plain mushroom cap (replaces toadstool spots!)
-  rctx.strokeStyle = 'rgba(36, 41, 35, 0.26)';
-  rctx.lineWidth = 0.85;
-  for (let i = 0; i < 9; i++) {
-    const t = i / 8;
-    const x1 = mx + 6 + t * 38;
-    const y1 = my - 23 + t * 18;
-    const x2 = mx + 12 + t * 34;
-    const y2 = my - 11 + t * 11;
-    rctx.beginPath();
-    rctx.moveTo(x1, y1);
-    rctx.lineTo(x2, y2);
-    rctx.stroke();
-  }
-  // Delicate crown contour highlight
-  rctx.strokeStyle = 'rgba(255, 252, 240, 0.65)';
-  rctx.lineWidth = 1.4;
-  rctx.beginPath();
-  rctx.moveTo(mx - 34, my - 13);
-  rctx.quadraticCurveTo(mx - 10, my - 24, mx + 14, my - 21);
-  rctx.stroke();
-
-  // Subtle botanical size cues at left/right cap edges (small bead left, larger bead right)
-  rctx.fillStyle = '#4c7351';
-  rctx.strokeStyle = pal.ink;
-  rctx.lineWidth = 1.2;
-  rctx.beginPath();
-  rctx.arc(mx - 36, my - 4, 3.0, 0, Math.PI * 2);
-  rctx.fill();
-  rctx.stroke();
-
-  rctx.fillStyle = pal.roseRed;
-  rctx.beginPath();
-  rctx.arc(mx + 35, my - 5, 5.4, 0, Math.PI * 2);
-  rctx.fill();
-  rctx.stroke();
-
-  // Small 1865 storybook-ink Caterpillar perched calmly atop the mushroom crest (matches char-caterpillar.webp; all-ages!)
-  rctx.save();
-  rctx.translate(mx, my - 26);
-  // Curled blue-grey segmented tail resting along the mushroom cap
-  const segs = [
-    [14, 4.2, 4.2],
-    [9, 3.6, 4.7],
-    [3.5, 1.8, 5.2],
-    [-1.5, -1.6, 5.5],
-    [-4.2, -6.4, 5.4],
-    [-3.5, -11.4, 5.0],
-  ];
-  for (let i = 0; i < segs.length; i++) {
-    const [sx, sy, sr] = segs[i];
-    rctx.beginPath();
-    rctx.arc(sx, sy, sr, 0, Math.PI * 2);
-    rctx.fillStyle = i % 2 === 0 ? '#89a3b3' : '#9eb6c4';
-    rctx.fill();
-    rctx.strokeStyle = pal.ink;
-    rctx.lineWidth = 1.2;
-    rctx.stroke();
-  }
-  // Caterpillar head looking thoughtfully right
-  rctx.beginPath();
-  rctx.arc(0.5, -15.5, 5.4, 0, Math.PI * 2);
-  rctx.fillStyle = '#a9bfcc';
-  rctx.fill();
-  rctx.strokeStyle = pal.ink;
-  rctx.lineWidth = 1.25;
-  rctx.stroke();
-  // Tiny calm eyes & gentle brow line
-  rctx.fillStyle = pal.ink;
-  rctx.beginPath();
-  rctx.arc(2.6, -16.4, 1.0, 0, Math.PI * 2);
-  rctx.fill();
-  rctx.beginPath();
-  rctx.moveTo(1.2, -13.6);
-  rctx.quadraticCurveTo(3.0, -13.2, 4.2, -14.0);
-  rctx.strokeStyle = pal.ink;
-  rctx.lineWidth = 0.9;
-  rctx.stroke();
-  // Tiny folded arms on chest
-  rctx.strokeStyle = pal.ink;
-  rctx.lineWidth = 1.1;
-  rctx.beginPath();
-  rctx.moveTo(-2.5, -8.5);
-  rctx.quadraticCurveTo(2.0, -7.2, 1.5, -9.8);
-  rctx.stroke();
-  rctx.restore();
-
   rctx.restore();
 }
 
@@ -945,13 +733,39 @@ export function drawAliceBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
 }
 
 /** Draw all Alice-specific dynamic elements per frame (zero per-frame gradients or shadowBlur). */
-export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targetFlash, charImages = null) {
+export function drawAliceDynamic(
+  g,
+  game,
+  dt,
+  time,
+  reducedMotion,
+  sprites,
+  targetFlash,
+  tableSprites = null,
+  visState = null,
+) {
   const def = game.tableDef;
   const pal = def.palette;
   const ts = game.tableState;
   const geo = game.world.geo;
   const ms = game.missions;
   const pulse = reducedMotion ? 0.72 : 0.52 + 0.38 * Math.sin(time * 4.5);
+
+  // 0. Illustrated Caterpillar on the mushroom crest (playfield art layer, under balls & ramps; physics unchanged!)
+  drawSprite(g, tableSprites && tableSprites.caterpillar, def.mushroomCrest.x, def.mushroomCrest.y + 4, 98, null);
+
+  // 0b. Illustrated size-change icons below mushroom entrances: Bottle (shrink, no text) & Cake (grow)
+  if (ts.sizeMode === 'shrunk') {
+    g.globalAlpha = pulse * 0.72;
+    g.drawImage(sprites.warm, 218 - 22, 444 - 22, 44, 44);
+    g.globalAlpha = 1;
+  } else if (ts.sizeMode === 'grown') {
+    g.globalAlpha = pulse * 0.72;
+    g.drawImage(sprites.warm, 290 - 22, 444 - 22, 44, 44);
+    g.globalAlpha = 1;
+  }
+  drawSprite(g, tableSprites && tableSprites.bottle, 218, 444, 28, SPR_NO_SHADOW);
+  drawSprite(g, tableSprites && tableSprites.cake, 290, 444, 21, SPR_NO_SHADOW);
 
   // 1. Calm Trial Finale drifting cards across the playfield art (no flashing)
   if (ms && ms.phase === 'finale') {
@@ -996,15 +810,16 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.lineWidth = 5;
     g.lineCap = 'round';
     g.stroke();
-    // Subtle inner size emblem dot
-    g.beginPath();
-    g.arc(XC, 588, isShrunk ? 7 : 13, 0, Math.PI * 2);
-    g.fillStyle = col;
-    g.fill();
-    g.strokeStyle = pal.ink;
-    g.lineWidth = 1.3;
-    g.stroke();
     g.restore();
+    // Illustrated bottle (shrink) or cake (grow) inside the pocket-watch ring
+    drawSprite(
+      g,
+      tableSprites && (isShrunk ? tableSprites.bottle : tableSprites.cake),
+      XC,
+      588,
+      isShrunk ? 34 : 26,
+      SPR_NO_SHADOW,
+    );
   }
 
   // 2b. 4 Mad Tea-Party teacup inserts at the tea-party shots (lit teacup moves round during Rank 4!)
@@ -1074,79 +889,82 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.globalAlpha = 1;
   }
 
-  // 4. Hopping White Rabbit stand-up target (1.5x bigger, 3 positions really apart, faces inward!)
+  // 4. Hopping White Rabbit stand-up target: rabbit-watch standing, rabbit-hop while moving between 3 positions
   const activeRabbitId = WHITE_RABBIT_IDS[ts.rabbitPos];
   const rabbitTg = geo.standTargets.find((tg) => tg.id === activeRabbitId);
   if (rabbitTg) {
     const mx = (rabbitTg.a[0] + rabbitTg.b[0]) * 0.5;
     const my = (rabbitTg.a[1] + rabbitTg.b[1]) * 0.5;
+    const dx = rabbitTg.b[0] - rabbitTg.a[0];
+    const dy = rabbitTg.b[1] - rabbitTg.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
     const fl = targetFlash[rabbitTg.id] || 0;
-    const hopBob = reducedMotion ? 0 : Math.abs(Math.sin(time * 4.2)) * 3.0;
     const faceDir = mx < XC ? 1 : -1;
-    // Draw storybook White Rabbit silhouette + gold pocket watch at 1.5x scale facing inward
+
+    // Readable physical stand-up target pad on the active rail position
     g.save();
-    g.translate(mx + faceDir * (mx < 60 ? 16 : 6), my - hopBob);
-    g.scale(faceDir * 1.5, 1.5);
-    g.globalAlpha = 0.58 + fl * 0.42;
-    g.drawImage(sprites.warm, -24, -24, 48, 48);
-    g.globalAlpha = 1;
-    // Long upright rabbit ears with soft inner pink
-    g.fillStyle = fl > 0.15 ? '#ffffff' : '#faf6ea';
+    g.translate(mx, my);
+    g.rotate(ang);
+    roundRect(g, -len * 0.5, -6, len, 12, 3.5);
+    g.fillStyle = fl > 0.15 ? '#fff8df' : pal.accent;
+    g.fill();
     g.strokeStyle = pal.ink;
-    g.lineWidth = 1.25;
-    g.beginPath();
-    g.ellipse(-3.6, -12.5, 3.1, 8.6, -0.18, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-    g.beginPath();
-    g.ellipse(3.6, -12.5, 3.1, 8.6, 0.18, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-    g.fillStyle = 'rgba(218, 148, 146, 0.55)';
-    g.beginPath();
-    g.ellipse(-3.6, -12.2, 1.3, 5.2, -0.18, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.ellipse(3.6, -12.2, 1.3, 5.2, 0.18, 0, Math.PI * 2);
-    g.fill();
-    // Tweed-style waistcoat collar beneath head
-    g.fillStyle = '#8b6a42';
-    g.beginPath();
-    g.arc(0, 7.5, 6.2, Math.PI, 0, false);
-    g.closePath();
-    g.fill();
-    g.stroke();
-    // Rabbit head
-    g.fillStyle = fl > 0.15 ? '#ffffff' : '#faf6ea';
-    g.beginPath();
-    g.arc(0, 0, 8.5, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-    // Expressive eye & nose dot
-    g.fillStyle = pal.ink;
-    g.beginPath();
-    g.arc(3.2, -1.6, 1.2, 0, Math.PI * 2);
-    g.arc(7.2, 1.2, 1.1, 0, Math.PI * 2);
-    g.fill();
-    // Prominent antique-gold pocket watch held beside rabbit
-    g.beginPath();
-    g.arc(10.2, 5.2, 4.6, 0, Math.PI * 2);
-    g.fillStyle = pal.accent;
-    g.fill();
-    g.stroke();
-    g.beginPath();
-    g.arc(10.2, 5.2, 3.1, 0, Math.PI * 2);
-    g.fillStyle = '#fff9ea';
-    g.fill();
-    g.beginPath();
-    g.moveTo(10.2, 5.2);
-    g.lineTo(10.2, 2.8);
-    g.moveTo(10.2, 5.2);
-    g.lineTo(12.2, 5.6);
-    g.strokeStyle = pal.ink;
-    g.lineWidth = 0.85;
+    g.lineWidth = 1.4;
     g.stroke();
     g.restore();
+
+    // Visual-only hop transition between the 3 positions (no physics change; instant under reducedMotion)
+    let hopping = false;
+    let drawX = mx + faceDir * (mx < 60 ? 15 : 8);
+    let drawY = my - 4;
+    let flipX = faceDir < 0;
+
+    if (visState) {
+      if (visState.rabbitPos < 0 || reducedMotion) {
+        visState.rabbitPos = ts.rabbitPos;
+        visState.rabbitFromX = drawX;
+        visState.rabbitFromY = drawY;
+        visState.rabbitToX = drawX;
+        visState.rabbitToY = drawY;
+        visState.rabbitMoveT = 1;
+      } else if (visState.rabbitPos !== ts.rabbitPos) {
+        visState.rabbitFromX = visState.rabbitToX;
+        visState.rabbitFromY = visState.rabbitToY;
+        visState.rabbitToX = drawX;
+        visState.rabbitToY = drawY;
+        visState.rabbitPos = ts.rabbitPos;
+        visState.rabbitMoveT = 0;
+      } else if (visState.rabbitMoveT < 1) {
+        visState.rabbitMoveT = Math.min(1, visState.rabbitMoveT + Math.max(0, dt) / 0.48);
+      }
+
+      if (visState.rabbitMoveT < 1 && !reducedMotion) {
+        hopping = true;
+        const u = visState.rabbitMoveT;
+        const ease = u * u * (3 - 2 * u);
+        drawX = visState.rabbitFromX + (visState.rabbitToX - visState.rabbitFromX) * ease;
+        drawY = visState.rabbitFromY + (visState.rabbitToY - visState.rabbitFromY) * ease - Math.sin(u * Math.PI) * 18;
+        flipX = visState.rabbitToX < visState.rabbitFromX;
+      }
+    }
+
+    g.globalAlpha = 0.48 + fl * 0.52;
+    g.drawImage(sprites.warm, drawX - 28, drawY - 28, 56, 56);
+    g.globalAlpha = 1;
+
+    SPR_OPTS.flipX = flipX;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = true;
+    drawSprite(
+      g,
+      tableSprites && (hopping ? tableSprites.rabbitHop : tableSprites.rabbitWatch),
+      drawX,
+      drawY,
+      hopping ? 56 : 64,
+      SPR_OPTS,
+    );
   }
 
   // 5. Little Door glow driven strictly by actual ball radii (lights iff a ball can fit!)
@@ -1165,8 +983,9 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.globalAlpha = 1;
   }
 
-  // 6. Card-Guard 5 drop targets (upright playing cards, NO numbers or letters!) + 5 Real Painted Rose Shapes
+  // 6. Card-Guard 5 drop targets (readable physical drop bezel + rose inserts; guard stands clear of pads in open meadow)
   const croquetArches = ms && ms.phase === 'active' && ms.rankIndex === 4 && ms.progress >= 1;
+  let anyGuardUp = false;
   for (let i = 0; i < geo.dropTargets.length; i++) {
     const dtg = geo.dropTargets[i];
     const dropped = !!game.world.dropTargets[dtg.id];
@@ -1175,44 +994,35 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     const mx = (dtg.a[0] + dtg.b[0]) * 0.5;
     const my = (dtg.a[1] + dtg.b[1]) * 0.5;
     const rose = def.roseInserts[i];
+    if (!dropped) anyGuardUp = true;
 
     // Real rose shape: parchment white when unpainted, painted crimson red when card guard dropped!
     if (rose) {
       drawRoseShape(g, rose.x, rose.y, painted, fl, pal, sprites);
     }
 
-    // Upright playing-card guard target (red/black geometric suit, NO numbers or letters)
+    // Readable target slot / bezel (phone-clear up vs dropped state)
     g.save();
     g.translate(mx, my);
     if (dropped) {
-      roundRect(g, -6, -13, 12, 26, 2.5);
-      g.fillStyle = 'rgba(36, 41, 35, 0.34)';
+      roundRect(g, -5.5, -13, 11, 26, 2.5);
+      g.fillStyle = 'rgba(36, 41, 35, 0.38)';
       g.fill();
-      g.strokeStyle = 'rgba(36, 41, 35, 0.48)';
+      g.strokeStyle = 'rgba(36, 41, 35, 0.52)';
       g.lineWidth = 1.1;
       g.stroke();
     } else {
-      // Soft contact shadow
-      roundRect(g, -6 + 2.5, -14 + 3, 16, 28, 3);
-      g.fillStyle = 'rgba(20, 28, 20, 0.28)';
+      // Compact cream/gold target backing pad so hit surface stays crisp at phone size
+      roundRect(g, -6, -13, 12, 26, 2.8);
+      g.fillStyle = fl > 0.15 ? '#ffffff' : '#f4ebd4';
       g.fill();
-      // Cream playing card body
-      roundRect(g, -8, -14, 16, 28, 3);
-      g.fillStyle = fl > 0.15 ? '#ffffff' : '#faf4e4';
-      g.fill();
-      g.strokeStyle = pal.ink;
+      g.strokeStyle = fl > 0.15 ? pal.accent : pal.ink;
       g.lineWidth = 1.5;
       g.stroke();
-      // Decorative inner border & geometric suit pip (0=heart, 1=diamond, 2=spade, 3=club)
-      g.strokeStyle = 'rgba(184, 146, 70, 0.45)';
-      g.lineWidth = 0.9;
-      roundRect(g, -5.5, -11.5, 11, 23, 1.8);
-      g.stroke();
-      drawSuitPip(g, 0, 0, 4.6, i % 4);
-      // During Rank 5 Croquet arches step, cards bend into visible hoop arches!
+      // During Rank 5 Croquet arches step, highlight standing card hoop cue
       if (croquetArches) {
         g.beginPath();
-        g.arc(-8, 0, 12, Math.PI * 0.5, Math.PI * 1.5);
+        g.arc(-7, 0, 12, Math.PI * 0.5, Math.PI * 1.5);
         g.strokeStyle = pal.accent;
         g.lineWidth = 2.4;
         g.stroke();
@@ -1221,53 +1031,36 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.restore();
   }
 
-  // 7. THE CHESHIRE CAT AT THE TREE (fades in when grin shows, fades out leaving ONLY the grin!) & CHESHIRE GRIN
+  // Illustrated Card-Guard figure standing in open garden meadow beside the rose bank (clear of pads, roses & ramp)
+  if (anyGuardUp) {
+    drawSprite(g, tableSprites && tableSprites.cardGuard, 366, 580, 54, SPR_GUARD_OPTS);
+  }
+
+  // 7. THE CHESHIRE CAT ON THE TREE BOUGH (fades in/out leaving ONLY the amused floating grin sprite!)
   if (ts.cheshireTimer > 0) {
-    // 7a. Cheshire Cat portrait perched on the upper-left tree bough (playfield art layer, UNDER balls & ramps!)
+    // 7a. Cheshire Cat sprite in clear upper-right meadow bough (clear of WR0/WR1/WR2, top lanes & bumpers!)
     const catAlpha = getCheshireCatTreeAlpha(ts, reducedMotion);
     if (catAlpha > 0.02) {
-      g.save();
-      g.globalAlpha = catAlpha;
-      drawOvalPortrait(g, 'cheshire', 64, 356, 22, 28, charImages, {
-        plateFill: '#f2ead4',
-        outerStroke: '#242923',
-        bezelStroke: pal.accent || '#c89b44',
-        innerStroke: 'rgba(255, 252, 240, 0.72)',
-        monoFill: '#3f5f3e',
-      });
-      g.restore();
+      SPR_OPTS.flipX = false;
+      SPR_OPTS.alpha = catAlpha;
+      SPR_OPTS.rot = 0;
+      SPR_OPTS.shadow = true;
+      drawSprite(g, tableSprites && tableSprites.cheshire, 392, 204, 64, SPR_OPTS);
     }
 
-    // 7b. The Cheshire Grin crescent smile in the playfield art layer (remains after the cat vanishes!)
+    // 7b. Floating Cheshire Grin sprite (slightly smaller & <= 0.85 opacity so it reads amused, not menacing)
     const alpha = reducedMotion ? 1.0 : ts.cheshireAlpha;
     if (alpha > 0.02) {
       const gx = 254;
       const gy = 232;
-      g.save();
-      g.globalAlpha = alpha * 0.65;
-      g.drawImage(sprites.warm, gx - 34, gy - 26, 68, 52);
-      g.globalAlpha = alpha;
-      // Cream crescent grin outlined in fine engraving ink
-      g.beginPath();
-      g.moveTo(gx - 22, gy - 4);
-      g.quadraticCurveTo(gx, gy + 16, gx + 22, gy - 4);
-      g.quadraticCurveTo(gx, gy + 6, gx - 22, gy - 4);
-      g.closePath();
-      g.fillStyle = '#fffdf4';
-      g.fill();
-      g.strokeStyle = pal.ink;
-      g.lineWidth = 1.7;
-      g.stroke();
-      // Subtle engraved tooth divisions
-      g.strokeStyle = 'rgba(36, 41, 35, 0.46)';
-      g.lineWidth = 1.0;
-      for (const tx of [-10, -3.5, 3.5, 10]) {
-        g.beginPath();
-        g.moveTo(gx + tx, gy + 1);
-        g.lineTo(gx + tx, gy + 6.5 - Math.abs(tx) * 0.25);
-        g.stroke();
-      }
-      g.restore();
+      g.globalAlpha = alpha * 0.50;
+      g.drawImage(sprites.warm, gx - 30, gy - 22, 60, 44);
+      g.globalAlpha = 1;
+      SPR_OPTS.flipX = false;
+      SPR_OPTS.alpha = alpha * 0.82;
+      SPR_OPTS.rot = 0;
+      SPR_OPTS.shadow = false;
+      drawSprite(g, tableSprites && tableSprites.grin, gx, gy, 24, SPR_OPTS);
     }
   }
 

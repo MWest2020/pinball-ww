@@ -55,6 +55,19 @@ export const EIGHTY_CHAR_PORTRAITS = Object.freeze({
   aouda: 'img/eighty/char-aouda.webp',
 });
 
+// 9 on-board transparent Victorian travel-poster / chromolithograph sprites
+export const EIGHTY_SPRITES = Object.freeze({
+  fogg: 'img/eighty/sprite-fogg.webp',
+  passepartout: 'img/eighty/sprite-passepartout.webp',
+  fix: 'img/eighty/sprite-fix.webp',
+  aouda: 'img/eighty/sprite-aouda.webp',
+  train: 'img/eighty/sprite-train.webp',
+  steamer: 'img/eighty/sprite-steamer.webp',
+  elephant: 'img/eighty/sprite-elephant.webp',
+  sledge: 'img/eighty/sprite-sledge.webp',
+  reformClub: 'img/eighty/sprite-reform-club.webp',
+});
+
 // Book-faithful speaker & caption key for the start of each leg (stops 1..8)
 const LEG_START_CAMEOS = Object.freeze({
   suez: Object.freeze({ char: 'fogg', textKey: 'cameo.eighty.leg.suez' }),

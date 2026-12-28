@@ -49,6 +49,18 @@ export const ALICE_CHAR_PORTRAITS = Object.freeze({
   queen: 'img/alice/char-queen.webp',
 });
 
+// 8 on-board transparent storybook sprites (1860s pen-and-ink + watercolour)
+export const ALICE_SPRITES = Object.freeze({
+  rabbitWatch: 'img/alice/sprite-rabbit-watch.webp',
+  rabbitHop: 'img/alice/sprite-rabbit-hop.webp',
+  caterpillar: 'img/alice/sprite-caterpillar.webp',
+  cheshire: 'img/alice/sprite-cheshire.webp',
+  grin: 'img/alice/sprite-grin.webp',
+  cardGuard: 'img/alice/sprite-card-guard.webp',
+  bottle: 'img/alice/sprite-bottle.webp',
+  cake: 'img/alice/sprite-cake.webp',
+});
+
 /** Map Alice's mission progression to one of the 6 storybook stage backgrounds (0..5). */
 export function getAliceBackgroundStage(missions) {
   if (!missions) return 0;

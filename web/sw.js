@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v19d';
+const CACHE_NAME = 'pinball-ww-v20b';
 
 const CORE_ASSETS = [
   './',
@@ -73,6 +73,31 @@ const OPTIONAL_ART = [
   './img/moby/char-ahab.webp',
   './img/moby/char-ishmael.webp',
   './img/moby/char-queequeg.webp',
+  './img/alice/sprite-rabbit-watch.webp',
+  './img/alice/sprite-rabbit-hop.webp',
+  './img/alice/sprite-caterpillar.webp',
+  './img/alice/sprite-cheshire.webp',
+  './img/alice/sprite-grin.webp',
+  './img/alice/sprite-card-guard.webp',
+  './img/alice/sprite-bottle.webp',
+  './img/alice/sprite-cake.webp',
+  './img/moby/sprite-whale-surface.webp',
+  './img/moby/sprite-whale-roll.webp',
+  './img/moby/sprite-whale-flukes.webp',
+  './img/moby/sprite-whale-breach.webp',
+  './img/moby/sprite-pequod.webp',
+  './img/moby/sprite-whaleboat.webp',
+  './img/moby/sprite-doubloon.webp',
+  './img/moby/sprite-spout.webp',
+  './img/eighty/sprite-fogg.webp',
+  './img/eighty/sprite-passepartout.webp',
+  './img/eighty/sprite-fix.webp',
+  './img/eighty/sprite-aouda.webp',
+  './img/eighty/sprite-train.webp',
+  './img/eighty/sprite-steamer.webp',
+  './img/eighty/sprite-elephant.webp',
+  './img/eighty/sprite-sledge.webp',
+  './img/eighty/sprite-reform-club.webp',
 ];
 
 self.addEventListener('install', (event) => {

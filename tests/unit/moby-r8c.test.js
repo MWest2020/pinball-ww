@@ -611,24 +611,32 @@ test('R8c #5: Moby 6 marine-oil stage backgrounds, offscreen cache, painterly sp
   assert.ok(lateRoll.alpha >= 0.85, `Surfaced whale must remain clearly visible until it sounds (alpha >= 0.85), got ${lateRoll.alpha}`);
   assert.ok(getWhaleSurfaceRoll(ts, false, 1.0, true).alpha >= 0.95, 'Reduced motion surfaced whale must be clearly visible');
 
-  // Verify drawMobyDynamic draws multi-layer painterly whale fills (slate-grey + putty-grey + ivory + cream highlights) & curved skin strokes
+  // Verify drawMobyDynamic draws illustrated whale sprites (surface while swimming, flukes when sounded)
   ts.whaleSurfaceAge = 2.0;
   ts.whaleTimer = 4.0;
+  const fakeWhaleSurf = { src: 'img/moby/sprite-whale-surface.webp', naturalWidth: 320, naturalHeight: 88 };
+  const fakeWhaleFlukes = { src: 'img/moby/sprite-whale-flukes.webp', naturalWidth: 320, naturalHeight: 304 };
+  const fakeMobySprites = {
+    whaleSurface: { ready: true, img: fakeWhaleSurf },
+    whaleFlukes: { ready: true, img: fakeWhaleFlukes },
+  };
   const recWhale = { texts: [], ellipses: [], ops: [], fills: [], strokes: [], bezierCount: 0, quadCount: 0 };
-  drawMobyDynamic(makeMockCtx(recWhale), g, 0.016, 1.5, false, { warm: {}, sea: {} }, {});
-  assert.ok(recWhale.fills.includes('#6f8082'), 'Painterly whale must include cool slate-grey submerged shading');
-  assert.ok(recWhale.fills.includes('#a7aba2'), 'Painterly whale must include warm putty-grey mid-flank layer');
-  assert.ok(recWhale.fills.includes('#dcd6c6'), 'Painterly whale must include antique off-white ivory body impasto');
-  assert.ok(recWhale.fills.includes('#f7f3e6'), 'Painterly whale must include sunlit cream-white dorsal highlight');
-  assert.ok(recWhale.fills.includes('#182226'), 'Painterly whale must include dark oceanic eye');
-  assert.ok(recWhale.bezierCount >= 8 && recWhale.quadCount >= 12, 'Painterly whale must use rich organic curves & wrinkled skin strokes');
+  drawMobyDynamic(makeMockCtx(recWhale), g, 0.016, 1.5, false, { warm: {}, sea: {} }, {}, fakeMobySprites);
+  assert.ok(
+    recWhale.ops.some((o) => o.op === 'drawImage' && o.img === fakeWhaleSurf),
+    'Surfaced whale must render from sprite-whale-surface',
+  );
 
-  // Verify sounded wake draws cleanly too
+  // Verify sounded wake draws ripple arcs + whale-flukes sprite
   ts.whaleSurfaced = false;
-  ts.wakeAge = 1.2;
+  ts.wakeAge = 0.6;
   const recWake = { texts: [], ellipses: [], ops: [], fills: [], strokes: [], bezierCount: 0, quadCount: 0 };
-  drawMobyDynamic(makeMockCtx(recWake), g, 0.016, 2.0, false, { warm: {}, sea: {} }, {});
-  assert.ok(recWake.ellipses.length >= 6, 'Sounded wake must render painterly vortex, foam arcs & spray dabs');
+  drawMobyDynamic(makeMockCtx(recWake), g, 0.016, 2.0, false, { warm: {}, sea: {} }, {}, fakeMobySprites);
+  assert.ok(recWake.ellipses.length >= 3, 'Sounded wake must render swell arcs');
+  assert.ok(
+    recWake.ops.some((o) => o.op === 'drawImage' && o.img === fakeWhaleFlukes),
+    'Sounded whale dive must render sprite-whale-flukes',
+  );
 
   // 3. Renderer offscreen stage cache, cross-fade, reducedMotion snap, LRU cap, onerror fallback & cameo-before-balls draw order!
   const origDoc = globalThis.document;
