@@ -38,12 +38,16 @@ export const CONNECTION_BONUS = 1400; // Big bonus for completing the 3-shot Con
 export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 8 ring stamps stay shown after arriving in London
 
 // Top-side illustrated train story toy & "Inside the carriage" mini-board constants
-export const TRAIN_VIADUCT_Y = 122;
-export const TRAIN_X_MIN = 152;
-export const TRAIN_X_MAX = 376;
+export const TRAIN_VIADUCT_Y = 114;
+export const TRAIN_X_MIN = 186;
+export const TRAIN_X_MAX = 358;
+export const TRAIN_HIT_HALF_W = 54; // matches visible ~120 u side-view train body (sensor only, zero traps)
+export const TRAIN_HIT_HALF_H = 24;
 export const TRAIN_SPEED = 78; // u/s gentle scenic pace along the upper viaduct rails
 export const TRAIN_HITS_REQUIRED = 3; // N=3 top-side / railway hits light "Board the train"
-export const CARRIAGE_DURATION_S = 30;
+export const CARRIAGE_DURATION_S = 40;
+export const CARRIAGE_TASKS_REQUIRED = 3; // complete any 3 of 4 carriage tasks (Ticket, Luggage, Fix, Whist)
+export const CARRIAGE_LUGGAGE_TASK_HITS = 2; // stowing 2 suitcases completes the Luggage task (all 3 = rack bonus)
 export const CARRIAGE_FIX_MOVE_PERIOD = 4.5;
 export const CARRIAGE_COMPLETE_BONUS = 2000;
 export const CARRIAGE_LUGGAGE_IDS = Object.freeze(['LR1', 'LR2', 'LR3']);
@@ -71,7 +75,7 @@ export const EIGHTY_CHAR_PORTRAITS = Object.freeze({
   aouda: 'img/eighty/char-aouda.webp',
 });
 
-// 9 on-board transparent Victorian travel-poster / chromolithograph sprites
+// 11 on-board transparent Victorian travel-poster / chromolithograph sprites
 export const EIGHTY_SPRITES = Object.freeze({
   fogg: 'img/eighty/sprite-fogg.webp',
   passepartout: 'img/eighty/sprite-passepartout.webp',
@@ -82,6 +86,8 @@ export const EIGHTY_SPRITES = Object.freeze({
   elephant: 'img/eighty/sprite-elephant.webp',
   sledge: 'img/eighty/sprite-sledge.webp',
   reformClub: 'img/eighty/sprite-reform-club.webp',
+  conductor: 'img/eighty/sprite-eighty-conductor.webp',
+  trainSide: 'img/eighty/sprite-eighty-train-side.webp',
 });
 
 // Book-faithful speaker & caption key for the start of each leg (stops 1..8)
@@ -528,9 +534,19 @@ function moveCarriageFixSafely(game, st) {
   return false;
 }
 
+function countCarriageTasksDone(st) {
+  if (!st) return 0;
+  return (
+    (st.ticketDone ? 1 : 0) +
+    (st.luggageDone ? 1 : 0) +
+    (st.fixDone ? 1 : 0) +
+    (st.whistDone ? 1 : 0)
+  );
+}
+
 function checkCarriageCompletion(game, mb, addScore, emitLabel) {
   const st = mb.state;
-  if (st.completed || !st.ticketDone || !st.fixDone || !st.whistDone) return false;
+  if (st.completed || countCarriageTasksDone(st) < CARRIAGE_TASKS_REQUIRED) return false;
   st.completed = true;
   addScore(CARRIAGE_COMPLETE_BONUS);
   emitLabel('label.carriageComplete', CARRIAGE_COMPLETE_BONUS, XC, 320, true);
@@ -543,13 +559,13 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
   carriage: Object.freeze({
     id: 'carriage',
     spec: CARRIAGE_SPEC,
-    bg: 'img/eighty/bg-eighty-6-america.webp',
+    bg: 'img/eighty/mini-eighty-carriage.webp',
     durationS: CARRIAGE_DURATION_S,
     titleKey: 'mini.eighty.carriage.title',
     goalKey: 'mini.eighty.carriage.goal',
     holdDuration: 0.65,
     exitHoldDuration: 0.60,
-    returnBallSaveS: 1.0,
+    returnBallSaveS: 2.5,
     feed: CARRIAGE_FEED,
     exitKick: CARRIAGE_EXIT_KICK,
     buildGeo: (mainFlippers) => buildEightyCarriageGeo(mainFlippers || EIGHTY_TABLE.spec.flippers),
@@ -558,6 +574,8 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
       ticketSpins: 0,
       spinnerAngle: 0,
       spinnerVel: 0,
+      luggageDone: false,
+      luggageHits: 0,
       luggageCompleted: 0,
       luggageResetTimer: 0,
       fixPos: 0,
@@ -573,9 +591,8 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
       syncCarriageFixTargets(game, mb.state);
     },
     formatGoal: (mb, lang, translateFn) => {
-      const st = mb.state || {};
-      const doneCount = (st.ticketDone ? 1 : 0) + (st.fixDone ? 1 : 0) + (st.whistDone ? 1 : 0);
-      return `${translateFn(lang, 'mini.eighty.carriage.goal')} (${doneCount}/3)`;
+      const doneCount = Math.min(CARRIAGE_TASKS_REQUIRED, countCarriageTasksDone(mb.state));
+      return `${translateFn(lang, 'mini.eighty.carriage.goal')} (${doneCount}/${CARRIAGE_TASKS_REQUIRED})`;
     },
     onEnter: (game) => {
       const ts = game.tableState;
@@ -652,6 +669,7 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
         }
       } else if (ev.kind === 'dropTarget' && ev.bank === 'luggage') {
         addScore(160);
+        st.luggageHits++;
         const allDropped = CARRIAGE_LUGGAGE_IDS.every((id) => game.world.dropTargets[id]);
         if (allDropped) {
           st.luggageCompleted++;
@@ -659,12 +677,16 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
           addScore(500);
           emitLabel('label.carriageLuggage', 500, 380, 420, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
-          // Flushing the luggage rack also spots Detective Fix if he hasn't been spotted yet!
-          if (!st.fixDone) {
-            st.fixDone = true;
-            st.fixHits++;
+          if (!st.luggageDone) {
+            st.luggageDone = true;
             checkCarriageCompletion(game, mb, addScore, emitLabel);
           }
+        } else if (!st.luggageDone && st.luggageHits >= CARRIAGE_LUGGAGE_TASK_HITS) {
+          st.luggageDone = true;
+          addScore(240);
+          emitLabel('label.carriageLuggage', 240, 380, 420, true);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+          checkCarriageCompletion(game, mb, addScore, emitLabel);
         }
       } else if (ev.kind === 'target' && ev.bank === 'carriageFix') {
         st.fixHits++;
@@ -699,10 +721,10 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
       const ts = game.tableState;
       if (reason === 'complete') {
         ts.carriageCompletions = (ts.carriageCompletions || 0) + 1;
-        // Book-true completion cameo from Fogg & companions
+        // Book-true completion cameo from Fogg & companions (Aouda only once she has joined in India!)
         enqueueEightyCameo(ts, {
           char: 'fogg',
-          chars: ['fogg', 'passepartout', 'aouda'],
+          chars: ts.aoudaJoined ? ['fogg', 'passepartout', 'aouda'] : ['fogg', 'passepartout'],
           textKey: 'cameo.eighty.carriageComplete',
         });
         // Tie into the Journey: save 2 days on the calendar dial & advance active railway/sledge legs faster!
@@ -1236,20 +1258,24 @@ export function stepEightyTable(game, events) {
     ts.trainHitCool = Math.max(0, ts.trainHitCool - STEP);
   }
   if (isRealPlay) {
-    ts.trainX += ts.trainDir * TRAIN_SPEED * STEP;
-    if (ts.trainX >= TRAIN_X_MAX) {
-      ts.trainX = TRAIN_X_MAX;
-      ts.trainDir = -1;
-    } else if (ts.trainX <= TRAIN_X_MIN) {
-      ts.trainX = TRAIN_X_MIN;
-      ts.trainDir = 1;
+    if (game.reducedMotion) {
+      ts.trainX = XC;
+    } else {
+      ts.trainX += ts.trainDir * TRAIN_SPEED * STEP;
+      if (ts.trainX >= TRAIN_X_MAX) {
+        ts.trainX = TRAIN_X_MAX;
+        ts.trainDir = -1;
+      } else if (ts.trainX <= TRAIN_X_MIN) {
+        ts.trainX = TRAIN_X_MIN;
+        ts.trainDir = 1;
+      }
     }
     if (ts.trainHitCool <= 0 && !game.miniBoard) {
       for (let i = 0; i < game.world.balls.length; i++) {
         const b = game.world.balls[i];
         // Direct upward shot striking the passing locomotive (never interrupts top-arch orbits or plunger launch!)
         if (!b || b.layer !== 0 || b.scoopId || b.ridingLaunch || !b.gate || b.orbit || b.vy >= -40) continue;
-        if (Math.abs(b.x - ts.trainX) <= 36 && Math.abs(b.y - TRAIN_VIADUCT_Y) <= 26) {
+        if (Math.abs(b.x - ts.trainX) <= TRAIN_HIT_HALF_W && Math.abs(b.y - TRAIN_VIADUCT_Y) <= TRAIN_HIT_HALF_H) {
           ts.trainHitCool = 0.85;
           const addScore = (pts) => game.addScore(pts);
           const emitLabel = (key, points, x, y, important = false) => {

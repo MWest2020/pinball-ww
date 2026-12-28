@@ -143,6 +143,7 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
     // Generic temporary mini-board ("second board") state
     miniBoard: null,
     deferredMiniBoard: null,
+    reducedMotion: !!options.reducedMotion,
 
     // Helpers exposed to table rule handlers
     addScore(pts) {
@@ -194,7 +195,7 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       return beginMiniBoardExit(this, reason);
     },
     notifyMissionEvent(ev) {
-      if (this.tilted || (ev && ev.rejected) || this.miniBoard) return;
+      if (this.tilted || (ev && ev.rejected) || (this.miniBoard && this.miniBoard.phase !== 'entering')) return;
       applyMissionTransition(this, handleMissionEvent(this.missions, ev));
     },
   };
@@ -514,8 +515,16 @@ function activateMiniBoard(game, mb, addScore, emitLabel) {
     balls: [miniBall],
     plungerBall: null,
     flippers: {
-      left: { a: flipRest, w: 0, up: false },
-      right: { a: flipRest, w: 0, up: false },
+      left: {
+        a: savedWorld.flippers.left ? savedWorld.flippers.left.a : flipRest,
+        w: 0,
+        up: !!(savedWorld.flippers.left && savedWorld.flippers.left.up),
+      },
+      right: {
+        a: savedWorld.flippers.right ? savedWorld.flippers.right.a : flipRest,
+        w: 0,
+        up: !!(savedWorld.flippers.right && savedWorld.flippers.right.up),
+      },
     },
     extraFlippers: [],
     dropTargets: Object.create(null),
@@ -606,8 +615,8 @@ function finishMiniBoardExit(game, mb, addScore, emitLabel) {
   game.skillLane = mb.savedSkillLane;
   game.skillTimer = mb.savedSkillTimer;
 
-  // Deterministic return kickout & ~1 s post-return ball saver
-  const returnSave = miniDef.returnBallSaveS ?? 1.0;
+  // Deterministic return kickout & post-return ball saver (~2.5 s so returned ball cannot drain unprotected)
+  const returnSave = miniDef.returnBallSaveS ?? 2.5;
   game.ballSaverLeft = Math.max(mb.savedBallSaverLeft || 0, returnSave);
 
   const mainBall =
@@ -634,7 +643,12 @@ function finishMiniBoardExit(game, mb, addScore, emitLabel) {
   mainBall.orbit = null;
   savedWorld.balls = [mainBall];
   savedWorld.plungerBall = null;
+  // Carry mini-board flipper held/angle state onto saved world so held flippers never emit a spurious flip/lane-shift
+  savedWorld.flippers.left.up = !!miniWorld.flippers.left.up;
+  savedWorld.flippers.left.a = miniWorld.flippers.left.a;
   savedWorld.flippers.left.w = 0;
+  savedWorld.flippers.right.up = !!miniWorld.flippers.right.up;
+  savedWorld.flippers.right.a = miniWorld.flippers.right.a;
   savedWorld.flippers.right.w = 0;
 
   game.miniBoard = null;
@@ -729,6 +743,7 @@ function serveNextBall(game) {
   game.tilted = false;
   game.tiltHeat = 0;
   game.tiltWarnings = 0;
+  game.deferredMiniBoard = null;
   // Reset earned Classic outlane saves & Alice ball-size state when serving a fresh ball
   if (game.tableState && 'sizeMode' in game.tableState) {
     game.tableState.sizeMode = 'normal';
@@ -802,7 +817,8 @@ function handleBallDrain(game, ballId) {
     return;
   }
 
-  // Last ball drained! Reset Alice size state immediately on drain.
+  // Last ball drained! Clear any deferred mini-board & reset Alice size state immediately on drain.
+  game.deferredMiniBoard = null;
   if (game.tableState && 'sizeMode' in game.tableState) {
     game.tableState.sizeMode = 'normal';
     game.tableState.sizeTimer = 0;
@@ -884,6 +900,10 @@ export function stepFixed(game, input = {}) {
   };
   const addScore = (pts) => game.addScore(pts);
 
+  // Decay tilt heat & nudge cooldown (runs on both main board and mini-board)
+  if (game.nudgeCool > 0) game.nudgeCool = Math.max(0, game.nudgeCool - STEP);
+  if (game.tiltHeat > 0) game.tiltHeat = Math.max(0, game.tiltHeat - STEP * 0.38);
+
   // Generic Mini-Board ("second board") step: main board state, timers & missions stay completely frozen!
   if (game.miniBoard) {
     const mb = game.miniBoard;
@@ -955,10 +975,6 @@ export function stepFixed(game, input = {}) {
     game.prevInput.pull = !!input.pull;
     return game.frameEvents;
   }
-
-  // Decay tilt heat & nudge cooldown
-  if (game.nudgeCool > 0) game.nudgeCool = Math.max(0, game.nudgeCool - STEP);
-  if (game.tiltHeat > 0) game.tiltHeat = Math.max(0, game.tiltHeat - STEP * 0.38);
 
   // Classic launch ball saver countdown & real-play mission/hint timers (ONLY during real play!)
   if (game.phase === 'playing') {

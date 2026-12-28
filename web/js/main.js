@@ -151,6 +151,7 @@ function syncReducedMotion() {
   const reduced = motionQuery ? motionQuery.matches : false;
   renderer.setReducedMotion(reduced);
   haptics.setReducedMotion(reduced);
+  if (game) game.reducedMotion = reduced;
 }
 syncReducedMotion();
 if (motionQuery && motionQuery.addEventListener) {
@@ -599,6 +600,7 @@ function startTable(tableId) {
   audio.setTable(tableId);
   game = createGame(tableId, settings.mode, {
     seed: (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
+    reducedMotion: motionQuery ? motionQuery.matches : false,
   });
   calmSessionId = `calm-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   calmBestSaved = 0;
@@ -873,7 +875,7 @@ function tick(ts) {
   requestAnimationFrame(tick);
 }
 
-// ?test hook: expose window.__pinball = { state(), stats() }
+// ?test hook: expose window.__pinball = { state(), stats(), enterMini(id) }
 const params = new URLSearchParams(window.location.search);
 if (params.has('test')) {
   window.__pinball = {
@@ -887,6 +889,26 @@ if (params.has('test')) {
         sound: settings.sound,
         game: game ? getGameSnapshot(game) : null,
       };
+    },
+    enterMini(id) {
+      if (!game) return null;
+      const mbs = game.tableDef && game.tableDef.miniBoards;
+      const miniId = id || (mbs ? Object.keys(mbs)[0] : null);
+      if (!miniId || !game.getMiniBoardDef(miniId)) return null;
+      if (game.phase === 'ready' && game.world.balls.length > 0) {
+        const b = game.world.balls[0];
+        game.world.plungerBall = null;
+        game.phase = 'playing';
+        b.gate = true;
+        b.ridingLaunch = false;
+        b.x = 254;
+        b.y = 420;
+        b.vx = 0;
+        b.vy = 0;
+      }
+      const res = game.enterMiniBoard(miniId);
+      if (res) updateHud();
+      return res;
     },
     stats() {
       const frames = [];

@@ -343,12 +343,13 @@ export const STRINGS = Object.freeze({
     'label.carriageWhist': 'Whist trick won!',
     'label.carriageComplete': 'Carriage complete — full steam!',
 
+    'hud.boardTrain': 'BOARD THE TRAIN',
     'mini.eighty.carriage.title': 'Inside the Carriage',
-    'mini.eighty.carriage.goal': 'Punch tickets, spot Fix & win Whist',
+    'mini.eighty.carriage.goal': 'Complete 3 of 4: Ticket, Luggage, Fix, Whist',
 
     'cameo.eighty.start': 'Fogg: £20,000 — eighty days, to the minute.',
-    'cameo.eighty.carriageEnter': 'Fogg: All aboard the express! A calm hand of whist to the next station.',
-    'cameo.eighty.carriageComplete': 'Fogg: Tickets punched, Fix outwitted, and the trick won — right on time!',
+    'cameo.eighty.carriageEnter': 'Fogg: We depart to the minute. Shall we play a quiet rubber of whist?',
+    'cameo.eighty.carriageComplete': 'Fogg: Right on schedule — a most satisfactory journey to the next station.',
     'cameo.eighty.carriageTimer': 'Passepartout: The station bell rings — back onto the main line, monsieur!',
     'cameo.eighty.carriageDrain': 'Fix: Stepping off at the junction, Mr. Fogg? I shall be right behind you!',
     'cameo.eighty.leg.suez': 'Fogg: From London to Suez — keep to the timetable.',
@@ -751,12 +752,13 @@ export const STRINGS = Object.freeze({
     'label.carriageWhist': 'Whistslag gewonnen!',
     'label.carriageComplete': 'Wagon voltooid — volle stoom!',
 
+    'hud.boardTrain': 'STAP IN DE TREIN',
     'mini.eighty.carriage.title': 'In de treinwagon',
-    'mini.eighty.carriage.goal': 'Knip kaartjes, spot Fix & win whist',
+    'mini.eighty.carriage.goal': 'Voltooi 3 van 4: Kaartje, Bagage, Fix, Whist',
 
     'cameo.eighty.start': 'Fogg: £20.000 — tachtig dagen, op de minuut.',
-    'cameo.eighty.carriageEnter': 'Fogg: Instappen voor de sneltrein! Een rustig potje whist tot het station.',
-    'cameo.eighty.carriageComplete': 'Fogg: Kaartjes geknipt, Fix te slim af en de slag gewonnen — op tijd!',
+    'cameo.eighty.carriageEnter': 'Fogg: Wij vertrekken op de minuut. Zullen wij een rustig spelletje whist spelen?',
+    'cameo.eighty.carriageComplete': 'Fogg: Precies op schema — een bijzonder geslaagde rit naar het volgende station.',
     'cameo.eighty.carriageTimer': 'Passepartout: De stationsbel klinkt — terug op het hoofdspoor, meneer!',
     'cameo.eighty.carriageDrain': 'Fix: Uitstappen bij de wissel, meneer Fogg? Ik zit u op de hielen!',
     'cameo.eighty.leg.suez': 'Fogg: Van Londen naar Suez — houd het spoorboekje aan.',

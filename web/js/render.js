@@ -298,6 +298,7 @@ export function createRenderer(canvas) {
   // character portrait pools, on-board illustrated sprite pools, and mini-board backdrop pools
   const stageImgPools = Object.create(null);
   const miniBgPools = Object.create(null);
+  const stageKeepSet = new Set(); // reused per frame to avoid Set allocations
   const charImgPools = Object.create(null);
   const spriteImgPools = Object.create(null);
   // Pre-allocated visual-only animation state for on-board sprites (zero physics mutation, zero per-frame alloc)
@@ -616,7 +617,9 @@ export function createRenderer(canvas) {
     if (cfg && cfg.urls) {
       const idx = cfg.urls.indexOf(bgUrl);
       if (idx >= 0) {
-        return ensureStageImage(tableId, idx, new Set([idx]));
+        stageKeepSet.clear();
+        stageKeepSet.add(idx);
+        return ensureStageImage(tableId, idx, stageKeepSet);
       }
     }
     const pool = (miniBgPools[tableId] ||= Object.create(null));
@@ -2507,7 +2510,7 @@ export function createRenderer(canvas) {
     drawFlipperSegment(g, flipperLine(side, angle, flipperSpec), pal);
   }
 
-  function drawTableMechanics(g, game, dt) {
+  function drawTableMechanics(g, game, dt, lang = 'en') {
     const def = game.tableDef;
     const pal = def.palette;
     const ts = game.tableState;
@@ -2525,7 +2528,7 @@ export function createRenderer(canvas) {
     }
     if (def.id === 'eighty') {
       const tableSprites = ensureTableSprites('eighty');
-      drawEightyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis);
+      drawEightyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis, lang, t);
       return;
     }
 
@@ -2860,15 +2863,16 @@ export function createRenderer(canvas) {
         fromImg = stageBgState.fromImgRef || toImg;
       } else {
         const nextStage = (stageBgState.toStage + 1) % stageCfg.urls.length;
-        const keepSet = new Set([stageBgState.toStage]);
-        if (stageBgState.fade < 1) keepSet.add(stageBgState.fromStage);
-        else keepSet.add(nextStage);
+        stageKeepSet.clear();
+        stageKeepSet.add(stageBgState.toStage);
+        if (stageBgState.fade < 1) stageKeepSet.add(stageBgState.fromStage);
+        else stageKeepSet.add(nextStage);
 
-        const fromRec = ensureStageImage(def.id, stageBgState.fromStage, keepSet);
-        const toRec = ensureStageImage(def.id, stageBgState.toStage, keepSet);
+        const fromRec = ensureStageImage(def.id, stageBgState.fromStage, stageKeepSet);
+        const toRec = ensureStageImage(def.id, stageBgState.toStage, stageKeepSet);
         // Lazily warm ONLY the next stage once the current stage is ready (capped at STAGE_IMG_MAX_DECODED)
         if (toRec.ready && stageBgState.fade >= 1) {
-          ensureStageImage(def.id, nextStage, keepSet);
+          ensureStageImage(def.id, nextStage, stageKeepSet);
         }
         fromImg = stageBgState.fromImgRef || (fromRec.ready ? fromRec.img : (fallbackRec.ready ? fallbackRec.img : null));
         toImg = toRec.ready ? toRec.img : (fallbackRec.ready ? fallbackRec.img : null);
@@ -3021,7 +3025,7 @@ export function createRenderer(canvas) {
       drawRankLadder(ctx, game, time);
 
       // 5. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)
-      drawTableMechanics(ctx, game, dt);
+      drawTableMechanics(ctx, game, dt, lang);
 
       // 6. Styled Scoops / Saucers
       for (const sc of geo.scoops) {
