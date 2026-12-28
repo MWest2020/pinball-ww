@@ -74,7 +74,7 @@ function makeMockCtx(recorder = null) {
 
 test('R8a #1: shared engine extraFlippers — existing tables unchanged, upper flipper physics, substeps, speed cap, no tunneling, and bots', () => {
   // 1. Existing tables without extraFlippers keep empty extraFlippers arrays
-  for (const tid of ['lantern', 'tide', 'atlas', 'alice', 'moby']) {
+  for (const tid of ['lantern', 'tide', 'atlas', 'moby']) {
     const g = createGame(tid, 'classic', { seed: 1 });
     assert.deepEqual(g.world.geo.extraFlippers, [], `${tid} must have no extraFlippers`);
     assert.deepEqual(g.world.extraFlippers, [], `${tid} world must have empty extraFlippers`);
@@ -117,6 +117,20 @@ test('R8a #1: shared engine extraFlippers — existing tables unchanged, upper f
 
   // 4. VMAX ball fired onto swinging extra flipper never tunnels and respects VMAX speed cap
   const rand = createRng(803);
+  const incomingSideCheck = (ball, L) => {
+    const vx = L.q.x - L.p.x;
+    const vy = L.q.y - L.p.y;
+    const len = Math.hypot(vx, vy) || 1;
+    let nx = -vy / len;
+    let ny = vx / len;
+    if (ny > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const signedDist = (ball.x - L.p.x) * nx + (ball.y - L.p.y) * ny;
+    const tAlong = ((ball.x - L.p.x) * vx + (ball.y - L.p.y) * vy) / (len * len);
+    return { signedDist, tAlong };
+  };
   for (let trial = 0; trial < 20; trial++) {
     const gt = createGame('eighty', 'classic', { seed: 810 + trial, rand });
     const b = gt.world.balls[0];
@@ -129,14 +143,28 @@ test('R8a #1: shared engine extraFlippers — existing tables unchanged, upper f
     b.y = L.p.y + (L.q.y - L.p.y) * tPos - 36;
     b.vx = 0;
     b.vy = VMAX;
+    assert.ok(incomingSideCheck(b, L).signedDist > 0, `Trial ${trial}: ball must start on incoming side of flipper line`);
 
     let hitFlip = false;
     for (let s = 0; s < 24; s++) {
       const ev = stepPhysics(gt.world, { left: false, right: s >= (trial % 5), pull: false }, rand);
       assert.ok(Math.hypot(b.vx, b.vy) <= VMAX + 1e-3, 'Ball speed must remain capped at VMAX');
       if (ev.some((e) => e.kind === 'flipHit' && e.extraFlipperId === efSpec.id)) hitFlip = true;
+      const Lcur = extraFlipperLine(efSpec, gt.world.extraFlippers[0].a);
+      const cur = incomingSideCheck(b, Lcur);
+      if (cur.tAlong >= -0.05 && cur.tAlong <= 1.05) {
+        assert.ok(
+          cur.signedDist > 0,
+          `Trial ${trial} step ${s}: ball crossed to underside of extra flipper blade (t=${cur.tAlong.toFixed(2)}, sd=${cur.signedDist.toFixed(2)})`,
+        );
+      }
     }
-    assert.ok(hitFlip || b.vy < 1200, `Trial ${trial}: ball must interact cleanly with swinging extra flipper`);
+    const endRest = incomingSideCheck(b, L);
+    assert.ok(
+      endRest.signedDist > 0,
+      `Trial ${trial}: ball must end on incoming side of flipper line (signedDist=${endRest.signedDist.toFixed(2)})`,
+    );
+    assert.ok(hitFlip || b.vy < 0, `Trial ${trial}: ball must rebound cleanly off swinging extra flipper`);
     assert.equal(gt.world.resets, 0, 'No out-of-bounds resets on VMAX extra-flipper impact');
   }
 

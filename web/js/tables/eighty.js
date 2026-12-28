@@ -14,9 +14,18 @@
 // earned outlane save + full bank completes Yokohama), Reform Club whist targets, Detective Fix's Warrant
 // (wandering stand-up target across 3 clear positions, ball-safe moves), 3 paddle-wheel bumpers, own lower third.
 
-import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
+import {
+  buildTableGeo,
+  sampleCubic,
+  sampleArc,
+  CAMEO_DURATION,
+  createCameoState,
+  enqueueCameo,
+  stepCameo,
+} from './common.js';
 import { STEP, XC, ARCH, R, closestOnSeg } from '../physics.js';
 
+export { CAMEO_DURATION };
 export const TOTAL_JOURNEY_DAYS = 80;
 export const LEG_TIMEOUT_DAYS_LOST = 2; // days lost in Classic when a leg countdown expires (never ends journey)
 export const FIX_MOVE_PERIOD = 7.0; // seconds of real play between Detective Fix moves
@@ -26,7 +35,6 @@ export const CONNECTION_WINDOW_SEC = 6.0; // Steamer Orbit -> Railway Ramp withi
 export const CONNECTION_DATELINE_SEC = 6.0; // Tight follow-up window from Railway Ramp to Date Line
 export const CONNECTION_BONUS = 1400; // Big bonus for completing the 3-shot Connection orbit combo
 export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 8 ring stamps stay shown after arriving in London
-export const CAMEO_DURATION = 3.0; // seconds each story character cameo stays on screen
 
 // 6 Victorian travel-poster stage backgrounds (lazy-loaded & SW-precached):
 // 0: London, 1: Suez/Bombay, 2: India, 3: Hong Kong/Yokohama, 4: Pacific/San Francisco, 5: America/Atlantic
@@ -73,37 +81,14 @@ export function getEightyBackgroundStage(ts) {
 
 /** Queue a story character cameo (at most one active at a time; deduplicated & bounded). */
 export function enqueueEightyCameo(ts, spec) {
-  if (!ts || !ts.cameo || !spec || !spec.textKey) return;
-  const c = ts.cameo;
-  const tail = c.queue.length > 0 ? c.queue[c.queue.length - 1] : c.active;
-  if (tail && tail.textKey === spec.textKey) return;
-  const item = {
-    char: spec.char || 'fogg',
-    chars: spec.chars ? [...spec.chars] : null,
-    textKey: spec.textKey,
-    duration: spec.duration || CAMEO_DURATION,
-    age: 0,
-  };
-  if (!c.active) {
-    c.active = item;
-  } else {
-    if (c.queue.length >= 6) c.queue.shift();
-    c.queue.push(item);
-  }
+  if (!ts || !ts.cameo) return;
+  enqueueCameo(ts.cameo, { char: 'fogg', ...spec });
 }
 
 /** Advance the active cameo timer by `dt` seconds and pop the next queued cameo when finished. */
 export function stepEightyCameo(ts, dt) {
-  if (!ts || !ts.cameo || dt <= 0) return;
-  const c = ts.cameo;
-  if (!c.active) {
-    if (c.queue.length > 0) c.active = c.queue.shift();
-    return;
-  }
-  c.active.age += dt;
-  if (c.active.age >= c.active.duration) {
-    c.active = c.queue.length > 0 ? c.queue.shift() : null;
-  }
+  if (!ts || !ts.cameo) return;
+  stepCameo(ts.cameo, dt);
 }
 
 // 9 city stops in exact book order around the world (Stop 0 = London departure, Stops 1..8 = 8 travel legs).
@@ -525,8 +510,8 @@ export function createEightyState() {
     ticketResetTimer: 0,
     expressHits: 0,
 
-    // Orbit combo "Connection": Steamer Orbit -> Railway Ramp within 6 s -> Date Line
-    connectionStep: 0, // 0 = idle, 1 = steamer hit (6 s for ramp), 2 = ramp hit (10 s for date line)
+    // Orbit combo "Connection": Steamer Orbit -> Railway Ramp within 6 s -> Date Line within 6 s
+    connectionStep: 0, // 0 = idle, 1 = steamer hit (6 s for ramp), 2 = ramp hit (6 s for date line)
     connectionTimer: 0,
     connectionsCompleted: 0,
 
@@ -548,16 +533,11 @@ export function createEightyState() {
 
     // Story character cameo queue & Aouda book progression (joins on India/Kiouni leg)
     aoudaJoined: false,
-    cameo: {
-      active: {
-        char: 'fogg',
-        chars: null,
-        textKey: 'cameo.eighty.start',
-        duration: CAMEO_DURATION,
-        age: 0,
-      },
-      queue: [],
-    },
+    cameo: createCameoState({
+      char: 'fogg',
+      textKey: 'cameo.eighty.start',
+      duration: CAMEO_DURATION,
+    }),
   };
 }
 

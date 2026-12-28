@@ -556,4 +556,264 @@ export function buildTableGeo(spec) {
   };
 }
 
+export const CAMEO_DURATION = 3.0; // seconds each story character cameo stays on screen
+
+/** Create a bounded, deduplicated character cameo queue state (at most one active at a time). */
+export function createCameoState(initialSpec = null) {
+  return {
+    active: initialSpec
+      ? {
+          char: initialSpec.char || null,
+          chars: initialSpec.chars ? [...initialSpec.chars] : null,
+          textKey: initialSpec.textKey,
+          duration: initialSpec.duration || CAMEO_DURATION,
+          age: 0,
+        }
+      : null,
+    queue: [],
+  };
+}
+
+/** Queue a story character cameo (at most one active at a time; deduplicated & bounded). */
+export function enqueueCameo(cameo, spec) {
+  if (!cameo || !spec || !spec.textKey) return;
+  const tail = cameo.queue.length > 0 ? cameo.queue[cameo.queue.length - 1] : cameo.active;
+  if (tail && tail.textKey === spec.textKey) return;
+  const item = {
+    char: spec.char || null,
+    chars: spec.chars ? [...spec.chars] : null,
+    textKey: spec.textKey,
+    duration: spec.duration || CAMEO_DURATION,
+    age: 0,
+  };
+  if (!cameo.active) {
+    cameo.active = item;
+  } else {
+    if (cameo.queue.length >= 6) cameo.queue.shift();
+    cameo.queue.push(item);
+  }
+}
+
+/** Advance the active cameo timer by `dt` seconds and pop the next queued cameo when finished. */
+export function stepCameo(cameo, dt) {
+  if (!cameo || dt <= 0) return;
+  if (!cameo.active) {
+    if (cameo.queue.length > 0) cameo.active = cameo.queue.shift();
+    return;
+  }
+  cameo.active.age += dt;
+  if (cameo.active.age >= cameo.active.duration) {
+    cameo.active = cameo.queue.length > 0 ? cameo.queue.shift() : null;
+  }
+}
+
+/** Clear active and queued cameos (e.g. at gameover). */
+export function clearCameo(cameo) {
+  if (!cameo) return;
+  cameo.active = null;
+  cameo.queue.length = 0;
+}
+
+function cameoRoundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.lineTo(x + w - r, y);
+  g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r);
+  g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h);
+  g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+/**
+ * Draw an oval character portrait with aspect-preserving cover fit (no stretching!) and framed bezel.
+ */
+export function drawOvalPortrait(g, charId, cx, cy, rx, ry, charImages, style = {}) {
+  const plateFill = style.plateFill || '#dfd0b0';
+  const outerStroke = style.outerStroke || '#382413';
+  const bezelStroke = style.bezelStroke || '#cfa14c';
+  const innerStroke = style.innerStroke || 'rgba(255, 245, 220, 0.55)';
+  const monoFill = style.monoFill || '#3a2a1a';
+
+  g.save();
+  // Subtle dark backing shadow behind oval
+  g.beginPath();
+  g.ellipse(cx + 1.5, cy + 2.5, rx + 2.5, ry + 2.5, 0, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(0, 0, 0, 0.40)';
+  g.fill();
+
+  // Warm interior plate
+  g.beginPath();
+  g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  g.fillStyle = plateFill;
+  g.fill();
+
+  // Portrait image clipped to inner oval with aspect-ratio-preserving cover fit
+  const rec = charImages && charImages[charId];
+  if (rec && rec.ready && rec.img) {
+    const iw = rec.img.naturalWidth || rx * 2;
+    const ih = rec.img.naturalHeight || ry * 2;
+    const scale = Math.max((rx * 2) / iw, (ry * 2) / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    g.save();
+    g.beginPath();
+    g.ellipse(cx, cy, rx - 1, ry - 1, 0, 0, Math.PI * 2);
+    g.clip();
+    g.drawImage(rec.img, cx - dw * 0.5, cy - dh * 0.5, dw, dh);
+    g.restore();
+  } else {
+    g.fillStyle = monoFill;
+    g.font = `700 ${Math.round(rx * 0.85)}px Georgia, serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(String(charId || 'A')[0].toUpperCase(), cx, cy + 1);
+  }
+
+  // Double framed oval bezel
+  g.beginPath();
+  g.ellipse(cx, cy, rx + 1.2, ry + 1.2, 0, 0, Math.PI * 2);
+  g.strokeStyle = outerStroke;
+  g.lineWidth = 3.8;
+  g.stroke();
+  g.strokeStyle = bezelStroke;
+  g.lineWidth = 2.2;
+  g.stroke();
+  g.beginPath();
+  g.ellipse(cx, cy, rx - 1.2, ry - 1.2, 0, 0, Math.PI * 2);
+  g.strokeStyle = innerStroke;
+  g.lineWidth = 0.9;
+  g.stroke();
+  g.restore();
+}
+
+/**
+ * Shared apron character cameo renderer (reused by 80 Days, Alice, and future literary tables).
+ * Drawn on the lower apron below the flippers (y=928..984), BEFORE playfield balls so it never covers
+ * a live ball, and hidden automatically at gameover. Respects prefers-reduced-motion.
+ */
+export function drawApronCameo(g, game, lang, reducedMotion, charImages, translateFn, style = {}) {
+  if (!game || game.phase === 'gameover') return;
+  const ts = game.tableState;
+  const active = ts && ts.cameo && ts.cameo.active;
+  if (!active) return;
+
+  const dur = active.duration || CAMEO_DURATION;
+  const age = Math.max(0, active.age || 0);
+  if (age >= dur) return;
+
+  let alpha = 1;
+  let slideY = 0;
+  if (!reducedMotion) {
+    const fadeIn = 0.32;
+    const fadeOut = 0.42;
+    if (age < fadeIn) {
+      alpha = age / fadeIn;
+      slideY = (1 - alpha) * 7;
+    } else if (age > dur - fadeOut) {
+      alpha = Math.max(0, (dur - age) / fadeOut);
+      slideY = (1 - alpha) * 4;
+    }
+  }
+  if (alpha <= 0.01) return;
+
+  const pal = game.tableDef.palette;
+  const chars = active.chars && active.chars.length ? active.chars : [active.char || 'fogg'];
+  const isGroup = chars.length > 1;
+  const text = translateFn ? translateFn(lang, active.textKey) : active.textKey;
+
+  const ribbonFill = style.ribbonFill || '#fdf5df';
+  const ribbonBorder = style.ribbonBorder || '#1f1206';
+  const ribbonTrim = style.ribbonTrim || pal.brass || pal.accent || '#c89438';
+  const textFill = style.textFill || '#140b04';
+  const portraitStyle = {
+    plateFill: style.plateFill || '#dfd0b0',
+    outerStroke: style.outerStroke || '#382413',
+    bezelStroke: style.bezelStroke || pal.brass || pal.accent || '#cfa14c',
+    innerStroke: style.innerStroke || 'rgba(255, 245, 220, 0.55)',
+    monoFill: style.monoFill || '#3a2a1a',
+  };
+
+  g.save();
+  g.globalAlpha = Math.max(0, Math.min(1, alpha));
+  g.translate(0, slideY);
+
+  // Caption ribbon sits cleanly on the lower apron below the flippers (y=928..984, clear of skill gauge x=466)
+  const ribX0 = isGroup ? 128 : 90;
+  const ribX1 = 456;
+  const ribY = 928;
+  const ribH = 56;
+  const ribW = ribX1 - ribX0;
+
+  // Ribbon drop shadow for strong separation against apron
+  cameoRoundRect(g, ribX0 + 2, ribY + 3, ribW, ribH, 8);
+  g.fillStyle = 'rgba(0, 0, 0, 0.50)';
+  g.fill();
+
+  // High-contrast parchment/storybook ribbon body
+  cameoRoundRect(g, ribX0, ribY, ribW, ribH, 8);
+  g.fillStyle = ribbonFill;
+  g.fill();
+  g.strokeStyle = ribbonBorder;
+  g.lineWidth = 2.8;
+  g.stroke();
+
+  // Inner gold/brass pin-line border
+  cameoRoundRect(g, ribX0 + 3.5, ribY + 3.5, ribW - 7, ribH - 7, 5);
+  g.strokeStyle = ribbonTrim;
+  g.lineWidth = 1.4;
+  g.stroke();
+
+  // Crisp 17px bold caption (~12 CSS px at 390px phone width) wrapped across up to 2 lines
+  const textLeft = ribX0 + 14;
+  const textMaxW = ribW - 24;
+  g.fillStyle = textFill;
+  g.font = '700 17px system-ui, -apple-system, "Segoe UI", Georgia, serif';
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+
+  const measureW = (str) => {
+    if (typeof g.measureText === 'function') {
+      const m = g.measureText(str);
+      if (m && Number.isFinite(m.width) && m.width > 0) return m.width;
+    }
+    return str.length * 9.0;
+  };
+  const wrapTwoLines = (str, maxW) => {
+    const raw = String(str || '').trim();
+    if (!raw || measureW(raw) <= maxW) return [raw];
+    const words = raw.split(/\s+/);
+    if (words.length <= 1) return [raw];
+    let line1 = words[0];
+    let idx = 1;
+    while (idx < words.length && measureW(`${line1} ${words[idx]}`) <= maxW) {
+      line1 = `${line1} ${words[idx]}`;
+      idx++;
+    }
+    if (idx >= words.length) return [line1];
+    return [line1, words.slice(idx).join(' ')];
+  };
+  const lines = wrapTwoLines(text, textMaxW);
+  if (lines.length === 1) {
+    g.fillText(lines[0], textLeft, ribY + ribH * 0.5 + 0.5, textMaxW);
+  } else {
+    g.fillText(lines[0], textLeft, ribY + 18, textMaxW);
+    g.fillText(lines[1], textLeft, ribY + 39, textMaxW);
+  }
+
+  // Aspect-true (~0.75 ratio) oval portrait(s) on the left apron strictly below flippers (top >= 911, bottom <= 999)
+  if (isGroup) {
+    drawOvalPortrait(g, chars[1] || 'passepartout', 36, 962, 24, 32, charImages, portraitStyle);
+    drawOvalPortrait(g, chars[2] || 'aouda', 106, 962, 24, 32, charImages, portraitStyle);
+    drawOvalPortrait(g, chars[0] || 'fogg', 71, 955, 30, 40, charImages, portraitStyle);
+  } else {
+    drawOvalPortrait(g, chars[0], 58, 955, 32, 42, charImages, portraitStyle);
+  }
+
+  g.restore();
+}
+
 export { W, H, XC, XL, XR, LANE_X };

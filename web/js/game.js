@@ -17,7 +17,8 @@ import {
   stepPhysics,
 } from './physics.js';
 import { getTable } from './tables/index.js';
-import { resetAliceSizes } from './tables/alice.js';
+import { resetAliceSizes, enqueueAliceCameo } from './tables/alice.js';
+import { clearCameo } from './tables/common.js';
 import {
   createMissionState,
   handleMissionEvent,
@@ -221,6 +222,15 @@ function applyMissionTransition(game, res) {
         important: true,
       });
     }
+    if (game.tableId === 'alice' && game.tableState) {
+      const rankCameos = {
+        2: { char: 'caterpillar', textKey: 'cameo.alice.caterpillar' },
+        3: { char: 'alice', textKey: 'cameo.alice.caucus' },
+        4: { char: 'alice', textKey: 'cameo.alice.teaparty' },
+        5: { char: 'queen', textKey: 'cameo.alice.croquet' },
+      };
+      if (rankCameos[res.rank]) enqueueAliceCameo(game.tableState, rankCameos[res.rank]);
+    }
     game.frameEvents.push({
       kind: 'label',
       key: res.titleKey,
@@ -264,6 +274,7 @@ function applyMissionTransition(game, res) {
       ts.multiball = true;
       ts.multiballSaverLeft = Math.max(ts.multiballSaverLeft, 10.0);
       resetAliceSizes(game, true);
+      enqueueAliceCameo(ts, { char: 'queen', textKey: 'cameo.alice.trial' });
       const needed = Math.max(0, 2 - (game.world.balls.length + game.pendingLaunches));
       if (needed > 0) game.queueMultiball(needed);
     } else if (game.tableId === 'moby') {
@@ -323,6 +334,9 @@ function applyMissionTransition(game, res) {
   } else if (res.type === 'finaleEnd') {
     if (game.tableId === 'eighty' && game.tableState) {
       game.tableState.finaleStampsLit = 0;
+    }
+    if (game.tableId === 'alice' && game.tableState && game.phase !== 'gameover') {
+      enqueueAliceCameo(game.tableState, { char: 'alice', textKey: 'cameo.alice.riverbank' });
     }
     const finDef = getMissionDef(game.tableId).finale;
     const titleKey = finDef.titleKey;
@@ -567,6 +581,9 @@ function handleBallDrain(game, ballId) {
   if (game.ballNumber >= game.totalBalls) {
     if (game.missions && game.missions.phase === 'finale') {
       applyMissionTransition(game, endFinale(game.missions));
+    }
+    if (game.tableState && game.tableState.cameo) {
+      clearCameo(game.tableState.cameo);
     }
     game.phase = 'gameover';
     game.frameEvents.push({ kind: 'gameover', score: game.score });
