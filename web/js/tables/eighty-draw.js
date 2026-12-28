@@ -1556,49 +1556,77 @@ export function drawEightyCameo(g, game, lang, reducedMotion, charImages, transl
   g.globalAlpha = Math.max(0, Math.min(1, alpha));
   g.translate(0, slideY);
 
-  // Parchment ribbon sits cleanly below flippers (y=939..973, clear of skill gauge x=466)
-  const ribX0 = isGroup ? 108 : 80;
+  // Parchment ribbon sits cleanly on the lower apron below the flippers (y=928..984, clear of skill gauge x=466)
+  const ribX0 = isGroup ? 128 : 92;
   const ribX1 = 456;
-  const ribY = 939;
-  const ribH = 34;
+  const ribY = 928;
+  const ribH = 56;
   const ribW = ribX1 - ribX0;
 
-  // Ribbon drop shadow
-  roundRect(g, ribX0 + 2, ribY + 3, ribW, ribH, 7);
-  g.fillStyle = 'rgba(0, 0, 0, 0.40)';
+  // Ribbon drop shadow for strong separation against dark apron
+  roundRect(g, ribX0 + 2, ribY + 3, ribW, ribH, 8);
+  g.fillStyle = 'rgba(0, 0, 0, 0.54)';
   g.fill();
 
-  // Parchment ribbon body
-  roundRect(g, ribX0, ribY, ribW, ribH, 7);
-  g.fillStyle = '#f3e6c8';
+  // Bright warm-ivory parchment ribbon body (high contrast for phone readability)
+  roundRect(g, ribX0, ribY, ribW, ribH, 8);
+  g.fillStyle = '#fdf5df';
   g.fill();
-  g.strokeStyle = '#5c4124';
-  g.lineWidth = 2.4;
+  g.strokeStyle = '#1f1206';
+  g.lineWidth = 3.0;
   g.stroke();
 
   // Inner antique brass pin-line border
-  roundRect(g, ribX0 + 3, ribY + 3, ribW - 6, ribH - 6, 4.5);
-  g.strokeStyle = pal.brass || '#cfa14c';
-  g.lineWidth = 1.2;
+  roundRect(g, ribX0 + 3.5, ribY + 3.5, ribW - 7, ribH - 7, 5);
+  g.strokeStyle = pal.brass || '#c89438';
+  g.lineWidth = 1.4;
   g.stroke();
 
-  // One-line localized caption in dark Victorian sepia ink
+  // Large, high-contrast localized caption wrapped cleanly across up to 2 lines (never horizontally squished!)
   const textLeft = ribX0 + 16;
   const textMaxW = ribW - 26;
-  g.fillStyle = '#24170c';
-  g.font = '600 11.5px Georgia, "Times New Roman", serif';
+  g.fillStyle = '#140b04';
+  g.font = '700 16px system-ui, -apple-system, "Segoe UI", Georgia, serif';
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText(text, textLeft, ribY + ribH * 0.5 + 0.5, textMaxW);
 
-  // Brass oval portrait(s) on the left apron overlapping the ribbon's left edge
+  const measureW = (str) => {
+    if (typeof g.measureText === 'function') {
+      const m = g.measureText(str);
+      if (m && Number.isFinite(m.width) && m.width > 0) return m.width;
+    }
+    return str.length * 8.6;
+  };
+  const wrapTwoLines = (str, maxW) => {
+    const raw = String(str || '').trim();
+    if (!raw || measureW(raw) <= maxW) return [raw];
+    const words = raw.split(/\s+/);
+    if (words.length <= 1) return [raw];
+    let line1 = words[0];
+    let idx = 1;
+    while (idx < words.length && measureW(`${line1} ${words[idx]}`) <= maxW) {
+      line1 = `${line1} ${words[idx]}`;
+      idx++;
+    }
+    if (idx >= words.length) return [line1];
+    return [line1, words.slice(idx).join(' ')];
+  };
+  const lines = wrapTwoLines(text, textMaxW);
+  if (lines.length === 1) {
+    g.fillText(lines[0], textLeft, ribY + ribH * 0.5 + 0.5, textMaxW);
+  } else {
+    g.fillText(lines[0], textLeft, ribY + 18.5, textMaxW);
+    g.fillText(lines[1], textLeft, ribY + 38.5, textMaxW);
+  }
+
+  // Enlarged (~1.6x) brass oval portrait(s) on the left apron strictly below flippers (top >= 911, bottom <= 999)
   if (isGroup) {
     // London arrival: Passepartout & Aouda flanking Fogg!
-    drawOvalPortrait(chars[1] || 'passepartout', 44, 958, 17, 22);
-    drawOvalPortrait(chars[2] || 'aouda', 94, 958, 17, 22);
-    drawOvalPortrait(chars[0] || 'fogg', 69, 953, 21, 27);
+    drawOvalPortrait(chars[1] || 'passepartout', 36, 961, 26, 33);
+    drawOvalPortrait(chars[2] || 'aouda', 106, 961, 26, 33);
+    drawOvalPortrait(chars[0] || 'fogg', 71, 955, 32, 41);
   } else {
-    drawOvalPortrait(chars[0], 60, 955, 22, 29);
+    drawOvalPortrait(chars[0], 60, 955, 35, 43);
   }
 
   g.restore();
