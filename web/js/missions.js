@@ -259,7 +259,7 @@ export const TABLE_MISSIONS = Object.freeze({
         type: 'sequence',
         target: 2,
         reward: 850,
-        classicDuration: 58,
+        classicDuration: 68,
         goalShots: Object.freeze(['standTargets', 'rabbitHole']),
         steps: Object.freeze([
           Object.freeze({
@@ -268,7 +268,9 @@ export const TABLE_MISSIONS = Object.freeze({
           }),
           Object.freeze({
             goalShots: Object.freeze(['rabbitHole']),
-            match: (ev) => ev.kind === 'scoop' && ev.id === 'rabbitHole',
+            match: (ev) =>
+              (ev.kind === 'scoop' && ev.id === 'rabbitHole') ||
+              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
           }),
         ]),
       }),
@@ -281,7 +283,7 @@ export const TABLE_MISSIONS = Object.freeze({
         tieToShrink: true,
         target: 2,
         reward: 1100,
-        classicDuration: 62,
+        classicDuration: 70,
         goalShots: Object.freeze(['mushroomShrink', 'littleDoor']),
         steps: Object.freeze([
           Object.freeze({
@@ -299,12 +301,15 @@ export const TABLE_MISSIONS = Object.freeze({
         titleKey: 'mission.alice.r3.title',
         goalKey: 'mission.alice.r3.goal',
         type: 'combo',
-        comboWindow: 12, // 2 orbits within 12 s ("everybody has won")
+        comboWindow: 12, // 2 orbits (or Cheshire's Branch / Tea-Party Spinner) within 12 s ("everybody has won")
         target: 2,
         reward: 1300,
-        classicDuration: 58,
-        goalShots: Object.freeze(['orbits']),
-        match: (ev) => ev.kind === 'orbit',
+        classicDuration: 68,
+        goalShots: Object.freeze(['orbits', 'cheshireBranch', 'teaSpinner']),
+        match: (ev) =>
+          ev.kind === 'orbit' ||
+          (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
+          (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
       }),
       Object.freeze({
         rank: 4,
@@ -323,7 +328,10 @@ export const TABLE_MISSIONS = Object.freeze({
           }),
           Object.freeze({
             goalShots: Object.freeze(['orbits']),
-            match: (ev) => ev.kind === 'orbit',
+            match: (ev) =>
+              ev.kind === 'orbit' ||
+              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected) ||
+              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
           }),
           Object.freeze({
             goalShots: Object.freeze(['mushroomGrow']),
@@ -339,7 +347,7 @@ export const TABLE_MISSIONS = Object.freeze({
         rank: 5,
         titleKey: 'mission.alice.r5.title',
         goalKey: 'mission.alice.r5.goal',
-        type: 'sequence', // drop all 5 card guards, then 2 orbits through the standing card arches
+        type: 'sequence', // drop all 5 card guards, then 2 orbits or Cheshire's Branch through the standing card arches
         target: 3,
         reward: 1700,
         classicDuration: 95,
@@ -351,12 +359,18 @@ export const TABLE_MISSIONS = Object.freeze({
             match: (ev) => ev.kind === 'cardBankComplete',
           }),
           Object.freeze({
-            goalShots: Object.freeze(['orbits']),
-            match: (ev) => ev.kind === 'orbit',
+            goalShots: Object.freeze(['orbits', 'cheshireBranch']),
+            match: (ev) =>
+              ev.kind === 'orbit' ||
+              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
+              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
           }),
           Object.freeze({
-            goalShots: Object.freeze(['orbits']),
-            match: (ev) => ev.kind === 'orbit',
+            goalShots: Object.freeze(['orbits', 'cheshireBranch']),
+            match: (ev) =>
+              ev.kind === 'orbit' ||
+              (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected) ||
+              (ev.kind === 'spinner' && ev.id === 'teaSpinner' && !(ev.dir > 0) && !ev.rejected),
           }),
         ]),
       }),
@@ -369,8 +383,10 @@ export const TABLE_MISSIONS = Object.freeze({
       jackpotBase: 3500,
       classicDuration: FINALE_CLASSIC_DURATION,
       calmMaxJackpots: FINALE_CALM_JACKPOTS,
-      goalShots: Object.freeze(['mushroomShrink', 'mushroomGrow']),
-      match: (ev) => ev.kind === 'ramp' && (ev.id === 'mushroomShrink' || ev.id === 'mushroomGrow'),
+      goalShots: Object.freeze(['mushroomShrink', 'mushroomGrow', 'cheshireBranch']),
+      match: (ev) =>
+        (ev.kind === 'ramp' && (ev.id === 'mushroomShrink' || ev.id === 'mushroomGrow')) ||
+        (ev.kind === 'rollover' && ev.id === 'cheshireBranch' && !ev.rejected),
     }),
   }),
 

@@ -3,7 +3,14 @@
 // rose red, hedge green, soft gold. Zero film references; no letters or numbers on cards.
 
 import { W, H, XL, LANE_X, XC } from '../physics.js';
-import { LITTLE_DOOR, WHITE_RABBIT_IDS, CARD_GUARD_IDS, isLittleDoorLit } from './alice.js';
+import { drawApronCameo, drawOvalPortrait } from './common.js';
+import {
+  LITTLE_DOOR,
+  WHITE_RABBIT_IDS,
+  CARD_GUARD_IDS,
+  isLittleDoorLit,
+  getCheshireCatTreeAlpha,
+} from './alice.js';
 
 /** Pure arc-length helper for the pocket-watch size ring: Calm shows a full steady ring (no countdown sweep). */
 export function getAliceSizeRingArc(mode, frac) {
@@ -118,44 +125,88 @@ export function drawAliceCabinetFrame(g, bounds, pal) {
   }
 }
 
-/** Draw daylight storybook playfield background + pre-rendered 1860s ink engraving hatching. */
-export function drawAliceStaticBackdrop(g, def, imgRec) {
-  const pal = def.palette;
+/** Draw cover-fitted image inside W x H playfield with overscan & gentle shrink/grow scale. */
+function drawScaledCoverImage(g, img, alpha = 1, bgScale = 1.0) {
+  if (!img) return;
+  const iw = img.naturalWidth || W;
+  const ih = img.naturalHeight || H;
+  // 1.10 base overscan ensures even 0.92x (grown) covers 100% of W x H with zero blank margins
+  const baseScale = Math.max(W / iw, H / ih) * 1.10;
+  const scale = baseScale * Math.max(0.85, Math.min(1.25, bgScale || 1.0));
+  const dw = iw * scale;
+  const dh = ih * scale;
+  const pivotX = XC;
+  const pivotY = 480;
+  g.save();
+  g.globalAlpha = alpha;
+  g.drawImage(img, pivotX - dw * 0.5, pivotY - dh * 0.5, dw, dh);
+  g.restore();
+}
 
-  // Mid-light parchment-sage base undercoat (never stark white so silver ball reads crisply)
-  const baseGrad = g.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#d7ddc8');
-  baseGrad.addColorStop(0.5, '#ced4bc');
-  baseGrad.addColorStop(1, '#bcc5aa');
-  g.fillStyle = baseGrad;
+/**
+ * Draw Alice's story-stage background with cross-fade and gentle shrink/grow room scaling
+ * (1.12x when shrunk so the room looks bigger; 0.92x when grown so the room looks smaller).
+ * Baked into the shared offscreen stage canvas when steady; composited live only during transitions.
+ */
+export function drawAliceStageBackdrop(g, def, fromImg, toImg, fadeAlpha = 1, bgScale = 1.0) {
+  const alpha = Math.max(0, Math.min(1, fadeAlpha));
+  g.fillStyle = def.palette.bgMid || '#d0d5be';
   g.fillRect(0, 0, W, H);
 
-  if (imgRec && imgRec.ready && imgRec.img) {
-    g.save();
-    g.globalAlpha = 0.84;
-    const iw = imgRec.img.naturalWidth || W;
-    const ih = imgRec.img.naturalHeight || H;
-    const scale = Math.max(W / iw, H / ih);
-    const dw = iw * scale;
-    const dh = ih * scale;
-    g.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
-    g.restore();
+  if (fromImg && alpha < 0.999) {
+    drawScaledCoverImage(g, fromImg, 1, bgScale);
+  }
+  if (toImg) {
+    drawScaledCoverImage(g, toImg, fromImg && alpha < 0.999 ? alpha : 1, bgScale);
+  }
 
-    // Soft warm parchment-sage daylight wash keeps centre calm mid-light (not white!) for steel ball readability
-    const wash = g.createRadialGradient(XC, 470, 90, XC, 480, 480);
-    wash.addColorStop(0, 'rgba(186, 194, 168, 0.24)');
-    wash.addColorStop(0.65, 'rgba(164, 174, 146, 0.26)');
-    wash.addColorStop(1, 'rgba(54, 72, 48, 0.34)');
-    g.fillStyle = wash;
+  // Gentle mid-light daylight wash so the dark-rimmed silver ball reads crisply on all 6 story stages
+  const wash = g.createRadialGradient(XC, 470, 90, XC, 480, 480);
+  wash.addColorStop(0, 'rgba(182, 190, 164, 0.14)');
+  wash.addColorStop(0.65, 'rgba(154, 164, 138, 0.16)');
+  wash.addColorStop(1, 'rgba(46, 62, 42, 0.24)');
+  g.fillStyle = wash;
+  g.fillRect(0, 0, W, H);
+}
+
+/** Draw daylight storybook playfield background + pre-rendered 1860s ink engraving hatching. */
+export function drawAliceStaticBackdrop(g, def, imgRec, transparentBase = false) {
+  if (!transparentBase) {
+    // Mid-light parchment-sage base undercoat (never stark white so silver ball reads crisply)
+    const baseGrad = g.createLinearGradient(0, 0, 0, H);
+    baseGrad.addColorStop(0, '#d7ddc8');
+    baseGrad.addColorStop(0.5, '#ced4bc');
+    baseGrad.addColorStop(1, '#bcc5aa');
+    g.fillStyle = baseGrad;
     g.fillRect(0, 0, W, H);
-  } else {
-    // Fallback croquet-lawn subtle checkerboard if WebP absent
-    const tile = 78;
-    for (let y = 0; y < H; y += tile) {
-      for (let x = 0; x < W; x += tile) {
-        if (((x / tile + y / tile) | 0) % 2 === 0) {
-          g.fillStyle = 'rgba(244, 238, 218, 0.22)';
-          g.fillRect(x, y, tile, tile);
+
+    if (imgRec && imgRec.ready && imgRec.img) {
+      g.save();
+      g.globalAlpha = 0.84;
+      const iw = imgRec.img.naturalWidth || W;
+      const ih = imgRec.img.naturalHeight || H;
+      const scale = Math.max(W / iw, H / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      g.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
+      g.restore();
+
+      // Soft warm parchment-sage daylight wash keeps centre calm mid-light (not white!) for steel ball readability
+      const wash = g.createRadialGradient(XC, 470, 90, XC, 480, 480);
+      wash.addColorStop(0, 'rgba(186, 194, 168, 0.24)');
+      wash.addColorStop(0.65, 'rgba(164, 174, 146, 0.26)');
+      wash.addColorStop(1, 'rgba(54, 72, 48, 0.34)');
+      g.fillStyle = wash;
+      g.fillRect(0, 0, W, H);
+    } else {
+      // Fallback croquet-lawn subtle checkerboard if WebP absent
+      const tile = 78;
+      for (let y = 0; y < H; y += tile) {
+        for (let x = 0; x < W; x += tile) {
+          if (((x / tile + y / tile) | 0) % 2 === 0) {
+            g.fillStyle = 'rgba(244, 238, 218, 0.22)';
+            g.fillRect(x, y, tile, tile);
+          }
         }
       }
     }
@@ -662,6 +713,58 @@ export function drawAliceStaticFeatures(g, def) {
     g.fillStyle = 'rgba(63, 95, 62, 0.24)';
     g.fill();
   }
+
+  // 5. Engraved Cheshire Tree bough overhanging the upper-left wall beside the upper flipper
+  g.save();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.4;
+  // Gnarled oak branch curving out from left hedge wall around (22, 378) -> (94, 386)
+  g.fillStyle = '#6f583d';
+  g.beginPath();
+  g.moveTo(22, 374);
+  g.quadraticCurveTo(56, 370, 96, 384);
+  g.quadraticCurveTo(98, 392, 92, 394);
+  g.quadraticCurveTo(54, 384, 22, 394);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  // Engraved oak leaves framing the Cheshire Tree bough
+  g.fillStyle = 'rgba(63, 99, 64, 0.72)';
+  for (const [lx, ly, lr, rot] of [
+    [34, 366, 9, -0.4],
+    [52, 360, 10, -0.2],
+    [72, 366, 9, 0.15],
+    [90, 376, 8, 0.45],
+    [42, 400, 8, 0.3],
+  ]) {
+    g.save();
+    g.translate(lx, ly);
+    g.rotate(rot);
+    g.beginPath();
+    g.ellipse(0, 0, lr, lr * 0.56, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
+  // Subtle Cheshire's Branch leafy floor cue on the upper-left branch lane (116, 274)
+  g.strokeStyle = 'rgba(63, 95, 62, 0.48)';
+  g.lineWidth = 2.0;
+  g.beginPath();
+  g.moveTo(98, 286);
+  g.quadraticCurveTo(116, 270, 134, 258);
+  g.stroke();
+  // Faint engraved resting Cheshire Grin watermark in the playfield art layer at (254, 232)
+  g.beginPath();
+  g.moveTo(234, 228);
+  g.quadraticCurveTo(254, 246, 274, 228);
+  g.quadraticCurveTo(254, 237, 234, 228);
+  g.closePath();
+  g.fillStyle = 'rgba(248, 244, 230, 0.22)';
+  g.fill();
+  g.strokeStyle = 'rgba(36, 41, 35, 0.26)';
+  g.lineWidth = 1.1;
+  g.stroke();
+  g.restore();
 }
 
 /** Draw Tenniel's plain 1865 wood-engraving field mushroom cap (NO toadstool spots!) onto the elevated ramp overlay canvas. */
@@ -749,6 +852,56 @@ export function drawAliceRampsOverlay(rctx, def) {
   rctx.fill();
   rctx.stroke();
 
+  // Small 1865 storybook-ink Caterpillar perched calmly atop the mushroom crest (matches char-caterpillar.webp; all-ages!)
+  rctx.save();
+  rctx.translate(mx, my - 26);
+  // Curled blue-grey segmented tail resting along the mushroom cap
+  const segs = [
+    [14, 4.2, 4.2],
+    [9, 3.6, 4.7],
+    [3.5, 1.8, 5.2],
+    [-1.5, -1.6, 5.5],
+    [-4.2, -6.4, 5.4],
+    [-3.5, -11.4, 5.0],
+  ];
+  for (let i = 0; i < segs.length; i++) {
+    const [sx, sy, sr] = segs[i];
+    rctx.beginPath();
+    rctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    rctx.fillStyle = i % 2 === 0 ? '#89a3b3' : '#9eb6c4';
+    rctx.fill();
+    rctx.strokeStyle = pal.ink;
+    rctx.lineWidth = 1.2;
+    rctx.stroke();
+  }
+  // Caterpillar head looking thoughtfully right
+  rctx.beginPath();
+  rctx.arc(0.5, -15.5, 5.4, 0, Math.PI * 2);
+  rctx.fillStyle = '#a9bfcc';
+  rctx.fill();
+  rctx.strokeStyle = pal.ink;
+  rctx.lineWidth = 1.25;
+  rctx.stroke();
+  // Tiny calm eyes & gentle brow line
+  rctx.fillStyle = pal.ink;
+  rctx.beginPath();
+  rctx.arc(2.6, -16.4, 1.0, 0, Math.PI * 2);
+  rctx.fill();
+  rctx.beginPath();
+  rctx.moveTo(1.2, -13.6);
+  rctx.quadraticCurveTo(3.0, -13.2, 4.2, -14.0);
+  rctx.strokeStyle = pal.ink;
+  rctx.lineWidth = 0.9;
+  rctx.stroke();
+  // Tiny folded arms on chest
+  rctx.strokeStyle = pal.ink;
+  rctx.lineWidth = 1.1;
+  rctx.beginPath();
+  rctx.moveTo(-2.5, -8.5);
+  rctx.quadraticCurveTo(2.0, -7.2, 1.5, -9.8);
+  rctx.stroke();
+  rctx.restore();
+
   rctx.restore();
 }
 
@@ -792,7 +945,7 @@ export function drawAliceBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
 }
 
 /** Draw all Alice-specific dynamic elements per frame (zero per-frame gradients or shadowBlur). */
-export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targetFlash) {
+export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targetFlash, charImages = null) {
   const def = game.tableDef;
   const pal = def.palette;
   const ts = game.tableState;
@@ -1068,8 +1221,24 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
     g.restore();
   }
 
-  // 7. THE CHESHIRE GRIN (crescent smile near top; snaps without fade under reducedMotion; NO striped cat!)
+  // 7. THE CHESHIRE CAT AT THE TREE (fades in when grin shows, fades out leaving ONLY the grin!) & CHESHIRE GRIN
   if (ts.cheshireTimer > 0) {
+    // 7a. Cheshire Cat portrait perched on the upper-left tree bough (playfield art layer, UNDER balls & ramps!)
+    const catAlpha = getCheshireCatTreeAlpha(ts, reducedMotion);
+    if (catAlpha > 0.02) {
+      g.save();
+      g.globalAlpha = catAlpha;
+      drawOvalPortrait(g, 'cheshire', 64, 356, 22, 28, charImages, {
+        plateFill: '#f2ead4',
+        outerStroke: '#242923',
+        bezelStroke: pal.accent || '#c89b44',
+        innerStroke: 'rgba(255, 252, 240, 0.72)',
+        monoFill: '#3f5f3e',
+      });
+      g.restore();
+    }
+
+    // 7b. The Cheshire Grin crescent smile in the playfield art layer (remains after the cat vanishes!)
     const alpha = reducedMotion ? 1.0 : ts.cheshireAlpha;
     if (alpha > 0.02) {
       const gx = 254;
@@ -1101,6 +1270,57 @@ export function drawAliceDynamic(g, game, dt, time, reducedMotion, sprites, targ
       g.restore();
     }
   }
+
+  // 8. "Move Down!" Tea-Party Spinner (spinning porcelain teacup paddle mounted in upper lane)
+  const teaSp = geo.spinners && geo.spinners[0];
+  if (teaSp) {
+    const midX = (teaSp.x0 + teaSp.x1) * 0.5;
+    const halfW = Math.min(24, (teaSp.x1 - teaSp.x0) * 0.36);
+    const tilt = Math.cos(ts.teaSpinnerAngle || 0);
+    const h = Math.max(2.6, Math.abs(tilt) * 11.5);
+    g.save();
+    // Brass spinner axle across the lane
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 3.2;
+    g.beginPath();
+    g.moveTo(teaSp.x0 - 2, teaSp.y);
+    g.lineTo(teaSp.x1 + 2, teaSp.y);
+    g.stroke();
+    g.strokeStyle = pal.accent;
+    g.lineWidth = 1.6;
+    g.stroke();
+    // Porcelain teacup spinner vane
+    g.fillStyle = tilt >= 0 ? '#fff7e2' : '#e6d3a0';
+    g.fillRect(midX - halfW, teaSp.y - h * 0.5, halfW * 2, h);
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 1.3;
+    g.strokeRect(midX - halfW, teaSp.y - h * 0.5, halfW * 2, h);
+    // Rose-red teacup stripe on spinner face
+    if (h >= 5) {
+      g.fillStyle = pal.roseRed;
+      g.fillRect(midX - halfW + 3, teaSp.y - 1.4, halfW * 2 - 6, 2.8);
+    }
+    g.restore();
+  }
+}
+
+/**
+ * Draw Alice's active story character cameo on the lower apron below the flippers (never covers ball or shots!).
+ * Delegates to the shared apron cameo renderer with Alice's cream-paper, gold-leaf & engraving-ink theme.
+ */
+export function drawAliceCameo(g, game, lang, reducedMotion, charImages, translateFn) {
+  const pal = game && game.tableDef ? game.tableDef.palette : {};
+  drawApronCameo(g, game, lang, reducedMotion, charImages, translateFn, {
+    ribbonFill: '#faf4e2',
+    ribbonBorder: pal.ink || '#242923',
+    ribbonTrim: pal.accent || '#c89b44',
+    textFill: '#1a2019',
+    plateFill: '#f1e9d2',
+    outerStroke: '#242923',
+    bezelStroke: pal.accent || '#c89b44',
+    innerStroke: 'rgba(255, 252, 240, 0.72)',
+    monoFill: '#3f5f3e',
+  });
 }
 
 export { CARD_GUARD_IDS };

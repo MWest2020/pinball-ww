@@ -18,10 +18,10 @@
 // Zero per-frame gradients or shadowBlur (all glows via pre-rendered sprites).
 
 import { W, H, XL, LANE_X, XC, ARCH } from '../physics.js';
+import { drawApronCameo } from './common.js';
 import {
   TOTAL_JOURNEY_DAYS,
   KIOUNI_FOLLOWUP_SEC,
-  JOURNEY_STOPS,
   RING_CITY_COUNT,
   MAP_CENTRE,
   STAMP_POSITIONS,
@@ -1473,163 +1473,20 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
 
 /**
  * Draw the active story character cameo on the lower apron below the flippers (never hides ball or shots!).
- * Renders a brass oval portrait frame (or trio for London arrival) + a Victorian parchment caption ribbon.
+ * Delegates to the shared apron cameo renderer with Eighty Days' Victorian brass & parchment theme.
  */
 export function drawEightyCameo(g, game, lang, reducedMotion, charImages, translateFn) {
-  const ts = game && game.tableState;
-  const active = ts && ts.cameo && ts.cameo.active;
-  if (!active) return;
-
-  const dur = active.duration || 3.0;
-  const age = Math.max(0, active.age || 0);
-  if (age >= dur) return;
-
-  let alpha = 1;
-  let slideY = 0;
-  if (!reducedMotion) {
-    const fadeIn = 0.32;
-    const fadeOut = 0.42;
-    if (age < fadeIn) {
-      alpha = age / fadeIn;
-      slideY = (1 - alpha) * 7;
-    } else if (age > dur - fadeOut) {
-      alpha = Math.max(0, (dur - age) / fadeOut);
-      slideY = (1 - alpha) * 4;
-    }
-  }
-  if (alpha <= 0.01) return;
-
-  const pal = game.tableDef.palette;
-  const chars = active.chars && active.chars.length ? active.chars : [active.char || 'fogg'];
-  const isGroup = chars.length > 1;
-  const text = translateFn ? translateFn(lang, active.textKey) : active.textKey;
-
-  const drawOvalPortrait = (charId, cx, cy, rx, ry) => {
-    g.save();
-    // Subtle dark backing shadow behind brass oval
-    g.beginPath();
-    g.ellipse(cx + 1.5, cy + 2.5, rx + 2.5, ry + 2.5, 0, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(0, 0, 0, 0.42)';
-    g.fill();
-
-    // Warm sepia interior plate
-    g.beginPath();
-    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    g.fillStyle = '#dfd0b0';
-    g.fill();
-
-    // Portrait image clipped to inner oval (or monogram fallback if still loading)
-    const rec = charImages && charImages[charId];
-    if (rec && rec.ready && rec.img) {
-      g.save();
-      g.beginPath();
-      g.ellipse(cx, cy, rx - 1, ry - 1, 0, 0, Math.PI * 2);
-      g.clip();
-      g.drawImage(rec.img, cx - rx, cy - ry, rx * 2, ry * 2);
-      g.restore();
-    } else {
-      g.fillStyle = '#3a2a1a';
-      g.font = `700 ${Math.round(rx * 0.85)}px Georgia, serif`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(String(charId || 'F')[0].toUpperCase(), cx, cy + 1);
-    }
-
-    // Double Victorian brass oval frame bezel
-    g.beginPath();
-    g.ellipse(cx, cy, rx + 1.2, ry + 1.2, 0, 0, Math.PI * 2);
-    g.strokeStyle = '#382413';
-    g.lineWidth = 4.0;
-    g.stroke();
-    g.strokeStyle = pal.brass || '#cfa14c';
-    g.lineWidth = 2.4;
-    g.stroke();
-    g.beginPath();
-    g.ellipse(cx, cy, rx - 1.2, ry - 1.2, 0, 0, Math.PI * 2);
-    g.strokeStyle = 'rgba(255, 245, 220, 0.55)';
-    g.lineWidth = 0.9;
-    g.stroke();
-    g.restore();
-  };
-
-  g.save();
-  g.globalAlpha = Math.max(0, Math.min(1, alpha));
-  g.translate(0, slideY);
-
-  // Parchment ribbon sits cleanly on the lower apron below the flippers (y=928..984, clear of skill gauge x=466)
-  const ribX0 = isGroup ? 128 : 92;
-  const ribX1 = 456;
-  const ribY = 928;
-  const ribH = 56;
-  const ribW = ribX1 - ribX0;
-
-  // Ribbon drop shadow for strong separation against dark apron
-  roundRect(g, ribX0 + 2, ribY + 3, ribW, ribH, 8);
-  g.fillStyle = 'rgba(0, 0, 0, 0.54)';
-  g.fill();
-
-  // Bright warm-ivory parchment ribbon body (high contrast for phone readability)
-  roundRect(g, ribX0, ribY, ribW, ribH, 8);
-  g.fillStyle = '#fdf5df';
-  g.fill();
-  g.strokeStyle = '#1f1206';
-  g.lineWidth = 3.0;
-  g.stroke();
-
-  // Inner antique brass pin-line border
-  roundRect(g, ribX0 + 3.5, ribY + 3.5, ribW - 7, ribH - 7, 5);
-  g.strokeStyle = pal.brass || '#c89438';
-  g.lineWidth = 1.4;
-  g.stroke();
-
-  // Large, high-contrast localized caption wrapped cleanly across up to 2 lines (never horizontally squished!)
-  const textLeft = ribX0 + 16;
-  const textMaxW = ribW - 26;
-  g.fillStyle = '#140b04';
-  g.font = '700 16px system-ui, -apple-system, "Segoe UI", Georgia, serif';
-  g.textAlign = 'left';
-  g.textBaseline = 'middle';
-
-  const measureW = (str) => {
-    if (typeof g.measureText === 'function') {
-      const m = g.measureText(str);
-      if (m && Number.isFinite(m.width) && m.width > 0) return m.width;
-    }
-    return str.length * 8.6;
-  };
-  const wrapTwoLines = (str, maxW) => {
-    const raw = String(str || '').trim();
-    if (!raw || measureW(raw) <= maxW) return [raw];
-    const words = raw.split(/\s+/);
-    if (words.length <= 1) return [raw];
-    let line1 = words[0];
-    let idx = 1;
-    while (idx < words.length && measureW(`${line1} ${words[idx]}`) <= maxW) {
-      line1 = `${line1} ${words[idx]}`;
-      idx++;
-    }
-    if (idx >= words.length) return [line1];
-    return [line1, words.slice(idx).join(' ')];
-  };
-  const lines = wrapTwoLines(text, textMaxW);
-  if (lines.length === 1) {
-    g.fillText(lines[0], textLeft, ribY + ribH * 0.5 + 0.5, textMaxW);
-  } else {
-    g.fillText(lines[0], textLeft, ribY + 18.5, textMaxW);
-    g.fillText(lines[1], textLeft, ribY + 38.5, textMaxW);
-  }
-
-  // Enlarged (~1.6x) brass oval portrait(s) on the left apron strictly below flippers (top >= 911, bottom <= 999)
-  if (isGroup) {
-    // London arrival: Passepartout & Aouda flanking Fogg!
-    drawOvalPortrait(chars[1] || 'passepartout', 36, 961, 26, 33);
-    drawOvalPortrait(chars[2] || 'aouda', 106, 961, 26, 33);
-    drawOvalPortrait(chars[0] || 'fogg', 71, 955, 32, 41);
-  } else {
-    drawOvalPortrait(chars[0], 60, 955, 35, 43);
-  }
-
-  g.restore();
+  const pal = game && game.tableDef ? game.tableDef.palette : {};
+  drawApronCameo(g, game, lang, reducedMotion, charImages, translateFn, {
+    ribbonFill: '#fdf5df',
+    ribbonBorder: '#1f1206',
+    ribbonTrim: pal.brass || '#c89438',
+    textFill: '#140b04',
+    plateFill: '#dfd0b0',
+    outerStroke: '#382413',
+    bezelStroke: pal.brass || '#cfa14c',
+    monoFill: '#3a2a1a',
+  });
 }
 
 export { DETOUR_IDS, FIX_IDS, TICKET_IDS };

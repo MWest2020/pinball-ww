@@ -6,9 +6,17 @@
 // 5 Card-Guard drop targets painting 5 rose inserts red + earned outlane save, Caucus-Race orbit,
 // fading Cheshire Grin (bonus + mission spot), and off-centre Hatter's Scoop for mode start.
 
-import { buildTableGeo, sampleCubic } from './common.js';
+import {
+  buildTableGeo,
+  sampleCubic,
+  CAMEO_DURATION,
+  createCameoState,
+  enqueueCameo,
+  stepCameo,
+} from './common.js';
 import { STEP, R } from '../physics.js';
 
+export { CAMEO_DURATION };
 export const R_SHRUNK = 10;
 export const R_NORMAL = R; // 14
 export const R_GROWN = 17;
@@ -16,6 +24,74 @@ export const R_GROWN = 17;
 export const RABBIT_HOP_PERIOD = 6.0; // seconds of real play between White Rabbit hops
 export const CHESHIRE_PERIOD = 15.0; // seconds of real play between Cheshire Grin appearances
 export const CHESHIRE_DURATION = 4.0; // seconds the Cheshire Grin stays visible
+
+export const ALICE_BG_SCALE_NORMAL = 1.0;
+export const ALICE_BG_SCALE_SHRUNK = 1.12; // room looks bigger while shrunk
+export const ALICE_BG_SCALE_GROWN = 0.92; // room looks smaller while grown
+export const ALICE_BG_SCALE_DURATION = 0.4; // seconds to ease background scale
+
+// 6 storybook-ink stage backgrounds (one per story rank + The Trial finale)
+export const ALICE_STAGE_BGS = Object.freeze([
+  'img/alice/bg-alice-1-rabbithole.webp',
+  'img/alice/bg-alice-2-hall.webp',
+  'img/alice/bg-alice-3-pool.webp',
+  'img/alice/bg-alice-4-teaparty.webp',
+  'img/alice/bg-alice-5-croquet.webp',
+  'img/alice/bg-alice-6-trial.webp',
+]);
+
+// 5 character oval portraits with transparent corners
+export const ALICE_CHAR_PORTRAITS = Object.freeze({
+  alice: 'img/alice/char-alice.webp',
+  cheshire: 'img/alice/char-cheshire.webp',
+  caterpillar: 'img/alice/char-caterpillar.webp',
+  rabbit: 'img/alice/char-rabbit.webp',
+  queen: 'img/alice/char-queen.webp',
+});
+
+/** Map Alice's mission progression to one of the 6 storybook stage backgrounds (0..5). */
+export function getAliceBackgroundStage(missions) {
+  if (!missions) return 0;
+  if (missions.phase === 'finale') return 5;
+  return Math.max(0, Math.min(4, missions.rankIndex | 0));
+}
+
+/** Return the target background scale for Alice's shrink/grow state (1.12 shrunk, 0.92 grown, 1.0 normal). */
+export function getAliceTargetBgScale(ts) {
+  if (!ts) return ALICE_BG_SCALE_NORMAL;
+  if (ts.sizeMode === 'shrunk') return ALICE_BG_SCALE_SHRUNK;
+  if (ts.sizeMode === 'grown') return ALICE_BG_SCALE_GROWN;
+  return ALICE_BG_SCALE_NORMAL;
+}
+
+/**
+ * Compute Cheshire Cat portrait opacity at the upper-left tree during the Cheshire Grin window:
+ * fades in, holds briefly, then fades out early so ONLY the Cheshire Grin remains for the last ~1.45 s.
+ * Under reducedMotion, snaps cleanly without fade animation.
+ */
+export function getCheshireCatTreeAlpha(ts, reducedMotion = false) {
+  if (!ts || !(ts.cheshireTimer > 0)) return 0;
+  const elapsed = Math.max(0, CHESHIRE_DURATION - ts.cheshireTimer);
+  if (reducedMotion) {
+    return elapsed < CHESHIRE_DURATION * 0.5 ? 1 : 0;
+  }
+  if (elapsed < 0.55) return elapsed / 0.55;
+  if (elapsed < 1.65) return 1;
+  if (elapsed < 2.55) return Math.max(0, 1 - (elapsed - 1.65) / 0.9);
+  return 0;
+}
+
+/** Queue an Alice story character cameo (reusing shared cameo queue: one at a time, deduplicated & bounded). */
+export function enqueueAliceCameo(ts, spec) {
+  if (!ts || !ts.cameo) return;
+  enqueueCameo(ts.cameo, { char: 'alice', ...spec });
+}
+
+/** Advance Alice's active cameo timer by `dt` seconds. */
+export function stepAliceCameo(ts, dt) {
+  if (!ts || !ts.cameo) return;
+  stepCameo(ts.cameo, dt);
+}
 
 // The Little Door geometry: 26.4 u clear gap between two flush r=4.0 posts (34.4 u center-to-center)
 // matching the t=4.0 flared funnel cheeks (zero lip/step!) so shrunk balls glide smoothly into the Garden,
@@ -149,6 +225,18 @@ export const ALICE_TABLE = {
     },
     // Slightly longer playful flippers with balanced gap (~39 u, passes r=17 cleanly) + earned save
     flippers: { pivotX: 148, pivotY: 868, len: 93.0, rest: 0.525, up: -0.42, omegaUp: 36, alphaUp: 6200, transfer: 0.55 },
+    // Upper-left flipper by the Cheshire tree (driven by left button) feeding Cheshire's Branch, Tea-Party Spinner & Rabbit Hole!
+    extraFlippers: [
+      {
+        id: 'upperLeft',
+        side: 'left',
+        pivot: { x: 36, y: 446 },
+        length: 42,
+        rest: 0.86,
+        up: -0.44,
+        strength: 1.06,
+      },
+    ],
     // Asymmetric Wonderland lower third: single LONG straight outlane on the LEFT (topY=638), short curved inlane on the RIGHT (topY=694);
     // wide outlanes (outX=68.5 -> 37.7 u channel, 37.0 u post clearance -> passes r=17 with >= 3 u spare!)
     inlane: {
@@ -166,7 +254,7 @@ export const ALICE_TABLE = {
     // Plump rounded rose-bush slingshots (outer edge at 120-5.5=114.5 -> 43 u wide inlane for r=17!; c=[156,774] clears flipper crook cleanly!)
     sling: { a: [120, 682], b: [120, 748], c: [156, 774], upTilt: 1.02, rounded: true },
     apron: { leftPts: sampleCubic([22, 858], [74, 926], [124, 956], [174, 980], 8) },
-    // Garden alcove walls + short flush flared funnel cheeks + asymmetric outer-wall hedge deflectors above outlanes
+    // Garden alcove walls + short flush flared funnel cheeks + smooth upper-left feed rail + asymmetric outer-wall hedge deflectors
     walls: [
       // Little Door / Garden alcove side & back walls (t=4.0 matching postR=4.0 -> zero lip!)
       { a: LITTLE_DOOR.leftPost, b: LITTLE_DOOR.leftBack, kind: 'guide', t: 4.0, e: 0.45 },
@@ -175,6 +263,8 @@ export const ALICE_TABLE = {
       // Short flush flared funnel cheeks guiding shrunk balls smoothly into the 26.4 u Little Door mouth
       { a: LITTLE_DOOR.leftFunnel, b: LITTLE_DOOR.leftPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
       { a: LITTLE_DOOR.rightFunnel, b: LITTLE_DOOR.rightPost, kind: 'guide', t: 4.0, e: 0.04, mu: 0.005 },
+      // Smooth left-wall feed rail ending cleanly above upper-left flipper pivot (zero overhang; never wedges r=17!)
+      { a: [24, 420], b: [32, 438], kind: 'guide', t: 3.5, e: 0.10, mu: 0.06 },
       // Asymmetric outer-wall hedge deflectors: higher above the long left outlane (topY=638), lower above short right outlane (topY=694)
       { a: [22, 534], b: [68.0, 562], kind: 'guide', t: 4.0, e: 0.22 },
       { a: [68.0, 562], b: [22, 620], kind: 'guide', t: 4.0, e: 0.52 },
@@ -194,10 +284,10 @@ export const ALICE_TABLE = {
       { x: 254, y: 274, r: 18, kick: 720 },
       { x: 334, y: 272, r: 18, kick: 700 },
     ],
-    // Hopping White Rabbit stand-up target: 3 positions REALLY APART (>= 180 u apart, clear of orbits, bumpers & left deflector!)
+    // Hopping White Rabbit stand-up target: 3 positions REALLY APART (>= 165 u apart, clear of orbits, bumpers & upper flipper!)
     standTargets: [
-      { id: 'WR0', bank: 'whiteRabbit', a: [35, 452], b: [35, 494] },
-      { id: 'WR1', bank: 'whiteRabbit', a: [88, 276], b: [108, 310] },
+      { id: 'WR0', bank: 'whiteRabbit', a: [35, 342], b: [35, 380] },
+      { id: 'WR1', bank: 'whiteRabbit', a: [106, 204], b: [124, 228] },
       { id: 'WR2', bank: 'whiteRabbit', a: [392, 276], b: [412, 310] },
     ],
     // 5 Card-Guard drop targets on the right wall (each drops to paint a rose insert red; clear of right orbit!)
@@ -229,11 +319,15 @@ export const ALICE_TABLE = {
         ejectVy: 270,
       },
     ],
-    spinners: [],
-    // Garden rollover behind the Little Door + fading Cheshire Grin sensor cleanly between top lanes & bumpers
+    // "Move Down!" Tea-Party Spinner mounted cleanly across the upper-left lane (clear of Bumper 0, passes r=17 freely!)
+    spinners: [
+      { id: 'teaSpinner', x0: 30, x1: 156, y: 300 },
+    ],
+    // Garden rollover behind Little Door + fading Cheshire Grin + upper-left Cheshire's Branch lane (upward shots only)
     rollovers: [
       { id: 'garden', x: LITTLE_DOOR.gardenSensor.x, y: LITTLE_DOOR.gardenSensor.y, r: LITTLE_DOOR.gardenSensor.r, cooldown: 0.75 },
       { id: 'cheshire', x: 254, y: 232, r: 22, cooldown: 1.2 },
+      { id: 'cheshireBranch', x: 120, y: 266, r: 28, cooldown: 0.75 },
     ],
     // Two mushroom ramps sharing the middle-upper mushroom cap crest (halfWidth=24 -> 38 u clear for r=17!)
     ramps: [
@@ -310,7 +404,27 @@ export function createAliceState() {
     cheshireTimer: 0, // > 0 while visible
     cheshireAlpha: 0,
     cheshireHits: 0,
+
+    // Upper-playfield challenge: Cheshire's Branch lane & "Move Down!" Tea-Party Spinner
+    branchHits: 0,
+    teaSpinnerHits: 0,
+    teaSpinnerAngle: 0,
+    teaSpinnerVel: 0,
+    teaSpinnerTickAccum: 0,
+    mushroomHits: 0,
+
+    // Story character cameo queue (reusing shared cameo system)
+    cameo: createCameoState({
+      char: 'alice',
+      textKey: 'cameo.alice.start',
+      duration: CAMEO_DURATION,
+    }),
   };
+}
+
+/** Initialize step-0 world flags (hiddenTargets & hiddenRollovers) immediately at game creation. */
+export function initAliceWorld(game) {
+  syncDynamicSensors(game);
 }
 
 /** Check if a ball is currently inside the Garden alcove behind the Little Door. */
@@ -408,6 +522,24 @@ function isBallNearSeg(balls, a, b, margin = 8) {
 export function stepAliceTable(game, events) {
   const ts = game.tableState;
   const isRealPlay = game.phase === 'playing' && !game.tilted;
+
+  // 0. Advance story character cameo queue (paused/hidden at gameover)
+  if (game.phase !== 'gameover') {
+    stepAliceCameo(ts, STEP);
+  }
+
+  // 0b. Decay "Move Down!" Tea-Party Spinner blade rotation & emit soft porcelain clicks
+  if (ts.teaSpinnerVel > 0.2) {
+    const dAng = ts.teaSpinnerVel * STEP;
+    ts.teaSpinnerAngle += dAng;
+    ts.teaSpinnerTickAccum += dAng;
+    if (ts.teaSpinnerTickAccum >= Math.PI) {
+      ts.teaSpinnerTickAccum -= Math.PI;
+      events.push({ kind: 'spinnerTick', id: 'teaSpinner' });
+    }
+    ts.teaSpinnerVel *= Math.exp(-3.4 * STEP);
+    if (ts.teaSpinnerVel <= 0.2) ts.teaSpinnerVel = 0;
+  }
 
   // 1. Earned outlane save timer & world sync (Classic mode, one use per light)
   if (ts.cardSaveTimer > 0) {
@@ -641,6 +773,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     syncDynamicSensors(game);
     emitLabel('label.whiteRabbit', pts, ev.x + 36, ev.y - 10);
     game.frameEvents.push({ kind: 'rabbitTick' });
+    enqueueAliceCameo(ts, { char: 'rabbit', textKey: 'cameo.alice.rabbit' });
   } else if (ev.kind === 'dropTarget' && ev.bank === 'cardGuards') {
     const pts = scoreHit(240);
     ts.rosesPainted[ev.id] = true;
@@ -653,6 +786,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       ts.dropResetTimer = 0.7;
       emitLabel('label.rosesPainted', bankPts, 382, 485, true);
       game.frameEvents.push({ kind: 'chime', step: 4 });
+      enqueueAliceCameo(ts, { char: 'queen', textKey: 'cameo.alice.roses' });
       game.notifyMissionEvent({ kind: 'cardBankComplete' });
     } else if (pts > 0) {
       game.frameEvents.push({ kind: 'chime', step: 1 });
@@ -697,6 +831,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         const mbPts = scoreHit(1250);
         emitLabel('label.rabbitMultiball', mbPts, 254, 330, true);
         game.frameEvents.push({ kind: 'multiballStart' });
+        enqueueAliceCameo(ts, { char: 'rabbit', textKey: 'cameo.alice.multiball' });
       } else {
         emitLabel('label.rabbitLocked', pts, ev.x + 26, ev.y - 24);
       }
@@ -705,6 +840,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.rabbitHole', pts, ev.x + 26, ev.y - 24);
     }
   } else if (ev.kind === 'ramp' && ev.id === 'mushroomShrink') {
+    ts.mushroomHits++;
     if (ts.rabbitMultiball) {
       const jp = scoreHit(ts.jackpotValue);
       ts.jackpotsScored++;
@@ -725,10 +861,15 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     ts.sizeTimer = ts.sizeDuration;
     if (ball) setBallSizeTarget(ball, R_SHRUNK, 1.15);
     game.frameEvents.push({ kind: 'sizeShrink', x: ev.x, y: ev.y });
+    enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.shrink' });
+    if (ts.mushroomHits === 1 || ts.mushroomHits % 3 === 0) {
+      enqueueAliceCameo(ts, { char: 'caterpillar', textKey: 'cameo.alice.caterpillar' });
+    }
     if (game.missions && game.missions.phase === 'active' && game.missions.rankIndex === 3) {
       game.frameEvents.push({ kind: 'teaClink' });
     }
   } else if (ev.kind === 'ramp' && ev.id === 'mushroomGrow') {
+    ts.mushroomHits++;
     if (ts.rabbitMultiball) {
       const jp = scoreHit(ts.jackpotValue);
       ts.jackpotsScored++;
@@ -749,6 +890,10 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     ts.sizeTimer = 20.0;
     if (ball) setBallSizeTarget(ball, R_GROWN, 0.85);
     game.frameEvents.push({ kind: 'sizeGrow', x: ev.x, y: ev.y });
+    enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.grow' });
+    if (ts.mushroomHits === 1 || ts.mushroomHits % 3 === 0) {
+      enqueueAliceCameo(ts, { char: 'caterpillar', textKey: 'cameo.alice.caterpillar' });
+    }
     if (game.missions && game.missions.phase === 'active' && game.missions.rankIndex === 3) {
       game.frameEvents.push({ kind: 'teaClink' });
     }
@@ -757,7 +902,42 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     const pts = scoreHit(1600);
     emitLabel('label.theGarden', pts, LITTLE_DOOR.cx - 10, LITTLE_DOOR.cy - 34, true);
     game.frameEvents.push({ kind: 'garden', x: ev.x, y: ev.y });
+    enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.garden' });
     game.notifyMissionEvent({ kind: 'garden', x: ev.x, y: ev.y });
+  } else if (ev.kind === 'rollover' && ev.id === 'cheshireBranch') {
+    // Upper-left "Cheshire's Branch" lane: upward/active shots only (reject passive downward balls)
+    if (ball && ball.vy > -60) {
+      ev.rejected = true;
+      return;
+    }
+    ts.branchHits++;
+    const pts = scoreHit(260);
+    emitLabel('label.cheshireBranch', pts, 146, 260, ts.rabbitMultiball);
+    game.frameEvents.push({ kind: 'chime', step: 4 });
+    // Summon/refresh the Cheshire Cat at the tree & activate the Cheshire Grin target!
+    if (ts.cheshireTimer <= 0) {
+      ts.cheshireTimer = CHESHIRE_DURATION;
+      ts.cheshireAlpha = 0.05;
+      syncDynamicSensors(game);
+    }
+    enqueueAliceCameo(ts, { char: 'cheshire', textKey: 'cameo.alice.cheshire' });
+  } else if (ev.kind === 'spinner' && ev.id === 'teaSpinner') {
+    // "Move Down!" Tea-Party Spinner: upward passes only (reject passive downward drops)
+    if (ev.dir > 0) {
+      ev.rejected = true;
+      return;
+    }
+    ts.teaSpinnerHits++;
+    ts.teaSpinnerVel = Math.min(48, ts.teaSpinnerVel + Math.max(12, (ev.speed || 420) * 0.036));
+    const pts = scoreHit(95 + Math.min(110, Math.round((ev.speed || 420) * 0.11)));
+    game.frameEvents.push({ kind: 'teaClink' });
+    if (ts.teaSpinnerHits % 3 === 0) {
+      const bonus = scoreHit(220);
+      emitLabel('label.moveDown', pts + bonus, 108, 304, true);
+      enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.teaparty' });
+    } else {
+      emitLabel('label.moveDown', pts, 108, 304);
+    }
   } else if (ev.kind === 'rollover' && ev.id === 'cheshire') {
     if (ts.cheshireTimer > 0) {
       ts.cheshireTimer = 0;
@@ -768,6 +948,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       const pts = scoreHit(680);
       emitLabel('label.cheshireGrin', pts, 244, 224, true);
       game.frameEvents.push({ kind: 'chime', step: 5 });
+      enqueueAliceCameo(ts, { char: 'cheshire', textKey: 'cameo.alice.cheshire' });
       // Spotting Rank 2 ("Drink Me") step 0 must also shrink the ball so it can physically fit through the Little Door
       if (
         game.missions &&

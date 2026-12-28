@@ -25,15 +25,26 @@ import {
 import { isBallSaverActive, RETURN_PAUSE } from './game.js';
 import { getActiveGoalShots } from './missions.js';
 import { CONSTELLATIONS } from './tables/index.js';
-import { LITTLE_DOOR, isLittleDoorLit } from './tables/alice.js';
+import {
+  LITTLE_DOOR,
+  isLittleDoorLit,
+  ALICE_STAGE_BGS,
+  ALICE_CHAR_PORTRAITS,
+  ALICE_BG_SCALE_NORMAL,
+  ALICE_BG_SCALE_DURATION,
+  getAliceBackgroundStage,
+  getAliceTargetBgScale,
+} from './tables/alice.js';
 import {
   drawAliceCabinetFrame,
   drawAliceStaticBackdrop,
+  drawAliceStageBackdrop,
   drawAliceCentreArt,
   drawAliceStaticFeatures,
   drawAliceRampsOverlay,
   drawAliceBumperBody,
   drawAliceDynamic,
+  drawAliceCameo,
 } from './tables/alice-draw.js';
 import { DOUBLOON_TARGET } from './tables/moby.js';
 import {
@@ -75,6 +86,30 @@ const CAB_X0 = 10;
 const CAB_X1 = 550;
 const CAB_Y0 = 4;
 const CAB_Y1 = 998;
+
+export const STAGE_IMG_MAX_DECODED = 3; // cap decoded stage background bitmaps in memory
+export const STAGE_IMG_RETRY_MS = 10000; // backoff before retrying a failed stage/portrait image load
+
+const STAGE_TABLE_CONFIG = Object.freeze({
+  eighty: Object.freeze({
+    urls: EIGHTY_STAGE_BGS,
+    charUrls: EIGHTY_CHAR_PORTRAITS,
+    getStage: (game) => getEightyBackgroundStage(game.tableState),
+    getTargetScale: () => 1.0,
+    scaleDuration: 0.4,
+    drawBackdrop: drawEightyStageBackdrop,
+    drawCameo: drawEightyCameo,
+  }),
+  alice: Object.freeze({
+    urls: ALICE_STAGE_BGS,
+    charUrls: ALICE_CHAR_PORTRAITS,
+    getStage: (game) => getAliceBackgroundStage(game.missions),
+    getTargetScale: (game) => getAliceTargetBgScale(game.tableState),
+    scaleDuration: ALICE_BG_SCALE_DURATION,
+    drawBackdrop: drawAliceStageBackdrop,
+    drawCameo: drawAliceCameo,
+  }),
+});
 
 /** Compute centered, letterboxed fit for table inside viewport CSS size (cw x ch). */
 export function fitTable(cw, ch) {
@@ -188,6 +223,8 @@ export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const staticCanvas = document.createElement('canvas');
   const sctx = staticCanvas.getContext('2d');
+  const stageBgCanvas = document.createElement('canvas');
+  const stageBgCtx = stageBgCanvas.getContext('2d');
   const rampCanvas = document.createElement('canvas');
   const rctx = rampCanvas.getContext('2d');
 
@@ -209,10 +246,34 @@ export function createRenderer(canvas) {
 
   // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
-  // Lazy-loaded Eighty Days stage backgrounds (0..5) & character cameo portraits
-  const eightyStageImages = Object.create(null);
-  const eightyCharImages = Object.create(null);
-  const eightyBgState = { fromStage: 0, toStage: 0, fade: 1, initialized: false };
+  // Shared bounded stage-background image pools (max STAGE_IMG_MAX_DECODED per active table) & character portrait pools
+  const stageImgPools = Object.create(null);
+  const charImgPools = Object.create(null);
+  let stageUseSeq = 0;
+  const stageBgState = {
+    tableId: null,
+    fromStage: 0,
+    toStage: 0,
+    fade: 1,
+    scaleFrom: ALICE_BG_SCALE_NORMAL,
+    scaleTo: ALICE_BG_SCALE_NORMAL,
+    scaleT: 1,
+    scale: ALICE_BG_SCALE_NORMAL,
+    initialized: false,
+  };
+  const stageBgCache = {
+    tableId: null,
+    cw: 0,
+    ch: 0,
+    dpr: 0,
+    stage: -1,
+    scale: 1,
+    imgRef: null,
+    dirty: true,
+  };
+  let stageBgBakeCount = 0;
+  let stageBgLiveCount = 0;
+  let stageBgBlitCount = 0;
   // Cached idle bumper sprites per table (avoids redrawing static bumper ribs/petals/stars per frame)
   let bumperSpriteTable = null;
   let bumperSprites = [];
@@ -319,36 +380,124 @@ export function createRenderer(canvas) {
     canvas.style.height = `${ch}px`;
     fit = fitTable(cw, ch);
     bumperSpriteTable = null;
+    stageBgCache.dirty = true;
   }
 
-  function ensureEightyStageImage(stageIdx) {
-    const idx = Math.max(0, Math.min(EIGHTY_STAGE_BGS.length - 1, stageIdx | 0));
-    if (eightyStageImages[idx]) return eightyStageImages[idx];
-    const rec = { img: null, ready: false };
-    eightyStageImages[idx] = rec;
+  function releaseStageImageRecord(rec) {
+    if (!rec) return;
+    if (rec.img) {
+      rec.img.onload = null;
+      rec.img.onerror = null;
+      try {
+        rec.img.src = '';
+      } catch {
+        // ignore in mock environments
+      }
+      rec.img = null;
+    }
+    rec.ready = false;
+  }
+
+  function releaseTableStageImages(tableId) {
+    const pool = stageImgPools[tableId];
+    if (!pool) return;
+    for (const key in pool) {
+      releaseStageImageRecord(pool[key]);
+      delete pool[key];
+    }
+  }
+
+  function pruneStageImages(tableId, keepSet) {
+    const pool = stageImgPools[tableId];
+    if (!pool) return;
+    const keys = Object.keys(pool);
+    if (keys.length <= STAGE_IMG_MAX_DECODED) return;
+    const evictable = keys
+      .filter((k) => !keepSet.has(Number(k)))
+      .sort((a, b) => (pool[a].lastUsed || 0) - (pool[b].lastUsed || 0));
+    let count = keys.length;
+    for (let i = 0; i < evictable.length && count > STAGE_IMG_MAX_DECODED; i++) {
+      const k = evictable[i];
+      releaseStageImageRecord(pool[k]);
+      delete pool[k];
+      count--;
+    }
+  }
+
+  function ensureStageImage(tableId, stageIdx, keepSet = null) {
+    const cfg = STAGE_TABLE_CONFIG[tableId];
+    if (!cfg || !cfg.urls || !cfg.urls.length) return { img: null, ready: false, failed: false };
+    const idx = Math.max(0, Math.min(cfg.urls.length - 1, stageIdx | 0));
+    const pool = (stageImgPools[tableId] ||= Object.create(null));
+    const now = Date.now();
+    let rec = pool[idx];
+    if (rec) {
+      rec.lastUsed = ++stageUseSeq;
+      if (!rec.failed || now - rec.failedAt < STAGE_IMG_RETRY_MS) {
+        return rec;
+      }
+      // Retry after backoff on prior error
+      releaseStageImageRecord(rec);
+    } else {
+      rec = { img: null, ready: false, failed: false, failedAt: 0, lastUsed: ++stageUseSeq };
+      pool[idx] = rec;
+    }
     if (typeof Image === 'undefined') return rec;
+    rec.failed = false;
+    rec.ready = false;
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
+      if (pool[idx] !== rec) return;
       rec.img = img;
       rec.ready = true;
+      rec.failed = false;
+      stageBgCache.dirty = true;
     };
-    img.src = EIGHTY_STAGE_BGS[idx];
+    img.onerror = () => {
+      if (pool[idx] !== rec) return;
+      rec.img = null;
+      rec.ready = false;
+      rec.failed = true;
+      rec.failedAt = Date.now();
+      stageBgCache.dirty = true;
+    };
+    img.src = cfg.urls[idx];
+    if (keepSet) pruneStageImages(tableId, keepSet);
     return rec;
   }
 
-  function ensureEightyCharImage(charId) {
-    const src = EIGHTY_CHAR_PORTRAITS[charId];
+  function ensureCharImage(tableId, charId) {
+    const cfg = STAGE_TABLE_CONFIG[tableId];
+    const src = cfg && cfg.charUrls ? cfg.charUrls[charId] : null;
     if (!src) return null;
-    if (eightyCharImages[charId]) return eightyCharImages[charId];
-    const rec = { img: null, ready: false };
-    eightyCharImages[charId] = rec;
+    const pool = (charImgPools[tableId] ||= Object.create(null));
+    const now = Date.now();
+    let rec = pool[charId];
+    if (rec) {
+      if (!rec.failed || now - rec.failedAt < STAGE_IMG_RETRY_MS) return rec;
+      releaseStageImageRecord(rec);
+    } else {
+      rec = { img: null, ready: false, failed: false, failedAt: 0 };
+      pool[charId] = rec;
+    }
     if (typeof Image === 'undefined') return rec;
+    rec.failed = false;
+    rec.ready = false;
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
+      if (pool[charId] !== rec) return;
       rec.img = img;
       rec.ready = true;
+      rec.failed = false;
+    };
+    img.onerror = () => {
+      if (pool[charId] !== rec) return;
+      rec.img = null;
+      rec.ready = false;
+      rec.failed = true;
+      rec.failedAt = Date.now();
     };
     img.src = src;
     return rec;
@@ -361,10 +510,16 @@ export function createRenderer(canvas) {
     for (const k in targetFlash) delete targetFlash[k];
     floatLabels.length = 0;
     shakeTimer = 0;
-    eightyBgState.fromStage = 0;
-    eightyBgState.toStage = 0;
-    eightyBgState.fade = 1;
-    eightyBgState.initialized = false;
+    stageBgState.tableId = null;
+    stageBgState.fromStage = 0;
+    stageBgState.toStage = 0;
+    stageBgState.fade = 1;
+    stageBgState.scaleFrom = 1;
+    stageBgState.scaleTo = 1;
+    stageBgState.scaleT = 1;
+    stageBgState.scale = 1;
+    stageBgState.initialized = false;
+    stageBgCache.dirty = true;
   }
 
   function tracePolyline(g, pts, ox = 0, oy = 0) {
@@ -728,7 +883,13 @@ export function createRenderer(canvas) {
 
     // Base painterly gradient undercoat + texture
     if (def.id === 'alice') {
-      drawAliceStaticBackdrop(sctx, def, imgRec);
+      // Punch clean transparent window inside playfieldClipPath so offscreen-cached / cross-fading stage backgrounds composite underneath!
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
+      drawAliceStaticBackdrop(sctx, def, imgRec, true);
     } else if (def.id === 'moby') {
       drawMobyStaticBackdrop(sctx, def, imgRec);
     } else if (def.id === 'eighty') {
@@ -1245,6 +1406,11 @@ export function createRenderer(canvas) {
       rctx.restore();
     }
 
+    // Release decoded stage images from any previous table when switching tables
+    if (cachedTableId && cachedTableId !== def.id) {
+      releaseTableStageImages(cachedTableId);
+      stageBgCache.dirty = true;
+    }
     cachedTableId = def.id;
     cachedW = cw;
     cachedH = ch;
@@ -1466,13 +1632,23 @@ export function createRenderer(canvas) {
       }
     }
 
-    // 1b. Alice-specific Rabbit Hole & Little Door goal arrows (door arrow ONLY when a ball can physically fit!)
+    // 1b. Alice-specific Rabbit Hole, Little Door, Cheshire's Branch & Tea-Party Spinner goal arrows
     if (def.id === 'alice') {
       if (wants('rabbitHole') || ts.lockLit || ts.superJackpotLit) {
         drawLitArrow(174, 432, 12, -Math.PI * 0.65, glowSpr, pulse, pal.warmGlow);
       }
       if (doorReady) {
         drawLitArrow(LITTLE_DOOR.cx - 14, LITTLE_DOOR.cy + 34, 12, Math.atan2(LITTLE_DOOR.uy, LITTLE_DOOR.ux), glowSpr, pulse, pal.warmGlow);
+      }
+      if (wants('cheshireBranch')) {
+        const brRv = geo.rollovers && geo.rollovers.find((r) => r.id === 'cheshireBranch');
+        if (brRv) {
+          drawLitArrow(brRv.x - 10, brRv.y + 34, 11, -Math.PI * 0.38, glowSpr, pulse, pal.warmGlow);
+        }
+      }
+      if (wants('teaSpinner') && geo.spinners && geo.spinners[0]) {
+        const sp = geo.spinners[0];
+        drawLitArrow((sp.x0 + sp.x1) * 0.5, sp.y + 34, 11, -Math.PI * 0.5, glowSpr, pulseAlt, pal.warmGlow);
       }
     }
 
@@ -2109,7 +2285,10 @@ export function createRenderer(canvas) {
     const time = game.world.time;
 
     if (def.id === 'alice') {
-      drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
+      if (ts && ts.cheshireTimer > 0) {
+        ensureCharImage('alice', 'cheshire');
+      }
+      drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, charImgPools.alice || null);
       return;
     }
     if (def.id === 'moby') {
@@ -2368,46 +2547,124 @@ export function createRenderer(canvas) {
     const sxPx = Math.round(sx * dpr);
     const syPx = Math.round(sy * dpr);
 
-    // 1. Blit pre-rendered static layer with matching nudge shake offset
-    //    (For Eighty Days, composite the live cross-fading journey-stage background right behind the transparent playfield window!)
+    // 1. Blit pre-rendered static layer with matching nudge shake offset.
+    //    For stage-background tables (80 Days, Alice), use the shared offscreen stageBgCanvas cache during
+    //    steady frames (1 drawImage blit, zero full-image redraw!) and composite live ONLY during a cross-fade or scale ease.
+    const stageCfg = STAGE_TABLE_CONFIG[def.id] || null;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (sxPx !== 0 || syPx !== 0 || def.id === 'eighty') {
+    if (sxPx !== 0 || syPx !== 0 || stageCfg) {
       ctx.fillStyle = pal.bgBot;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
-    if (def.id === 'eighty') {
-      const targetStage = getEightyBackgroundStage(game.tableState);
-      if (!eightyBgState.initialized) {
-        eightyBgState.fromStage = targetStage;
-        eightyBgState.toStage = targetStage;
-        eightyBgState.fade = 1;
-        eightyBgState.initialized = true;
-      } else if (targetStage !== eightyBgState.toStage) {
-        eightyBgState.fromStage = eightyBgState.toStage;
-        eightyBgState.toStage = targetStage;
-        eightyBgState.fade = reducedMotion ? 1 : 0;
-      } else if (eightyBgState.fade < 1) {
-        eightyBgState.fade = reducedMotion ? 1 : Math.min(1, eightyBgState.fade + dt / 0.85);
+    if (stageCfg) {
+      const targetStage = stageCfg.getStage(game);
+      const targetScale = stageCfg.getTargetScale(game);
+      if (!stageBgState.initialized || stageBgState.tableId !== def.id) {
+        stageBgState.tableId = def.id;
+        stageBgState.fromStage = targetStage;
+        stageBgState.toStage = targetStage;
+        stageBgState.fade = 1;
+        stageBgState.scaleFrom = targetScale;
+        stageBgState.scaleTo = targetScale;
+        stageBgState.scaleT = 1;
+        stageBgState.scale = targetScale;
+        stageBgState.initialized = true;
+        stageBgCache.dirty = true;
+      } else {
+        if (targetStage !== stageBgState.toStage) {
+          stageBgState.fromStage = stageBgState.toStage;
+          stageBgState.toStage = targetStage;
+          stageBgState.fade = reducedMotion ? 1 : 0;
+          stageBgCache.dirty = true;
+        } else if (stageBgState.fade < 1) {
+          stageBgState.fade = reducedMotion ? 1 : Math.min(1, stageBgState.fade + dt / 0.85);
+          if (stageBgState.fade >= 1) stageBgCache.dirty = true;
+        }
+        if (Math.abs(targetScale - stageBgState.scaleTo) > 1e-4) {
+          stageBgState.scaleFrom = stageBgState.scale;
+          stageBgState.scaleTo = targetScale;
+          stageBgState.scaleT = reducedMotion ? 1 : 0;
+          if (reducedMotion) stageBgState.scale = targetScale;
+          stageBgCache.dirty = true;
+        } else if (stageBgState.scaleT < 1) {
+          const dur = stageCfg.scaleDuration || 0.4;
+          stageBgState.scaleT = reducedMotion ? 1 : Math.min(1, stageBgState.scaleT + dt / dur);
+          const u = stageBgState.scaleT;
+          const eased = u * u * (3 - 2 * u);
+          stageBgState.scale = stageBgState.scaleFrom + (stageBgState.scaleTo - stageBgState.scaleFrom) * eased;
+          if (stageBgState.scaleT >= 1) {
+            stageBgState.scale = stageBgState.scaleTo;
+            stageBgCache.dirty = true;
+          }
+        }
       }
-      const fromRec = ensureEightyStageImage(eightyBgState.fromStage);
-      const toRec = ensureEightyStageImage(eightyBgState.toStage);
-      // Lazily warm the next journey stage once current stage is ready so cross-fades are instant
-      if (toRec.ready) {
-        ensureEightyStageImage((eightyBgState.toStage + 1) % EIGHTY_STAGE_BGS.length);
+
+      const nextStage = (stageBgState.toStage + 1) % stageCfg.urls.length;
+      const keepSet = new Set([stageBgState.toStage]);
+      if (stageBgState.fade < 1) keepSet.add(stageBgState.fromStage);
+      else keepSet.add(nextStage);
+
+      const fromRec = ensureStageImage(def.id, stageBgState.fromStage, keepSet);
+      const toRec = ensureStageImage(def.id, stageBgState.toStage, keepSet);
+      // Lazily warm ONLY the next stage once the current stage is ready (capped at STAGE_IMG_MAX_DECODED)
+      if (toRec.ready && stageBgState.fade >= 1) {
+        ensureStageImage(def.id, nextStage, keepSet);
       }
       const fallbackRec = loadFieldImage(def);
       const fromImg = fromRec.ready ? fromRec.img : (fallbackRec.ready ? fallbackRec.img : null);
       const toImg = toRec.ready ? toRec.img : (fallbackRec.ready ? fallbackRec.img : null);
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.save();
-      ctx.translate(fit.x + sx, fit.y + sy);
-      ctx.scale(fit.s, fit.s);
-      playfieldClipPath(ctx);
-      ctx.clip();
-      drawEightyStageBackdrop(ctx, def, fromImg, toImg, eightyBgState.fade);
-      ctx.restore();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const isAnimating = stageBgState.fade < 1 || stageBgState.scaleT < 1;
+      if (isAnimating) {
+        stageBgLiveCount++;
+        stageBgCache.dirty = true;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.save();
+        ctx.translate(fit.x + sx, fit.y + sy);
+        ctx.scale(fit.s, fit.s);
+        playfieldClipPath(ctx);
+        ctx.clip();
+        stageCfg.drawBackdrop(ctx, def, fromImg, toImg, stageBgState.fade, stageBgState.scale);
+        ctx.restore();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      } else {
+        const needsBake =
+          stageBgCache.dirty ||
+          stageBgCache.tableId !== def.id ||
+          stageBgCache.cw !== cw ||
+          stageBgCache.ch !== ch ||
+          stageBgCache.dpr !== dpr ||
+          stageBgCache.stage !== stageBgState.toStage ||
+          Math.abs(stageBgCache.scale - stageBgState.scale) > 1e-4 ||
+          stageBgCache.imgRef !== toImg;
+        if (needsBake) {
+          stageBgBakeCount++;
+          if (stageBgCanvas.width !== canvas.width || stageBgCanvas.height !== canvas.height) {
+            stageBgCanvas.width = canvas.width;
+            stageBgCanvas.height = canvas.height;
+          }
+          stageBgCtx.setTransform(1, 0, 0, 1, 0, 0);
+          stageBgCtx.clearRect(0, 0, stageBgCanvas.width, stageBgCanvas.height);
+          stageBgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          stageBgCtx.save();
+          stageBgCtx.translate(fit.x, fit.y);
+          stageBgCtx.scale(fit.s, fit.s);
+          playfieldClipPath(stageBgCtx);
+          stageBgCtx.clip();
+          stageCfg.drawBackdrop(stageBgCtx, def, null, toImg, 1, stageBgState.scale);
+          stageBgCtx.restore();
+          stageBgCache.tableId = def.id;
+          stageBgCache.cw = cw;
+          stageBgCache.ch = ch;
+          stageBgCache.dpr = dpr;
+          stageBgCache.stage = stageBgState.toStage;
+          stageBgCache.scale = stageBgState.scale;
+          stageBgCache.imgRef = toImg;
+          stageBgCache.dirty = false;
+        }
+        stageBgBlitCount++;
+        ctx.drawImage(stageBgCanvas, sxPx, syPx);
+      }
     }
     ctx.drawImage(staticCanvas, sxPx, syPx);
 
@@ -2757,6 +3014,25 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 1;
     }
 
+    // 11b. Story character cameo on the lower apron below the flippers — drawn BEFORE flippers & balls
+    //      so it NEVER covers a live ball (even in the drain gap), and hidden cleanly at gameover!
+    const apronCameoActive = !!(
+      stageCfg &&
+      stageCfg.drawCameo &&
+      game.phase !== 'gameover' &&
+      game.tableState &&
+      game.tableState.cameo &&
+      game.tableState.cameo.active
+    );
+    if (apronCameoActive) {
+      const act = game.tableState.cameo.active;
+      const list = act.chars && act.chars.length ? act.chars : [act.char];
+      for (let ci = 0; ci < list.length; ci++) {
+        if (list[ci]) ensureCharImage(def.id, list[ci]);
+      }
+      stageCfg.drawCameo(ctx, game, lang, reducedMotion, charImgPools[def.id] || null, t);
+    }
+
     // 12. Flippers (using per-table flipper geometry + any optional extra/upper flippers)
     drawFlipper(ctx, 'left', game.world.flippers.left.a, pal, geo.flippers);
     drawFlipper(ctx, 'right', game.world.flippers.right.a, pal, geo.flippers);
@@ -2792,10 +3068,9 @@ export function createRenderer(canvas) {
 
     // 16. Subtle pull-to-launch hint positioned cleanly on the quiet lower apron (100% clear of slingshots & flippers)
     ensurePillCache(lang);
-    const eightyCameoActive = !!(def.id === 'eighty' && game.tableState && game.tableState.cameo && game.tableState.cameo.active);
     if (game.phase === 'ready' && !game.pulling) {
       const alpha = reducedMotion ? 0.84 : 0.62 + 0.26 * Math.sin(time * 3.2);
-      const hintY = eightyCameoActive ? 772 : 946;
+      const hintY = apronCameoActive ? 772 : 946;
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
       roundRectPath(ctx, XC - pullHintW * 0.5, hintY, pullHintW, 24, 12);
@@ -2808,14 +3083,6 @@ export function createRenderer(canvas) {
       ctx.textAlign = 'center';
       ctx.fillText(pullHintText, XC, hintY + 16);
       ctx.globalAlpha = 1;
-    }
-
-    // 16b. Eighty Days story character cameo on the lower apron below the flippers (never hides ball or shots)
-    if (eightyCameoActive) {
-      const act = game.tableState.cameo.active;
-      const list = act.chars && act.chars.length ? act.chars : [act.char || 'fogg'];
-      for (let ci = 0; ci < list.length; ci++) ensureEightyCharImage(list[ci]);
-      drawEightyCameo(ctx, game, lang, reducedMotion, eightyCharImages, t);
     }
 
     // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
@@ -2875,5 +3142,15 @@ export function createRenderer(canvas) {
     resetVisuals,
     setReducedMotion,
     getFit: () => fit,
+    getStageBgStats: () => ({
+      bakes: stageBgBakeCount,
+      liveComposites: stageBgLiveCount,
+      cachedBlits: stageBgBlitCount,
+      stageScale: stageBgState.scale,
+      stageIndex: stageBgState.toStage,
+      decodedCount: stageBgState.tableId && stageImgPools[stageBgState.tableId]
+        ? Object.keys(stageImgPools[stageBgState.tableId]).length
+        : 0,
+    }),
   };
 }
