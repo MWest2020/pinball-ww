@@ -581,16 +581,24 @@ test('R8b #4: Alice character cameos (Alice, Rabbit, Caterpillar, Cheshire Cat, 
     gGrin.tableState.cheshireTimer > 0.5 && gGrin.tableState.cheshireAlpha > 0.9,
     `Real stepped Cheshire Grin must remain visible after cat fades out (timer=${gGrin.tableState.cheshireTimer}, alpha=${gGrin.tableState.cheshireAlpha})`,
   );
+  const fakeCheshireImg = { src: 'img/alice/sprite-cheshire.webp', naturalWidth: 320, naturalHeight: 267 };
+  const fakeGrinImg = { src: 'img/alice/sprite-grin.webp', naturalWidth: 320, naturalHeight: 201 };
+  const fakeCatImg = { src: 'img/alice/sprite-caterpillar.webp', naturalWidth: 224, naturalHeight: 320 };
+  const fakeTableSprites = {
+    cheshire: { ready: true, img: fakeCheshireImg },
+    grin: { ready: true, img: fakeGrinImg },
+    caterpillar: { ready: true, img: fakeCatImg },
+  };
   const recGrinOnly = { texts: [], ellipses: [], ops: [] };
-  drawAliceDynamic(makeMockCtx(recGrinOnly), gGrin, 0.016, 1.0, false, { warm: {} }, {}, {});
+  drawAliceDynamic(makeMockCtx(recGrinOnly), gGrin, 0.016, 1.0, false, { warm: {} }, {}, fakeTableSprites);
   assert.equal(
-    recGrinOnly.ellipses.some((e) => e.cx === 64 && e.cy === 356),
+    recGrinOnly.ops.some((o) => o.op === 'drawImage' && o.img === fakeCheshireImg),
     false,
-    'Cheshire Cat tree portrait must NOT draw once cat has vanished',
+    'Cheshire Cat tree sprite must NOT draw once cat has vanished',
   );
   assert.ok(
-    recGrinOnly.ops.some((o) => o.op === 'drawImage' && o.x === 254 - 34 && o.y === 232 - 26),
-    'Cheshire Grin must still draw after cat vanishes',
+    recGrinOnly.ops.some((o) => o.op === 'drawImage' && o.img === fakeGrinImg),
+    'Cheshire Grin sprite must still draw after cat vanishes',
   );
 
   // Step past end of window (~1.2 s more) -> grin fades out completely too
@@ -604,15 +612,22 @@ test('R8b #4: Alice character cameos (Alice, Rabbit, Caterpillar, Cheshire Cat, 
   ts.cheshireTimer = CHESHIRE_DURATION - 2.5;
   assert.equal(getCheshireCatTreeAlpha(ts, true), 0);
 
-  // 4. Playfield art renders Caterpillar on mushroom crest + Cheshire tree portrait + grin + apron cameo (hiding at gameover)
+  // 4. Playfield art renders Caterpillar sprite + Cheshire tree sprite + grin sprite + apron cameo (hiding at gameover)
   const rec = { texts: [], ellipses: [], ops: [] };
   const ctx = makeMockCtx(rec);
   const sprites = { warm: {} };
   drawAliceRampsOverlay(ctx, g.tableDef);
   ts.cheshireTimer = CHESHIRE_DURATION - 1.0;
   ts.cheshireAlpha = 1;
-  drawAliceDynamic(ctx, g, 0.016, 1.0, false, sprites, {}, {});
-  assert.ok(rec.ellipses.some((e) => e.cx === 64 && e.cy === 356), 'Cheshire Cat portrait must draw at upper-left tree');
+  drawAliceDynamic(ctx, g, 0.016, 1.0, false, sprites, {}, fakeTableSprites);
+  assert.ok(
+    rec.ops.some((o) => o.op === 'drawImage' && o.img === fakeCheshireImg),
+    'Cheshire Cat sprite must draw at upper-left tree',
+  );
+  assert.ok(
+    rec.ops.some((o) => o.op === 'drawImage' && o.img === fakeCatImg),
+    'Caterpillar sprite must draw on the mushroom crest',
+  );
 
   // Apron cameo stays below flippers (>= 910) and hides completely at gameover
   const recPlay = { texts: [], ellipses: [], ops: [] };

@@ -30,11 +30,13 @@ import {
   isLittleDoorLit,
   ALICE_STAGE_BGS,
   ALICE_CHAR_PORTRAITS,
+  ALICE_SPRITES,
   ALICE_BG_SCALE_NORMAL,
   ALICE_BG_SCALE_DURATION,
   getAliceBackgroundStage,
   getAliceTargetBgScale,
 } from './tables/alice.js';
+import { drawSprite } from './tables/common.js';
 import {
   drawAliceCabinetFrame,
   drawAliceStaticBackdrop,
@@ -50,6 +52,7 @@ import {
   DOUBLOON_TARGET,
   MOBY_STAGE_BGS,
   MOBY_CHAR_PORTRAITS,
+  MOBY_SPRITES,
   getMobyBackgroundStage,
   isMobyLookoutLit,
 } from './tables/moby.js';
@@ -69,6 +72,7 @@ import {
 import {
   EIGHTY_STAGE_BGS,
   EIGHTY_CHAR_PORTRAITS,
+  EIGHTY_SPRITES,
   getEightyBackgroundStage,
 } from './tables/eighty.js';
 import {
@@ -95,13 +99,16 @@ const CAB_X1 = 550;
 const CAB_Y0 = 4;
 const CAB_Y1 = 998;
 
-export const STAGE_IMG_MAX_DECODED = 3; // cap decoded stage background bitmaps in memory
-export const STAGE_IMG_RETRY_MS = 10000; // backoff before retrying a failed stage/portrait image load
+export { drawSprite };
 
-const STAGE_TABLE_CONFIG = Object.freeze({
+export const STAGE_IMG_MAX_DECODED = 3; // cap decoded stage background bitmaps in memory
+export const STAGE_IMG_RETRY_MS = 10000; // backoff before retrying a failed stage/portrait/sprite image load
+
+export const STAGE_TABLE_CONFIG = Object.freeze({
   eighty: Object.freeze({
     urls: EIGHTY_STAGE_BGS,
     charUrls: EIGHTY_CHAR_PORTRAITS,
+    spriteUrls: EIGHTY_SPRITES,
     getStage: (game) => getEightyBackgroundStage(game.tableState),
     getTargetScale: () => 1.0,
     scaleDuration: 0.4,
@@ -111,6 +118,7 @@ const STAGE_TABLE_CONFIG = Object.freeze({
   alice: Object.freeze({
     urls: ALICE_STAGE_BGS,
     charUrls: ALICE_CHAR_PORTRAITS,
+    spriteUrls: ALICE_SPRITES,
     getStage: (game) => getAliceBackgroundStage(game.missions),
     getTargetScale: (game) => getAliceTargetBgScale(game.tableState),
     scaleDuration: ALICE_BG_SCALE_DURATION,
@@ -120,6 +128,7 @@ const STAGE_TABLE_CONFIG = Object.freeze({
   moby: Object.freeze({
     urls: MOBY_STAGE_BGS,
     charUrls: MOBY_CHAR_PORTRAITS,
+    spriteUrls: MOBY_SPRITES,
     getStage: (game) => getMobyBackgroundStage(game.missions),
     getTargetScale: () => 1.0,
     scaleDuration: 0.4,
@@ -263,9 +272,37 @@ export function createRenderer(canvas) {
 
   // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
-  // Shared bounded stage-background image pools (max STAGE_IMG_MAX_DECODED per active table) & character portrait pools
+  // Shared bounded stage-background image pools (max STAGE_IMG_MAX_DECODED per active table),
+  // character portrait pools, and on-board illustrated sprite pools
   const stageImgPools = Object.create(null);
   const charImgPools = Object.create(null);
+  const spriteImgPools = Object.create(null);
+  // Pre-allocated visual-only animation state for on-board sprites (zero physics mutation, zero per-frame alloc)
+  const spriteVis = {
+    tableId: null,
+    // Alice White Rabbit hop interpolation
+    rabbitPos: -1,
+    rabbitFromX: 0,
+    rabbitFromY: 0,
+    rabbitToX: 0,
+    rabbitToY: 0,
+    rabbitMoveT: 1,
+    // Moby brief whale breach moment
+    mobyBreachTimer: 0,
+    mobyLastPhase: '',
+    mobyLastDoubJp: 0,
+    mobyLastMbJp: 0,
+    mobyLastChaseCombo: 0,
+    mobyWasSurfaced: false,
+    // 80 Days Passepartout route run & Fogg rank-start stand
+    eightyLastLegs: -1,
+    eightyPassTimer: 0,
+    eightyPassStartAng: -Math.PI * 0.5,
+    eightyLastRank: -1,
+    eightyLastPhase: '',
+    eightyLastCycle: -1,
+    eightyFoggTimer: 0,
+  };
   let stageUseSeq = 0;
   const stageBgState = {
     tableId: null,
@@ -484,19 +521,18 @@ export function createRenderer(canvas) {
     return rec;
   }
 
-  function ensureCharImage(tableId, charId) {
-    const cfg = STAGE_TABLE_CONFIG[tableId];
-    const src = cfg && cfg.charUrls ? cfg.charUrls[charId] : null;
+  function ensurePoolImage(pools, urlMap, tableId, itemId) {
+    const src = urlMap ? urlMap[itemId] : null;
     if (!src) return null;
-    const pool = (charImgPools[tableId] ||= Object.create(null));
+    const pool = (pools[tableId] ||= Object.create(null));
     const now = Date.now();
-    let rec = pool[charId];
+    let rec = pool[itemId];
     if (rec) {
       if (!rec.failed || now - rec.failedAt < STAGE_IMG_RETRY_MS) return rec;
       releaseStageImageRecord(rec);
     } else {
       rec = { img: null, ready: false, failed: false, failedAt: 0 };
-      pool[charId] = rec;
+      pool[itemId] = rec;
     }
     if (typeof Image === 'undefined') return rec;
     rec.failed = false;
@@ -504,13 +540,13 @@ export function createRenderer(canvas) {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
-      if (pool[charId] !== rec) return;
+      if (pool[itemId] !== rec) return;
       rec.img = img;
       rec.ready = true;
       rec.failed = false;
     };
     img.onerror = () => {
-      if (pool[charId] !== rec) return;
+      if (pool[itemId] !== rec) return;
       rec.img = null;
       rec.ready = false;
       rec.failed = true;
@@ -518,6 +554,48 @@ export function createRenderer(canvas) {
     };
     img.src = src;
     return rec;
+  }
+
+  function ensureCharImage(tableId, charId) {
+    const cfg = STAGE_TABLE_CONFIG[tableId];
+    return ensurePoolImage(charImgPools, cfg && cfg.charUrls, tableId, charId);
+  }
+
+  function ensureSpriteImage(tableId, spriteId) {
+    const cfg = STAGE_TABLE_CONFIG[tableId];
+    return ensurePoolImage(spriteImgPools, cfg && cfg.spriteUrls, tableId, spriteId);
+  }
+
+  function ensureTableSprites(tableId) {
+    const cfg = STAGE_TABLE_CONFIG[tableId];
+    if (!cfg || !cfg.spriteUrls) return null;
+    for (const key in cfg.spriteUrls) {
+      ensureSpriteImage(tableId, key);
+    }
+    return spriteImgPools[tableId] || null;
+  }
+
+  function resetSpriteVis() {
+    spriteVis.tableId = null;
+    spriteVis.rabbitPos = -1;
+    spriteVis.rabbitFromX = 0;
+    spriteVis.rabbitFromY = 0;
+    spriteVis.rabbitToX = 0;
+    spriteVis.rabbitToY = 0;
+    spriteVis.rabbitMoveT = 1;
+    spriteVis.mobyBreachTimer = 0;
+    spriteVis.mobyLastPhase = '';
+    spriteVis.mobyLastDoubJp = 0;
+    spriteVis.mobyLastMbJp = 0;
+    spriteVis.mobyLastChaseCombo = 0;
+    spriteVis.mobyWasSurfaced = false;
+    spriteVis.eightyLastLegs = -1;
+    spriteVis.eightyPassTimer = 0;
+    spriteVis.eightyPassStartAng = -Math.PI * 0.5;
+    spriteVis.eightyLastRank = -1;
+    spriteVis.eightyLastPhase = '';
+    spriteVis.eightyLastCycle = -1;
+    spriteVis.eightyFoggTimer = 0;
   }
 
   function resetVisuals() {
@@ -537,6 +615,7 @@ export function createRenderer(canvas) {
     stageBgState.scale = 1;
     stageBgState.initialized = false;
     stageBgCache.dirty = true;
+    resetSpriteVis();
   }
 
   function tracePolyline(g, pts, ox = 0, oy = 0) {
@@ -1936,7 +2015,16 @@ export function createRenderer(canvas) {
     if (def.id === 'moby') {
       drawMobySpouterSign(g, geo.standTargets, game.tableState.spouterLit, targetFlash, pal, glowSprites);
     } else if (def.id === 'eighty') {
-      drawEightyReformTargets(g, geo.standTargets, game.tableState.reformLit, targetFlash, pal, glowSprites);
+      drawEightyReformTargets(
+        g,
+        geo.standTargets,
+        game.tableState.reformLit,
+        targetFlash,
+        pal,
+        glowSprites,
+        spriteImgPools.eighty || null,
+        game.missions,
+      );
       drawEightyDetourTargets(g, geo.dropTargets, game.world.dropTargets, targetFlash, pal, glowSprites);
       drawEightyTicketTargets(g, geo.dropTargets, game.world.dropTargets, targetFlash, pal, glowSprites);
     }
@@ -2312,18 +2400,18 @@ export function createRenderer(canvas) {
     const time = game.world.time;
 
     if (def.id === 'alice') {
-      if (ts && ts.cheshireTimer > 0) {
-        ensureCharImage('alice', 'cheshire');
-      }
-      drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, charImgPools.alice || null);
+      const tableSprites = ensureTableSprites('alice');
+      drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis);
       return;
     }
     if (def.id === 'moby') {
-      drawMobyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
+      const tableSprites = ensureTableSprites('moby');
+      drawMobyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis);
       return;
     }
     if (def.id === 'eighty') {
-      drawEightyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash);
+      const tableSprites = ensureTableSprites('eighty');
+      drawEightyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis);
       return;
     }
 
@@ -2731,9 +2819,16 @@ export function createRenderer(canvas) {
     }
 
     // 4. Pulsing lit shot-goal arrows & inserts + persistent 5-rank playfield ladder
+    if (stageCfg && stageCfg.spriteUrls) {
+      if (spriteVis.tableId !== def.id) {
+        resetSpriteVis();
+        spriteVis.tableId = def.id;
+      }
+      ensureTableSprites(def.id);
+    }
     drawGoalInserts(ctx, game, time);
     if (def.id === 'eighty') {
-      drawEightyLegCue(ctx, game, time, reducedMotion, glowSprites);
+      drawEightyLegCue(ctx, game, time, reducedMotion, glowSprites, spriteImgPools.eighty || null);
     }
     drawRankLadder(ctx, game, time);
 
@@ -2827,9 +2922,9 @@ export function createRenderer(canvas) {
         ctx.lineWidth = 1.4;
         ctx.stroke();
       } else if (def.id === 'moby' && sc.id === 'whaleboats') {
-        drawMobySaucer(ctx, sc, game.tableState, time, reducedMotion, pal, glowSprites);
+        drawMobySaucer(ctx, sc, game.tableState, time, reducedMotion, pal, glowSprites, spriteImgPools.moby || null);
       } else if (def.id === 'eighty' && sc.id === 'kiouniScoop') {
-        drawEightySaucer(ctx, sc, game.tableState, time, reducedMotion, pal, glowSprites);
+        drawEightySaucer(ctx, sc, game.tableState, time, reducedMotion, pal, glowSprites, spriteImgPools.eighty || null);
       } else {
         ctx.beginPath();
         ctx.arc(sc.x, sc.y, sc.r + 3, 0, Math.PI * 2);

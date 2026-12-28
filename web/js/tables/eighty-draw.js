@@ -18,7 +18,7 @@
 // Zero per-frame gradients or shadowBlur (all glows via pre-rendered sprites).
 
 import { W, H, XL, LANE_X, XC, ARCH } from '../physics.js';
-import { drawApronCameo } from './common.js';
+import { drawApronCameo, drawSprite } from './common.js';
 import {
   TOTAL_JOURNEY_DAYS,
   KIOUNI_FOLLOWUP_SEC,
@@ -30,6 +30,11 @@ import {
   TICKET_IDS,
   getCurrentLegDef,
 } from './eighty.js';
+
+// Pre-allocated sprite option objects (zero per-frame allocations)
+const SPR_OPTS = { flipX: false, alpha: 1, rot: 0, shadow: true };
+const SPR_NO_SHADOW = Object.freeze({ shadow: false });
+const SPR_SHADOW = Object.freeze({ shadow: true });
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();
@@ -582,11 +587,40 @@ export function drawEightyBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
   g.fill();
 }
 
-/**
- * Draw crisp miniature icon for transport cues (train, steamer, elephant, sledge)
- * and distinct city-stamp emblems (clock, schooner, pagoda, meridian, bell).
- */
-function drawTransportIcon(g, icon, x, y, col, scale = 1) {
+/** Return true if a stamp/leg icon maps to one of the 4 illustrated transport sprites. */
+function isTransportSpriteIcon(icon) {
+  return (
+    icon === 'train' ||
+    icon === 'steamer' ||
+    icon === 'schooner' ||
+    icon === 'elephant' ||
+    icon === 'sledge'
+  );
+}
+
+/** Draw one of the 4 illustrated 1873 book transport sprites (train, steamer, elephant, sledge). */
+function drawTransportSprite(g, icon, x, y, tableSprites, scale = 1) {
+  if (!tableSprites) return false;
+  let rec = null;
+  let baseH = 14;
+  if (icon === 'train') {
+    rec = tableSprites.train;
+    baseH = 10.5;
+  } else if (icon === 'steamer' || icon === 'schooner') {
+    rec = tableSprites.steamer;
+    baseH = 12;
+  } else if (icon === 'elephant') {
+    rec = tableSprites.elephant;
+    baseH = 19;
+  } else if (icon === 'sledge') {
+    rec = tableSprites.sledge;
+    baseH = 19;
+  }
+  return drawSprite(g, rec, x, y, baseH * scale, SPR_NO_SHADOW);
+}
+
+/** Draw non-vehicle geometric city-stamp emblems (clock, pagoda, meridian, bell). */
+function drawCityEmblem(g, icon, x, y, col, scale = 1) {
   g.save();
   g.translate(x, y);
   g.scale(scale, scale);
@@ -596,59 +630,7 @@ function drawTransportIcon(g, icon, x, y, col, scale = 1) {
   g.lineCap = 'round';
   g.lineJoin = 'round';
 
-  if (icon === 'train') {
-    // Victorian steam locomotive silhouette (boiler, funnel, cab, 2 wheels)
-    g.fillRect(-5.5, -2.5, 7.5, 4.5);
-    g.fillRect(1.5, -5.0, 3.8, 7.0);
-    g.fillRect(-4.6, -5.5, 2.2, 3.2);
-    g.beginPath();
-    g.arc(-3.2, 3.2, 1.8, 0, Math.PI * 2);
-    g.arc(2.6, 3.2, 1.8, 0, Math.PI * 2);
-    g.fill();
-  } else if (icon === 'steamer') {
-    // Twin-funnel ocean screw steamer silhouette
-    g.beginPath();
-    g.moveTo(-6.2, 1.2);
-    g.lineTo(6.2, 1.2);
-    g.lineTo(4.4, 4.4);
-    g.lineTo(-4.6, 4.4);
-    g.closePath();
-    g.fill();
-    g.fillRect(-3.6, -3.8, 2.0, 5.0);
-    g.fillRect(0.8, -3.8, 2.0, 5.0);
-    g.beginPath();
-    g.moveTo(-5.2, 5.4);
-    g.quadraticCurveTo(0, 4.2, 5.2, 5.4);
-    g.stroke();
-  } else if (icon === 'elephant') {
-    // Gentle Kiouni elephant silhouette (rounded back, head, curved trunk, legs)
-    g.beginPath();
-    g.ellipse(-1.0, -0.5, 4.8, 3.4, 0, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.arc(3.6, -1.6, 2.4, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.moveTo(5.2, -1.2);
-    g.quadraticCurveTo(6.6, 1.8, 4.6, 3.2);
-    g.stroke();
-    g.fillRect(-4.2, 1.8, 1.8, 3.0);
-    g.fillRect(0.6, 1.8, 1.8, 3.0);
-  } else if (icon === 'sledge') {
-    // Land-yacht wind-sledge across Nebraska (runners + triangular canvas sail)
-    g.beginPath();
-    g.moveTo(-5.8, 3.6);
-    g.lineTo(5.6, 3.6);
-    g.quadraticCurveTo(7.0, 3.4, 6.4, 1.8);
-    g.stroke();
-    g.fillRect(-4.5, 1.2, 8.2, 1.8);
-    g.beginPath();
-    g.moveTo(-0.8, 1.2);
-    g.lineTo(-0.8, -5.6);
-    g.lineTo(5.0, 0.6);
-    g.closePath();
-    g.fill();
-  } else if (icon === 'clock') {
+  if (icon === 'clock') {
     // Reform Club / Big Ben departure pocket watch
     g.beginPath();
     g.arc(0, 0.5, 5.2, 0, Math.PI * 2);
@@ -660,27 +642,6 @@ function drawTransportIcon(g, icon, x, y, col, scale = 1) {
     g.lineTo(2.8, 1.8);
     g.stroke();
     g.fillRect(-1.5, -6.2, 3.0, 1.4);
-  } else if (icon === 'schooner') {
-    // Pilot-boat Tankadere twin-sail schooner (Hong Kong -> Shanghai)
-    g.beginPath();
-    g.moveTo(-5.5, 2.2);
-    g.lineTo(5.5, 2.2);
-    g.lineTo(3.8, 4.6);
-    g.lineTo(-4.0, 4.6);
-    g.closePath();
-    g.fill();
-    g.beginPath();
-    g.moveTo(-1.8, 2.0);
-    g.lineTo(-1.8, -5.4);
-    g.lineTo(-5.2, 1.6);
-    g.closePath();
-    g.fill();
-    g.beginPath();
-    g.moveTo(1.2, 2.0);
-    g.lineTo(1.2, -4.4);
-    g.lineTo(4.8, 1.6);
-    g.closePath();
-    g.fill();
   } else if (icon === 'pagoda') {
     // Yokohama curved harbour gate / pavilion
     g.beginPath();
@@ -719,8 +680,8 @@ function drawTransportIcon(g, icon, x, y, col, scale = 1) {
   g.restore();
 }
 
-/** Draw Kiouni Scoop saucer on the right with elephant-howdah medallion & 3 brass steam-lock gauges. */
-export function drawEightySaucer(g, sc, ts, time, reducedMotion, pal, sprites) {
+/** Draw Kiouni Scoop saucer on the right with illustrated elephant sprite & 3 brass steam-lock gauges. */
+export function drawEightySaucer(g, sc, ts, time, reducedMotion, pal, sprites, tableSprites = null) {
   const pulse = reducedMotion ? 0.68 : 0.48 + 0.36 * Math.sin(time * 4.4);
   if (ts.locks >= 2 && !ts.fullSteamMultiball) {
     g.globalAlpha = pulse * 0.85;
@@ -746,11 +707,8 @@ export function drawEightySaucer(g, sc, ts, time, reducedMotion, pal, sprites) {
   g.lineWidth = 2.4;
   g.stroke();
 
-  // Friendly Kiouni elephant silhouette & brass saddle cloth inside the saucer
-  drawTransportIcon(g, 'elephant', sc.x, sc.y + 1, ts.fullSteamMultiball ? pal.warmGlow : pal.parchment, 1.75);
-  // Tiny steamship-red howdah blanket on Kiouni's back
-  g.fillStyle = pal.steamRed;
-  g.fillRect(sc.x - 6, sc.y - 5.5, 7, 3.6);
+  // Illustrated Kiouni elephant sprite inside the saucer
+  drawSprite(g, tableSprites && tableSprites.elephant, sc.x, sc.y - 1, 34, SPR_NO_SHADOW);
 
   // 3 brass steam-lock gauge portholes curving beneath Kiouni Scoop
   for (let i = 0; i < 3; i++) {
@@ -772,10 +730,29 @@ export function drawEightySaucer(g, sc, ts, time, reducedMotion, pal, sprites) {
   }
 }
 
-/** Draw Reform Club whist card-table targets (3 ivory whist cards on Reform-Club green baize). */
-export function drawEightyReformTargets(g, standTargets, reformLit, targetFlash, pal, sprites) {
+/** Draw Reform Club whist card-table targets + illustrated Reform Club facade vignette. */
+export function drawEightyReformTargets(
+  g,
+  standTargets,
+  reformLit,
+  targetFlash,
+  pal,
+  sprites,
+  tableSprites = null,
+  missions = null,
+) {
   const targets = standTargets.filter((tg) => tg.bank === 'reformClub');
   if (!targets.length) return;
+
+  // Illustrated Reform Club architectural vignette perched cleanly above the whist target bank
+  const isWagerRank = !!(missions && missions.phase === 'active' && missions.rankIndex === 0);
+  const allLit = targets.every((tg) => reformLit && reformLit[tg.id]);
+  if (isWagerRank || allLit) {
+    g.globalAlpha = allLit ? 0.65 : 0.36;
+    g.drawImage(sprites.warm, 64 - 30, 398 - 26, 60, 52);
+    g.globalAlpha = 1;
+  }
+  drawSprite(g, tableSprites && tableSprites.reformClub, 64, 398, 38, SPR_SHADOW);
 
   const suits = ['♠', '♥', '♦'];
   g.save();
@@ -1012,8 +989,19 @@ export function drawEightyTicketTargets(g, dropTargets, droppedMap, targetFlash,
   g.restore();
 }
 
-/** Draw Detective Fix's wandering stand-up target (Victorian bowler hat & brass magnifying glass). */
-export function drawEightyFixTarget(g, standTargets, ts, targetFlash, time, reducedMotion, pal, sprites) {
+/** Draw Detective Fix's wandering stand-up target using the peering fix sprite (flipped to face the ball's side). */
+export function drawEightyFixTarget(
+  g,
+  standTargets,
+  ts,
+  targetFlash,
+  time,
+  reducedMotion,
+  pal,
+  sprites,
+  tableSprites = null,
+  balls = null,
+) {
   const activeId = FIX_IDS[ts.fixPos] || FIX_IDS[0];
   const tg = standTargets.find((x) => x.id === activeId);
   if (!tg) return;
@@ -1037,57 +1025,47 @@ export function drawEightyFixTarget(g, standTargets, ts, targetFlash, time, redu
   g.save();
   g.translate(mx, my);
   g.rotate(ang);
-  roundRect(g, -len * 0.5 + 2, -8.5 + 3, len, 17, 4.5);
-  g.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  roundRect(g, -len * 0.5 + 2, -7.5 + 3, len, 15, 4.0);
+  g.fillStyle = 'rgba(0, 0, 0, 0.36)';
   g.fill();
-  roundRect(g, -len * 0.5, -8.5, len, 17, 4.5);
+  roundRect(g, -len * 0.5, -7.5, len, 15, 4.0);
   g.fillStyle = pal.steamBlack;
   g.fill();
   g.strokeStyle = fl > 0.1 ? '#fff7d4' : pal.brass;
   g.lineWidth = 2.0;
   g.stroke();
-  roundRect(g, -len * 0.5 + 2.5, -6, len - 5, 12, 3);
+  roundRect(g, -len * 0.5 + 2.5, -5.2, len - 5, 10.4, 2.8);
   g.fillStyle = fl > 0.15 ? '#fff7dc' : '#3a4a5e';
   g.fill();
   g.restore();
+  g.restore();
 
-  // Victorian bowler hat & magnifying glass emblem centred right on Fix's badge (upright!)
-  g.save();
-  g.translate(mx, my);
-  g.beginPath();
-  g.arc(0, -1, 7.2, Math.PI, Math.PI * 2);
-  g.fillStyle = '#1b1d20';
-  g.fill();
-  g.strokeStyle = pal.brass;
-  g.lineWidth = 1.3;
-  g.stroke();
-  g.beginPath();
-  g.ellipse(0, -0.5, 10.5, 2.5, 0, 0, Math.PI * 2);
-  g.fillStyle = '#25282c';
-  g.fill();
-  g.strokeStyle = pal.brass;
-  g.lineWidth = 1.1;
-  g.stroke();
-  g.beginPath();
-  g.arc(7.5, 4.5, 3.6, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(182, 226, 244, 0.85)';
-  g.fill();
-  g.strokeStyle = pal.brass;
-  g.lineWidth = 1.4;
-  g.stroke();
-  g.beginPath();
-  g.moveTo(10.0, 7.0);
-  g.lineTo(13.2, 10.2);
-  g.stroke();
-  g.restore();
-  g.restore();
+  // Determine nearest active ball side; sprite-fix peers LEFT by default, so flipX=true when ball is to his right
+  let ballX = null;
+  if (balls && balls.length) {
+    let bestD2 = Infinity;
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      if (!b) continue;
+      const d2 = (b.x - mx) * (b.x - mx) + (b.y - my) * (b.y - my);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        ballX = b.x;
+      }
+    }
+  }
+  SPR_OPTS.flipX = ballX !== null ? ballX > mx : mx < XC;
+  SPR_OPTS.alpha = 1;
+  SPR_OPTS.rot = 0;
+  SPR_OPTS.shadow = true;
+  drawSprite(g, tableSprites && tableSprites.fix, mx, my - 10, 48, SPR_OPTS);
 }
 
 /**
- * Draw the active Journey Leg cue as an unmistakable ocean-blue glowing ring + the leg's transport icon
+ * Draw the active Journey Leg cue as an unmistakable ocean-blue glowing ring + the leg's transport sprite
  * right at the target shot — visually distinct from the amber Rank Mission arrows!
  */
-export function drawEightyLegCue(g, game, time, reducedMotion, sprites) {
+export function drawEightyLegCue(g, game, time, reducedMotion, sprites, tableSprites = null) {
   const ts = game.tableState;
   const ms = game.missions;
   if (!ts || (ms && ms.phase === 'finale')) return;
@@ -1175,13 +1153,23 @@ export function drawEightyLegCue(g, game, time, reducedMotion, sprites) {
     g.lineWidth = 1.2;
     g.stroke();
 
-    drawTransportIcon(g, icon, tx, ty, '#f2fbff', si === 0 ? 1.12 : 0.88);
+    drawTransportSprite(g, icon, tx, ty, tableSprites, si === 0 ? 1.0 : 0.80);
     g.restore();
   }
 }
 
 /** Draw all Eighty Days dynamic playfield features per frame (zero per-frame gradients or shadowBlur). */
-export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, targetFlash) {
+export function drawEightyDynamic(
+  g,
+  game,
+  dt,
+  time,
+  reducedMotion,
+  sprites,
+  targetFlash,
+  tableSprites = null,
+  visState = null,
+) {
   const def = game.tableDef;
   const pal = def.palette;
   const ts = game.tableState;
@@ -1269,9 +1257,13 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
       g.stroke();
     }
 
-    // Distinct icon drawn crisply in the stamp centre!
-    const iconCol = isDest ? '#eaf8ff' : stamped ? '#26180d' : 'rgba(243, 231, 204, 0.66)';
-    drawTransportIcon(g, stampIcon, sp.x, sp.y - 2.0, iconCol, isDest ? 0.94 : 0.84);
+    // Distinct transport sprite or geometric city emblem drawn crisply in the stamp centre!
+    if (isTransportSpriteIcon(stampIcon)) {
+      drawTransportSprite(g, stampIcon, sp.x, sp.y - 2.0, tableSprites, isDest ? 0.78 : 0.68);
+    } else {
+      const iconCol = isDest ? '#eaf8ff' : stamped ? '#26180d' : 'rgba(243, 231, 204, 0.66)';
+      drawCityEmblem(g, stampIcon, sp.x, sp.y - 2.0, iconCol, isDest ? 0.94 : 0.84);
+    }
 
     // Crisp 3-letter city code badge (LON, SUE, BOM, CAL, HKG, YOK, SFO, NYC) at lower rim of stamp!
     roundRect(g, sp.x - 12.5, sp.y + 6.4, 25, 9.6, 4.2);
@@ -1467,8 +1459,91 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
     g.restore();
   }
 
-  // 6. Detective Fix wandering stand-up target
-  drawEightyFixTarget(g, game.world.geo.standTargets, ts, targetFlash, time, reducedMotion, pal, sprites);
+  // 6. On-board story characters (all small, playfield art layer under balls & ramps, never covering shots!)
+  // 6a. Passepartout runs a short way along the Journey Map route each time a leg is stamped (reduced motion: stationary)
+  if (visState) {
+    const legsNow = ts.legsCompleted || 0;
+    if (visState.eightyLastLegs < 0) {
+      visState.eightyLastLegs = legsNow;
+    } else if (legsNow > visState.eightyLastLegs) {
+      visState.eightyLastLegs = legsNow;
+      const stampedIdx = inLondonCelebrate
+        ? 0
+        : (ts.currentStop - 1 + RING_CITY_COUNT) % RING_CITY_COUNT;
+      visState.eightyPassStartAng = STAMP_POSITIONS[stampedIdx].angle;
+      visState.eightyPassTimer = 2.0;
+    }
+    if (visState.eightyPassTimer > 0) {
+      visState.eightyPassTimer = Math.max(0, visState.eightyPassTimer - Math.max(0, dt));
+      const u = 1 - visState.eightyPassTimer / 2.0;
+      const runAng = reducedMotion
+        ? visState.eightyPassStartAng
+        : visState.eightyPassStartAng + u * 0.56;
+      const trackR = ringR - 14;
+      const px = cx + Math.cos(runAng) * trackR;
+      const py = cy + Math.sin(runAng) * trackR;
+      const tangentX = -Math.sin(runAng);
+      SPR_OPTS.flipX = tangentX < 0;
+      SPR_OPTS.alpha = reducedMotion ? 1 : Math.min(1, visState.eightyPassTimer / 0.35);
+      SPR_OPTS.rot = 0;
+      SPR_OPTS.shadow = true;
+      drawSprite(g, tableSprites && tableSprites.passepartout, px, py, 28, SPR_OPTS);
+    }
+
+    // 6b. Phileas Fogg stands by the Reform Club when a rank starts (reduced motion: instant, no movement)
+    const phaseNow = ms ? ms.phase : '';
+    const rankNow = ms ? ms.rankIndex : -1;
+    const cycleNow = ms ? ms.cycle : -1;
+    if (
+      phaseNow === 'active' &&
+      (visState.eightyLastRank !== rankNow ||
+        visState.eightyLastPhase !== phaseNow ||
+        visState.eightyLastCycle !== cycleNow)
+    ) {
+      visState.eightyFoggTimer = 3.6;
+    }
+    visState.eightyLastRank = rankNow;
+    visState.eightyLastPhase = phaseNow;
+    visState.eightyLastCycle = cycleNow;
+    if (visState.eightyFoggTimer > 0) {
+      visState.eightyFoggTimer = Math.max(0, visState.eightyFoggTimer - Math.max(0, dt));
+      SPR_OPTS.flipX = false;
+      SPR_OPTS.alpha = reducedMotion ? 1 : Math.min(1, visState.eightyFoggTimer / 0.4);
+      SPR_OPTS.rot = 0;
+      SPR_OPTS.shadow = true;
+      drawSprite(g, tableSprites && tableSprites.fogg, 92, 412, 34, SPR_OPTS);
+    }
+  } else if (ts.stampCelebration > 0) {
+    // Fallback when drawEightyDynamic is called standalone without visState
+    const stampedIdx = inLondonCelebrate
+      ? 0
+      : (ts.currentStop - 1 + RING_CITY_COUNT) % RING_CITY_COUNT;
+    const a = STAMP_POSITIONS[stampedIdx].angle;
+    SPR_OPTS.flipX = -Math.sin(a) < 0;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = true;
+    drawSprite(g, tableSprites && tableSprites.passepartout, cx + Math.cos(a) * (ringR - 14), cy + Math.sin(a) * (ringR - 14), 28, SPR_OPTS);
+  }
+
+  // 6c. Princess Aouda appears near the Kiouni elephant saucer during the India leg (stop 3: Calcutta)
+  if (ts.currentStop === 3 && !isFinale && !inLondonCelebrate) {
+    drawSprite(g, tableSprites && tableSprites.aouda, 362, 624, 34, SPR_SHADOW);
+  }
+
+  // 7. Detective Fix wandering stand-up target (peering fix sprite flipped to face the ball)
+  drawEightyFixTarget(
+    g,
+    game.world.geo.standTargets,
+    ts,
+    targetFlash,
+    time,
+    reducedMotion,
+    pal,
+    sprites,
+    tableSprites,
+    game.world.balls,
+  );
 }
 
 /**

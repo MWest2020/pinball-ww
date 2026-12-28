@@ -48,6 +48,18 @@ export const MOBY_CHAR_PORTRAITS = Object.freeze({
   ahab: 'img/moby/char-ahab.webp',
 });
 
+// 8 on-board transparent marine-oil & whaling-engraving sprites
+export const MOBY_SPRITES = Object.freeze({
+  whaleSurface: 'img/moby/sprite-whale-surface.webp',
+  whaleRoll: 'img/moby/sprite-whale-roll.webp',
+  whaleFlukes: 'img/moby/sprite-whale-flukes.webp',
+  whaleBreach: 'img/moby/sprite-whale-breach.webp',
+  pequod: 'img/moby/sprite-pequod.webp',
+  whaleboat: 'img/moby/sprite-whaleboat.webp',
+  doubloon: 'img/moby/sprite-doubloon.webp',
+  spout: 'img/moby/sprite-spout.webp',
+});
+
 /** Map Moby-Dick's mission progression to one of the 6 marine-oil stage backgrounds (0..5). */
 export function getMobyBackgroundStage(missions) {
   if (!missions) return 0;

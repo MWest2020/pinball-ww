@@ -816,4 +816,81 @@ export function drawApronCameo(g, game, lang, reducedMotion, charImages, transla
   g.restore();
 }
 
+let cachedSpriteShadowCanvas = null;
+
+/** Lazily build and cache a soft radial-ellipse drop shadow bitmap (zero per-frame gradients or shadowBlur). */
+function getSpriteShadowCanvas() {
+  if (cachedSpriteShadowCanvas) return cachedSpriteShadowCanvas;
+  if (typeof document === 'undefined' || !document.createElement) return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 32;
+  const sg = c.getContext && c.getContext('2d');
+  if (!sg) return null;
+  sg.save();
+  sg.translate(32, 16);
+  sg.scale(1, 0.5);
+  const grad = sg.createRadialGradient(0, 0, 2, 0, 0, 30);
+  grad.addColorStop(0, 'rgba(8, 12, 14, 0.42)');
+  grad.addColorStop(0.55, 'rgba(8, 12, 14, 0.18)');
+  grad.addColorStop(1, 'rgba(8, 12, 14, 0)');
+  sg.fillStyle = grad;
+  sg.beginPath();
+  sg.arc(0, 0, 30, 0, Math.PI * 2);
+  sg.fill();
+  sg.restore();
+  cachedSpriteShadowCanvas = c;
+  return c;
+}
+
+/**
+ * Shared sprite drawing helper: keeps native aspect ratio, draws a cached soft ellipse shadow
+ * (no shadowBlur, no per-frame gradient allocation), and draws nothing while the image is not ready.
+ * Drawn centred at (x, y) with height `h` in table units.
+ */
+export function drawSprite(g, rec, x, y, h, opts = null) {
+  if (!rec || !rec.ready || !rec.img || !(h > 0)) return false;
+  const img = rec.img;
+  const iw = img.naturalWidth || img.width || 0;
+  const ih = img.naturalHeight || img.height || 0;
+  if (!(iw > 0 && ih > 0)) return false;
+
+  const flipX = !!(opts && opts.flipX);
+  const rot = opts && typeof opts.rot === 'number' ? opts.rot : 0;
+  const alphaOpt = opts && typeof opts.alpha === 'number' ? opts.alpha : 1;
+  const shadowOpt = opts && 'shadow' in opts ? opts.shadow : true;
+
+  const prevAlpha = typeof g.globalAlpha === 'number' ? g.globalAlpha : 1;
+  const finalAlpha = Math.max(0, Math.min(1, prevAlpha * alphaOpt));
+  if (finalAlpha <= 0.005) return false;
+
+  const w = h * (iw / ih);
+
+  g.save();
+  g.translate(x, y);
+  if (rot) g.rotate(rot);
+
+  if (shadowOpt) {
+    const sw = w * 0.84;
+    const sh = Math.max(5, Math.min(24, h * 0.24));
+    const sy = h * 0.42;
+    g.globalAlpha = finalAlpha * (typeof shadowOpt === 'number' ? shadowOpt : 0.8);
+    const sc = getSpriteShadowCanvas();
+    if (sc) {
+      g.drawImage(sc, -sw * 0.5 + 1.5, sy - sh * 0.5, sw, sh);
+    } else {
+      g.beginPath();
+      g.ellipse(1.5, sy, sw * 0.44, sh * 0.42, 0, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(8, 12, 14, 0.26)';
+      g.fill();
+    }
+  }
+
+  g.globalAlpha = finalAlpha;
+  if (flipX && typeof g.scale === 'function') g.scale(-1, 1);
+  g.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  g.restore();
+  return true;
+}
+
 export { W, H, XC, XL, XR, LANE_X };
