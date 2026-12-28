@@ -16,6 +16,7 @@ import {
   FLIP_REST,
   FLIP_UP,
   FLIP_R0,
+  FLIP_R1,
   FLIP_OMEGA_UP,
   FLIP_ALPHA_UP,
   FLIP_OMEGA_DOWN,
@@ -491,6 +492,41 @@ export function buildTableGeo(spec) {
     strength: flipStrength,
   });
 
+  const extraFlippers = Object.freeze(
+    (spec.extraFlippers || []).map((ef, idx) => {
+      const side = ef.side === 'left' ? 'left' : 'right';
+      const dir = ef.dir ?? (side === 'left' ? 1 : -1);
+      const length = ef.length ?? ef.len ?? 64;
+      const rest = ef.rest ?? FLIP_REST;
+      const up = ef.up ?? FLIP_UP;
+      const strength = ef.strength ?? 1.0;
+      const rootStr = Math.sqrt(Math.max(0.25, strength));
+      const omegaUp = ef.omegaUp ?? FLIP_OMEGA_UP * rootStr;
+      const alphaUp = ef.alphaUp ?? Math.round(FLIP_ALPHA_UP * (omegaUp / FLIP_OMEGA_UP));
+      const omegaDown = ef.omegaDown ?? FLIP_OMEGA_DOWN;
+      const alphaDown = ef.alphaDown ?? FLIP_ALPHA_DOWN;
+      const transfer = ef.transfer ?? FLIP_TRANSFER * rootStr;
+      return Object.freeze({
+        id: ef.id || `extra-${idx}`,
+        side,
+        dir,
+        pivot: Object.freeze({ x: ef.pivot.x, y: ef.pivot.y }),
+        length,
+        len: length,
+        rest,
+        up,
+        strength,
+        omegaUp,
+        alphaUp,
+        omegaDown,
+        alphaDown,
+        transfer,
+        r0: ef.r0 ?? FLIP_R0 * 0.9,
+        r1: ef.r1 ?? FLIP_R1 * 0.9,
+      });
+    }),
+  );
+
   return {
     segs,
     curves,
@@ -507,6 +543,7 @@ export function buildTableGeo(spec) {
     rollovers,
     arch,
     flippers,
+    extraFlippers,
     apronLeft,
     apronRight,
     inlaneLeft: Object.freeze(inlanesBySide.left),

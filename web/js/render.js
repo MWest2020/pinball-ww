@@ -19,6 +19,7 @@ import {
   PLUNGER_PULL,
   OUTLANE_SAVER_Y,
   flipperLine,
+  extraFlipperLine,
   mirrorX,
 } from './physics.js';
 import { isBallSaverActive, RETURN_PAUSE } from './game.js';
@@ -47,8 +48,14 @@ import {
   drawMobyDynamic,
 } from './tables/moby-draw.js';
 import {
+  EIGHTY_STAGE_BGS,
+  EIGHTY_CHAR_PORTRAITS,
+  getEightyBackgroundStage,
+} from './tables/eighty.js';
+import {
   drawEightyCabinetFrame,
   drawEightyStaticBackdrop,
+  drawEightyStageBackdrop,
   drawEightyCentreArt,
   drawEightyStaticFeatures,
   drawEightyRampsOverlay,
@@ -56,8 +63,10 @@ import {
   drawEightySaucer,
   drawEightyReformTargets,
   drawEightyDetourTargets,
+  drawEightyTicketTargets,
   drawEightyLegCue,
   drawEightyDynamic,
+  drawEightyCameo,
 } from './tables/eighty-draw.js';
 import { t, formatScore } from './i18n.js';
 
@@ -178,7 +187,7 @@ export function clampLabelX(x, pillW) {
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const staticCanvas = document.createElement('canvas');
-  const sctx = staticCanvas.getContext('2d', { alpha: false });
+  const sctx = staticCanvas.getContext('2d');
   const rampCanvas = document.createElement('canvas');
   const rctx = rampCanvas.getContext('2d');
 
@@ -200,6 +209,10 @@ export function createRenderer(canvas) {
 
   // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
+  // Lazy-loaded Eighty Days stage backgrounds (0..5) & character cameo portraits
+  const eightyStageImages = Object.create(null);
+  const eightyCharImages = Object.create(null);
+  const eightyBgState = { fromStage: 0, toStage: 0, fade: 1, initialized: false };
   // Cached idle bumper sprites per table (avoids redrawing static bumper ribs/petals/stars per frame)
   let bumperSpriteTable = null;
   let bumperSprites = [];
@@ -308,6 +321,39 @@ export function createRenderer(canvas) {
     bumperSpriteTable = null;
   }
 
+  function ensureEightyStageImage(stageIdx) {
+    const idx = Math.max(0, Math.min(EIGHTY_STAGE_BGS.length - 1, stageIdx | 0));
+    if (eightyStageImages[idx]) return eightyStageImages[idx];
+    const rec = { img: null, ready: false };
+    eightyStageImages[idx] = rec;
+    if (typeof Image === 'undefined') return rec;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      rec.img = img;
+      rec.ready = true;
+    };
+    img.src = EIGHTY_STAGE_BGS[idx];
+    return rec;
+  }
+
+  function ensureEightyCharImage(charId) {
+    const src = EIGHTY_CHAR_PORTRAITS[charId];
+    if (!src) return null;
+    if (eightyCharImages[charId]) return eightyCharImages[charId];
+    const rec = { img: null, ready: false };
+    eightyCharImages[charId] = rec;
+    if (typeof Image === 'undefined') return rec;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      rec.img = img;
+      rec.ready = true;
+    };
+    img.src = src;
+    return rec;
+  }
+
   function resetVisuals() {
     for (let i = 0; i < bumperFlash.length; i++) bumperFlash[i] = 0;
     slingFlash.left = 0;
@@ -315,6 +361,10 @@ export function createRenderer(canvas) {
     for (const k in targetFlash) delete targetFlash[k];
     floatLabels.length = 0;
     shakeTimer = 0;
+    eightyBgState.fromStage = 0;
+    eightyBgState.toStage = 0;
+    eightyBgState.fade = 1;
+    eightyBgState.initialized = false;
   }
 
   function tracePolyline(g, pts, ox = 0, oy = 0) {
@@ -682,7 +732,13 @@ export function createRenderer(canvas) {
     } else if (def.id === 'moby') {
       drawMobyStaticBackdrop(sctx, def, imgRec);
     } else if (def.id === 'eighty') {
-      drawEightyStaticBackdrop(sctx, def, imgRec);
+      // Punch clean transparent window inside playfieldClipPath so live cross-fading stage backgrounds composite underneath!
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
+      drawEightyStaticBackdrop(sctx, def, imgRec, true);
     } else {
       const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
       fieldGrad.addColorStop(0, pal.bgTop);
@@ -1679,6 +1735,7 @@ export function createRenderer(canvas) {
     } else if (def.id === 'eighty') {
       drawEightyReformTargets(g, geo.standTargets, game.tableState.reformLit, targetFlash, pal, glowSprites);
       drawEightyDetourTargets(g, geo.dropTargets, game.world.dropTargets, targetFlash, pal, glowSprites);
+      drawEightyTicketTargets(g, geo.dropTargets, game.world.dropTargets, targetFlash, pal, glowSprites);
     }
     for (const tg of geo.standTargets) {
       if (game.world.hiddenTargets && game.world.hiddenTargets[tg.id]) continue;
@@ -1990,8 +2047,7 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawFlipper(g, side, angle, pal, flipperSpec = null) {
-    const L = flipperLine(side, angle, flipperSpec);
+  function drawFlipperSegment(g, L, pal) {
     const dx = L.q.x - L.p.x;
     const dy = L.q.y - L.p.y;
     const len = Math.hypot(dx, dy);
@@ -2040,6 +2096,10 @@ export function createRenderer(canvas) {
     g.fill();
 
     g.restore();
+  }
+
+  function drawFlipper(g, side, angle, pal, flipperSpec = null) {
+    drawFlipperSegment(g, flipperLine(side, angle, flipperSpec), pal);
   }
 
   function drawTableMechanics(g, game, dt) {
@@ -2308,11 +2368,46 @@ export function createRenderer(canvas) {
     const sxPx = Math.round(sx * dpr);
     const syPx = Math.round(sy * dpr);
 
-    // 1. Blit pre-rendered static layer with matching nudge shake offset (1 drawImage call!)
+    // 1. Blit pre-rendered static layer with matching nudge shake offset
+    //    (For Eighty Days, composite the live cross-fading journey-stage background right behind the transparent playfield window!)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (sxPx !== 0 || syPx !== 0) {
+    if (sxPx !== 0 || syPx !== 0 || def.id === 'eighty') {
       ctx.fillStyle = pal.bgBot;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    if (def.id === 'eighty') {
+      const targetStage = getEightyBackgroundStage(game.tableState);
+      if (!eightyBgState.initialized) {
+        eightyBgState.fromStage = targetStage;
+        eightyBgState.toStage = targetStage;
+        eightyBgState.fade = 1;
+        eightyBgState.initialized = true;
+      } else if (targetStage !== eightyBgState.toStage) {
+        eightyBgState.fromStage = eightyBgState.toStage;
+        eightyBgState.toStage = targetStage;
+        eightyBgState.fade = reducedMotion ? 1 : 0;
+      } else if (eightyBgState.fade < 1) {
+        eightyBgState.fade = reducedMotion ? 1 : Math.min(1, eightyBgState.fade + dt / 0.85);
+      }
+      const fromRec = ensureEightyStageImage(eightyBgState.fromStage);
+      const toRec = ensureEightyStageImage(eightyBgState.toStage);
+      // Lazily warm the next journey stage once current stage is ready so cross-fades are instant
+      if (toRec.ready) {
+        ensureEightyStageImage((eightyBgState.toStage + 1) % EIGHTY_STAGE_BGS.length);
+      }
+      const fallbackRec = loadFieldImage(def);
+      const fromImg = fromRec.ready ? fromRec.img : (fallbackRec.ready ? fallbackRec.img : null);
+      const toImg = toRec.ready ? toRec.img : (fallbackRec.ready ? fallbackRec.img : null);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.save();
+      ctx.translate(fit.x + sx, fit.y + sy);
+      ctx.scale(fit.s, fit.s);
+      playfieldClipPath(ctx);
+      ctx.clip();
+      drawEightyStageBackdrop(ctx, def, fromImg, toImg, eightyBgState.fade);
+      ctx.restore();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
     ctx.drawImage(staticCanvas, sxPx, syPx);
 
@@ -2662,9 +2757,16 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 1;
     }
 
-    // 12. Flippers (using per-table flipper geometry)
+    // 12. Flippers (using per-table flipper geometry + any optional extra/upper flippers)
     drawFlipper(ctx, 'left', game.world.flippers.left.a, pal, geo.flippers);
     drawFlipper(ctx, 'right', game.world.flippers.right.a, pal, geo.flippers);
+    if (geo.extraFlippers && geo.extraFlippers.length && game.world.extraFlippers) {
+      for (let ei = 0; ei < geo.extraFlippers.length; ei++) {
+        const efSpec = geo.extraFlippers[ei];
+        const ef = game.world.extraFlippers[ei];
+        if (ef) drawFlipperSegment(ctx, extraFlipperLine(efSpec, ef.a), pal);
+      }
+    }
 
     // 13. Playfield balls (layer === 0) drawn UNDER the raised wireform ramp rails
     const isDaylight = !!(def.daylight || def.id === 'moby' || def.id === 'eighty');
@@ -2690,11 +2792,13 @@ export function createRenderer(canvas) {
 
     // 16. Subtle pull-to-launch hint positioned cleanly on the quiet lower apron (100% clear of slingshots & flippers)
     ensurePillCache(lang);
+    const eightyCameoActive = !!(def.id === 'eighty' && game.tableState && game.tableState.cameo && game.tableState.cameo.active);
     if (game.phase === 'ready' && !game.pulling) {
       const alpha = reducedMotion ? 0.84 : 0.62 + 0.26 * Math.sin(time * 3.2);
+      const hintY = eightyCameoActive ? 772 : 946;
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
-      roundRectPath(ctx, XC - pullHintW * 0.5, 946, pullHintW, 24, 12);
+      roundRectPath(ctx, XC - pullHintW * 0.5, hintY, pullHintW, 24, 12);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -2702,8 +2806,16 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '500 12px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(pullHintText, XC, 962);
+      ctx.fillText(pullHintText, XC, hintY + 16);
       ctx.globalAlpha = 1;
+    }
+
+    // 16b. Eighty Days story character cameo on the lower apron below the flippers (never hides ball or shots)
+    if (eightyCameoActive) {
+      const act = game.tableState.cameo.active;
+      const list = act.chars && act.chars.length ? act.chars : [act.char || 'fogg'];
+      for (let ci = 0; ci < list.length; ci++) ensureEightyCharImage(list[ci]);
+      drawEightyCameo(ctx, game, lang, reducedMotion, eightyCharImages, t);
     }
 
     // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder

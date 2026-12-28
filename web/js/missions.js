@@ -486,7 +486,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r1.goal',
         type: 'count',
         target: 3, // Reform Club whist card-table targets
-        reward: 800,
+        reward: 600,
         goalShots: Object.freeze(['standTargets']),
         match: (ev) => ev.kind === 'target' && ev.bank === 'reformClub',
       }),
@@ -496,7 +496,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r2.goal',
         type: 'count',
         target: 2, // 2 left Steamer Orbits (never right Date-Line lane)
-        reward: 1000,
+        reward: 750,
         goalShots: Object.freeze(['steamerOrbit']),
         match: (ev) => ev.kind === 'orbit' && ev.side === 'left',
       }),
@@ -506,7 +506,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r3.goal',
         type: 'sequence', // ride Kiouni (scoop) then the Railway Ramp
         target: 2,
-        reward: 1200,
+        reward: 900,
         goalShots: Object.freeze(['scoop', 'railwayRamp']),
         steps: Object.freeze([
           Object.freeze({
@@ -525,7 +525,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r4.goal',
         type: 'checklist', // Yokohama to San Francisco: 2 left steamer orbits and 1 right date-line lane
         target: 3,
-        reward: 1400,
+        reward: 1050,
         goalShots: Object.freeze(['steamerOrbit', 'dateLine']),
         checklist: Object.freeze({ steamerOrbit: 2, dateLine: 1 }),
         checklistKey: (ev) => {
@@ -542,7 +542,7 @@ export const TABLE_MISSIONS = Object.freeze({
         goalKey: 'mission.eighty.r5.goal',
         type: 'count',
         target: 3, // land-yacht sledge across America: 3 railway ramps
-        reward: 1600,
+        reward: 1200,
         goalShots: Object.freeze(['railwayRamp']),
         match: (ev) => ev.kind === 'ramp' && ev.id === 'railwayRamp',
       }),
@@ -552,7 +552,7 @@ export const TABLE_MISSIONS = Object.freeze({
       goalKey: 'mission.eighty.finale.goal',
       summaryKey: 'label.eightyFinaleSummary',
       summaryKeyOne: 'label.eightyFinaleSummaryOne',
-      jackpotBase: 3000,
+      jackpotBase: 2350,
       classicDuration: FINALE_CLASSIC_DURATION,
       calmMaxJackpots: FINALE_CALM_JACKPOTS,
       goalShots: Object.freeze(['railwayRamp', 'dateLine']),

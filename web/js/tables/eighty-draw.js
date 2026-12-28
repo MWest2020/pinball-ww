@@ -27,6 +27,8 @@ import {
   STAMP_POSITIONS,
   FIX_IDS,
   DETOUR_IDS,
+  TICKET_IDS,
+  getCurrentLegDef,
 } from './eighty.js';
 
 function roundRect(g, x, y, w, h, r) {
@@ -83,38 +85,68 @@ export function drawEightyCabinetFrame(g, bounds, pal) {
   }
 }
 
-/** Draw bright warm Victorian parchment travel-atlas backdrop with ocean-blue sea routes. */
-export function drawEightyStaticBackdrop(g, def, imgRec) {
-  const pal = def.palette;
+/** Draw cover-fitted image inside W x H playfield. */
+function drawCoverImage(g, img, alpha = 1) {
+  if (!img) return;
+  const iw = img.naturalWidth || W;
+  const ih = img.naturalHeight || H;
+  const scale = Math.max(W / iw, H / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  g.save();
+  g.globalAlpha = alpha;
+  g.drawImage(img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
+  g.restore();
+}
 
-  // Warm parchment base undercoat matching brightened field-eighty.webp
-  const baseGrad = g.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#cfc1a4');
-  baseGrad.addColorStop(0.38, '#bdb095');
-  baseGrad.addColorStop(0.74, '#a69a83');
-  baseGrad.addColorStop(1, '#8c816d');
-  g.fillStyle = baseGrad;
+/**
+ * Draw the progressive Victorian travel-poster stage background with a soft cross-fade
+ * (instant when fadeAlpha >= 1) and a gentle darkening overlay only as much as needed for readability.
+ */
+export function drawEightyStageBackdrop(g, def, fromImg, toImg, fadeAlpha = 1) {
+  const alpha = Math.max(0, Math.min(1, fadeAlpha));
+  // Warm parchment base fallback when images are still lazy-loading
+  g.fillStyle = def.palette.bgMid || '#b5a589';
   g.fillRect(0, 0, W, H);
 
-  if (imgRec && imgRec.ready && imgRec.img) {
-    g.save();
-    g.globalAlpha = 0.96;
-    const iw = imgRec.img.naturalWidth || W;
-    const ih = imgRec.img.naturalHeight || H;
-    const scale = Math.max(W / iw, H / ih);
-    const dw = iw * scale;
-    const dh = ih * scale;
-    g.drawImage(imgRec.img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
-    g.restore();
+  if (fromImg && alpha < 0.999) {
+    drawCoverImage(g, fromImg, 1);
+  }
+  if (toImg) {
+    drawCoverImage(g, toImg, fromImg && alpha < 0.999 ? alpha : 1);
   }
 
-  // Light warm sunlit paper glaze (keeps map reading clearly as warm parchment!)
-  const warmMap = g.createRadialGradient(XC, 380, 30, XC, 420, 420);
-  warmMap.addColorStop(0, 'rgba(255, 240, 206, 0.14)');
-  warmMap.addColorStop(0.65, 'rgba(244, 224, 182, 0.06)');
-  warmMap.addColorStop(1, 'rgba(42, 32, 20, 0.06)');
-  g.fillStyle = warmMap;
+  // Gentle darkening veil — just enough so steel ball, brass rails & lit inserts stay crisp
+  g.fillStyle = 'rgba(20, 15, 10, 0.16)';
   g.fillRect(0, 0, W, H);
+}
+
+/** Draw static Victorian travel-atlas chart overlay lines (drawn on staticCanvas over the stage backdrop). */
+export function drawEightyStaticBackdrop(g, def, imgRec, transparentBase = false) {
+  const pal = def.palette;
+
+  if (!transparentBase) {
+    // Warm parchment base undercoat matching brightened field-eighty.webp
+    const baseGrad = g.createLinearGradient(0, 0, 0, H);
+    baseGrad.addColorStop(0, '#cfc1a4');
+    baseGrad.addColorStop(0.38, '#bdb095');
+    baseGrad.addColorStop(0.74, '#a69a83');
+    baseGrad.addColorStop(1, '#8c816d');
+    g.fillStyle = baseGrad;
+    g.fillRect(0, 0, W, H);
+
+    if (imgRec && imgRec.ready && imgRec.img) {
+      drawCoverImage(g, imgRec.img, 0.96);
+    }
+
+    // Light warm sunlit paper glaze (keeps map reading clearly as warm parchment!)
+    const warmMap = g.createRadialGradient(XC, 380, 30, XC, 420, 420);
+    warmMap.addColorStop(0, 'rgba(255, 240, 206, 0.14)');
+    warmMap.addColorStop(0.65, 'rgba(244, 224, 182, 0.06)');
+    warmMap.addColorStop(1, 'rgba(42, 32, 20, 0.06)');
+    g.fillStyle = warmMap;
+    g.fillRect(0, 0, W, H);
+  }
 
   // Fine engraved brass meridian & latitude atlas grid lines
   g.save();
@@ -907,6 +939,79 @@ export function drawEightyDetourTargets(g, dropTargets, droppedMap, targetFlash,
   g.restore();
 }
 
+/** Draw the upper-field 3-target "Ticket" drop bank (cream railway-ticket stubs with brass punch inserts). */
+export function drawEightyTicketTargets(g, dropTargets, droppedMap, targetFlash, pal, sprites) {
+  const targets = dropTargets.filter((dt) => dt.bank === 'tickets');
+  if (!targets.length) return;
+
+  g.save();
+  for (let i = 0; i < targets.length; i++) {
+    const dt = targets[i];
+    const dropped = !!(droppedMap && droppedMap[dt.id]);
+    const fl = (targetFlash && targetFlash[dt.id]) || 0;
+    const mx = (dt.a[0] + dt.b[0]) * 0.5;
+    const my = (dt.a[1] + dt.b[1]) * 0.5;
+    const dx = dt.b[0] - dt.a[0];
+    const dy = dt.b[1] - dt.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    // Outward normal facing downward toward the lower playfield
+    let nx = -dy / (len || 1);
+    let ny = dx / (len || 1);
+    if (ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    // Small round ticket-punch insert in front of each target
+    const ix = mx + nx * 18;
+    const iy = my + ny * 18;
+    if (dropped || fl > 0.05) {
+      g.globalAlpha = Math.max(dropped ? 0.65 : 0, fl * 0.85);
+      g.drawImage(sprites.warm, ix - 15, iy - 15, 30, 30);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(ix, iy, 6.2, 0, Math.PI * 2);
+    g.fillStyle = dropped ? pal.warmGlow : 'rgba(18, 14, 10, 0.72)';
+    g.fill();
+    g.strokeStyle = dropped ? pal.brass : 'rgba(207, 161, 76, 0.55)';
+    g.lineWidth = 1.4;
+    g.stroke();
+
+    // Physical railway-ticket drop target body
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    if (dropped) {
+      roundRect(g, -len * 0.5, -4.5, len, 9, 3);
+      g.fillStyle = 'rgba(10, 8, 6, 0.76)';
+      g.fill();
+      g.strokeStyle = 'rgba(207, 161, 76, 0.30)';
+      g.lineWidth = 1.2;
+      g.stroke();
+    } else {
+      roundRect(g, -len * 0.5 + 2, -8 + 3, len, 16, 3.8);
+      g.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      g.fill();
+      roundRect(g, -len * 0.5, -8, len, 16, 3.8);
+      g.fillStyle = pal.wood;
+      g.fill();
+      g.strokeStyle = pal.brass;
+      g.lineWidth = 1.6;
+      g.stroke();
+      roundRect(g, -len * 0.5 + 2.2, -5.8, len - 4.4, 11.6, 2.5);
+      g.fillStyle = fl > 0.15 ? '#fff8df' : pal.parchment;
+      g.fill();
+      // Cream ticket crimson punch stripe
+      g.fillStyle = pal.steamRed;
+      g.fillRect(-len * 0.32, -1.6, len * 0.64, 3.2);
+    }
+    g.restore();
+  }
+  g.restore();
+}
+
 /** Draw Detective Fix's wandering stand-up target (Victorian bowler hat & brass magnifying glass). */
 export function drawEightyFixTarget(g, standTargets, ts, targetFlash, time, reducedMotion, pal, sprites) {
   const activeId = FIX_IDS[ts.fixPos] || FIX_IDS[0];
@@ -987,72 +1092,92 @@ export function drawEightyLegCue(g, game, time, reducedMotion, sprites) {
   const ms = game.missions;
   if (!ts || (ms && ms.phase === 'finale')) return;
 
-  const shot = ts.currentLegShot;
-  const transport = ts.currentLegTransport || 'train';
-  let tx = 180;
-  let ty = 468;
-  let ringAround = null;
-
-  if (shot === 'railwayRamp') {
-    tx = 180;
-    ty = 470;
-  } else if (shot === 'steamerOrbit') {
-    tx = 56;
-    ty = 374;
-  } else if (shot === 'dateLine') {
-    tx = 456;
-    ty = 354;
-  } else if (shot === 'kiouniScoop') {
-    tx = 382;
-    ty = 466;
-    ringAround = { x: 382, y: 504, r: 28 };
-  } else if (shot === 'detours') {
-    tx = 414;
-    ty = 408;
-  } else {
-    return;
+  const stop = getCurrentLegDef(ts);
+  const shotsToCue = [ts.currentLegShot];
+  if (stop && stop.altShots && ts.legStep === 0) {
+    for (const alt of stop.altShots) {
+      if (!shotsToCue.includes(alt)) shotsToCue.push(alt);
+    }
   }
-
+  const transport = ts.currentLegTransport || 'train';
+  const ramp0 = game.world.geo.ramps && game.world.geo.ramps[0];
+  const sc0 = game.world.geo.scoops && game.world.geo.scoops[0];
   const pulse = reducedMotion ? 0.78 : 0.56 + 0.36 * Math.sin(time * 4.2);
   const oceanSpr = sprites.sea || sprites.warm;
 
-  g.save();
-  // Soft ocean-blue aura behind the target leg ring (distinct from amber mission arrows!)
-  g.globalAlpha = pulse * 0.82;
-  g.drawImage(oceanSpr, tx - 30, ty - 30, 60, 60);
-  g.globalAlpha = 1;
+  for (let si = 0; si < shotsToCue.length; si++) {
+    const shot = shotsToCue[si];
+    let tx = ramp0 ? ramp0.pts[0][0] : 212;
+    let ty = ramp0 ? ramp0.pts[0][1] + 34 : 434;
+    let ringAround = null;
+    let icon = transport;
 
-  if (ringAround) {
-    const rPulse = ringAround.r + (reducedMotion ? 0 : Math.sin(time * 5.2) * 2.5);
+    if (shot === 'railwayRamp') {
+      tx = ramp0 ? ramp0.pts[0][0] : 212;
+      ty = ramp0 ? ramp0.pts[0][1] + 34 : 434;
+    } else if (shot === 'steamerOrbit') {
+      tx = 56;
+      ty = 374;
+    } else if (shot === 'dateLine') {
+      tx = 456;
+      ty = 354;
+    } else if (shot === 'kiouniScoop') {
+      const sx = sc0 ? sc0.x : 384;
+      const sy = sc0 ? sc0.y : 610;
+      tx = sx;
+      ty = sy - 38;
+      ringAround = { x: sx, y: sy, r: 28 };
+    } else if (shot === 'detours') {
+      tx = 432;
+      ty = 408;
+    } else if (shot === 'expressLane') {
+      tx = 378;
+      ty = 278;
+      icon = 'train';
+    } else if (shot === 'tickets') {
+      tx = 270;
+      ty = 398;
+    } else {
+      continue;
+    }
+
+    g.save();
+    g.globalAlpha = pulse * (si === 0 ? 0.82 : 0.62);
+    g.drawImage(oceanSpr, tx - 28, ty - 28, 56, 56);
+    g.globalAlpha = 1;
+
+    if (ringAround) {
+      const rPulse = ringAround.r + (reducedMotion ? 0 : Math.sin(time * 5.2) * 2.5);
+      g.beginPath();
+      g.arc(ringAround.x, ringAround.y, rPulse, 0, Math.PI * 2);
+      g.strokeStyle = '#4ec5e8';
+      g.lineWidth = 3.0;
+      g.globalAlpha = 0.55 + pulse * 0.4;
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+
+    const rOuter = si === 0 ? 15.5 : 12.5;
+    const rInner = si === 0 ? 13.0 : 10.2;
     g.beginPath();
-    g.arc(ringAround.x, ringAround.y, rPulse, 0, Math.PI * 2);
+    g.arc(tx, ty, rOuter, 0, Math.PI * 2);
     g.strokeStyle = '#4ec5e8';
-    g.lineWidth = 3.0;
-    g.globalAlpha = 0.55 + pulse * 0.4;
+    g.lineWidth = si === 0 ? 2.8 : 2.2;
+    g.globalAlpha = 0.65 + pulse * 0.35;
     g.stroke();
     g.globalAlpha = 1;
+
+    g.beginPath();
+    g.arc(tx, ty, rInner, 0, Math.PI * 2);
+    g.fillStyle = '#0f2f45';
+    g.fill();
+    g.strokeStyle = '#c8f0ff';
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    drawTransportIcon(g, icon, tx, ty, '#f2fbff', si === 0 ? 1.12 : 0.88);
+    g.restore();
   }
-
-  // Outer ocean-blue glowing ring
-  g.beginPath();
-  g.arc(tx, ty, 15.5, 0, Math.PI * 2);
-  g.strokeStyle = '#4ec5e8';
-  g.lineWidth = 2.8;
-  g.globalAlpha = 0.65 + pulse * 0.35;
-  g.stroke();
-  g.globalAlpha = 1;
-
-  // Deep ocean-navy badge holding the crisp transport icon
-  g.beginPath();
-  g.arc(tx, ty, 13.0, 0, Math.PI * 2);
-  g.fillStyle = '#0f2f45';
-  g.fill();
-  g.strokeStyle = '#c8f0ff';
-  g.lineWidth = 1.3;
-  g.stroke();
-
-  drawTransportIcon(g, transport, tx, ty, '#f2fbff', 1.12);
-  g.restore();
 }
 
 /** Draw all Eighty Days dynamic playfield features per frame (zero per-frame gradients or shadowBlur). */
@@ -1303,8 +1428,208 @@ export function drawEightyDynamic(g, game, dt, time, reducedMotion, sprites, tar
     }
   }
 
-  // 5. Detective Fix wandering stand-up target
+  // 5. Upper Express Lane brass chevrons & 3-pip Connection combo gauge (Steamer -> Railway -> Date Line)
+  {
+    // Express Lane upward brass chevrons at x=378, y=262..294
+    g.save();
+    for (let k = 0; k < 2; k++) {
+      const cyE = 294 - k * 20;
+      g.beginPath();
+      g.moveTo(378, cyE - 7);
+      g.lineTo(387, cyE + 3);
+      g.lineTo(378, cyE - 1);
+      g.lineTo(369, cyE + 3);
+      g.closePath();
+      g.fillStyle = k === 0 ? 'rgba(207, 161, 76, 0.72)' : 'rgba(250, 232, 184, 0.85)';
+      g.fill();
+    }
+
+    // 3-step Connection orbit combo pips nestled cleanly between top lanes & pop bumpers (x=256, y=230)
+    const connStep = ts.connectionStep || 0;
+    for (let i = 0; i < 3; i++) {
+      const px = 242 + i * 14;
+      const py = 230;
+      const lit = i < connStep;
+      const armed = i === connStep && connStep > 0;
+      if (lit || armed) {
+        g.globalAlpha = lit ? 0.72 : pulse * 0.85;
+        g.drawImage(sprites.warm, px - 13, py - 13, 26, 26);
+        g.globalAlpha = 1;
+      }
+      g.beginPath();
+      g.arc(px, py, 4.4, 0, Math.PI * 2);
+      g.fillStyle = lit ? pal.warmGlow : armed ? '#4ec5e8' : 'rgba(18, 15, 11, 0.72)';
+      g.fill();
+      g.strokeStyle = lit || armed ? pal.brass : 'rgba(207, 161, 76, 0.45)';
+      g.lineWidth = 1.3;
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // 6. Detective Fix wandering stand-up target
   drawEightyFixTarget(g, game.world.geo.standTargets, ts, targetFlash, time, reducedMotion, pal, sprites);
 }
 
-export { DETOUR_IDS, FIX_IDS };
+/**
+ * Draw the active story character cameo on the lower apron below the flippers (never hides ball or shots!).
+ * Renders a brass oval portrait frame (or trio for London arrival) + a Victorian parchment caption ribbon.
+ */
+export function drawEightyCameo(g, game, lang, reducedMotion, charImages, translateFn) {
+  const ts = game && game.tableState;
+  const active = ts && ts.cameo && ts.cameo.active;
+  if (!active) return;
+
+  const dur = active.duration || 3.0;
+  const age = Math.max(0, active.age || 0);
+  if (age >= dur) return;
+
+  let alpha = 1;
+  let slideY = 0;
+  if (!reducedMotion) {
+    const fadeIn = 0.32;
+    const fadeOut = 0.42;
+    if (age < fadeIn) {
+      alpha = age / fadeIn;
+      slideY = (1 - alpha) * 7;
+    } else if (age > dur - fadeOut) {
+      alpha = Math.max(0, (dur - age) / fadeOut);
+      slideY = (1 - alpha) * 4;
+    }
+  }
+  if (alpha <= 0.01) return;
+
+  const pal = game.tableDef.palette;
+  const chars = active.chars && active.chars.length ? active.chars : [active.char || 'fogg'];
+  const isGroup = chars.length > 1;
+  const text = translateFn ? translateFn(lang, active.textKey) : active.textKey;
+
+  const drawOvalPortrait = (charId, cx, cy, rx, ry) => {
+    g.save();
+    // Subtle dark backing shadow behind brass oval
+    g.beginPath();
+    g.ellipse(cx + 1.5, cy + 2.5, rx + 2.5, ry + 2.5, 0, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    g.fill();
+
+    // Warm sepia interior plate
+    g.beginPath();
+    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    g.fillStyle = '#dfd0b0';
+    g.fill();
+
+    // Portrait image clipped to inner oval (or monogram fallback if still loading)
+    const rec = charImages && charImages[charId];
+    if (rec && rec.ready && rec.img) {
+      g.save();
+      g.beginPath();
+      g.ellipse(cx, cy, rx - 1, ry - 1, 0, 0, Math.PI * 2);
+      g.clip();
+      g.drawImage(rec.img, cx - rx, cy - ry, rx * 2, ry * 2);
+      g.restore();
+    } else {
+      g.fillStyle = '#3a2a1a';
+      g.font = `700 ${Math.round(rx * 0.85)}px Georgia, serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(charId || 'F')[0].toUpperCase(), cx, cy + 1);
+    }
+
+    // Double Victorian brass oval frame bezel
+    g.beginPath();
+    g.ellipse(cx, cy, rx + 1.2, ry + 1.2, 0, 0, Math.PI * 2);
+    g.strokeStyle = '#382413';
+    g.lineWidth = 4.0;
+    g.stroke();
+    g.strokeStyle = pal.brass || '#cfa14c';
+    g.lineWidth = 2.4;
+    g.stroke();
+    g.beginPath();
+    g.ellipse(cx, cy, rx - 1.2, ry - 1.2, 0, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(255, 245, 220, 0.55)';
+    g.lineWidth = 0.9;
+    g.stroke();
+    g.restore();
+  };
+
+  g.save();
+  g.globalAlpha = Math.max(0, Math.min(1, alpha));
+  g.translate(0, slideY);
+
+  // Parchment ribbon sits cleanly on the lower apron below the flippers (y=928..984, clear of skill gauge x=466)
+  const ribX0 = isGroup ? 128 : 92;
+  const ribX1 = 456;
+  const ribY = 928;
+  const ribH = 56;
+  const ribW = ribX1 - ribX0;
+
+  // Ribbon drop shadow for strong separation against dark apron
+  roundRect(g, ribX0 + 2, ribY + 3, ribW, ribH, 8);
+  g.fillStyle = 'rgba(0, 0, 0, 0.54)';
+  g.fill();
+
+  // Bright warm-ivory parchment ribbon body (high contrast for phone readability)
+  roundRect(g, ribX0, ribY, ribW, ribH, 8);
+  g.fillStyle = '#fdf5df';
+  g.fill();
+  g.strokeStyle = '#1f1206';
+  g.lineWidth = 3.0;
+  g.stroke();
+
+  // Inner antique brass pin-line border
+  roundRect(g, ribX0 + 3.5, ribY + 3.5, ribW - 7, ribH - 7, 5);
+  g.strokeStyle = pal.brass || '#c89438';
+  g.lineWidth = 1.4;
+  g.stroke();
+
+  // Large, high-contrast localized caption wrapped cleanly across up to 2 lines (never horizontally squished!)
+  const textLeft = ribX0 + 16;
+  const textMaxW = ribW - 26;
+  g.fillStyle = '#140b04';
+  g.font = '700 16px system-ui, -apple-system, "Segoe UI", Georgia, serif';
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+
+  const measureW = (str) => {
+    if (typeof g.measureText === 'function') {
+      const m = g.measureText(str);
+      if (m && Number.isFinite(m.width) && m.width > 0) return m.width;
+    }
+    return str.length * 8.6;
+  };
+  const wrapTwoLines = (str, maxW) => {
+    const raw = String(str || '').trim();
+    if (!raw || measureW(raw) <= maxW) return [raw];
+    const words = raw.split(/\s+/);
+    if (words.length <= 1) return [raw];
+    let line1 = words[0];
+    let idx = 1;
+    while (idx < words.length && measureW(`${line1} ${words[idx]}`) <= maxW) {
+      line1 = `${line1} ${words[idx]}`;
+      idx++;
+    }
+    if (idx >= words.length) return [line1];
+    return [line1, words.slice(idx).join(' ')];
+  };
+  const lines = wrapTwoLines(text, textMaxW);
+  if (lines.length === 1) {
+    g.fillText(lines[0], textLeft, ribY + ribH * 0.5 + 0.5, textMaxW);
+  } else {
+    g.fillText(lines[0], textLeft, ribY + 18.5, textMaxW);
+    g.fillText(lines[1], textLeft, ribY + 38.5, textMaxW);
+  }
+
+  // Enlarged (~1.6x) brass oval portrait(s) on the left apron strictly below flippers (top >= 911, bottom <= 999)
+  if (isGroup) {
+    // London arrival: Passepartout & Aouda flanking Fogg!
+    drawOvalPortrait(chars[1] || 'passepartout', 36, 961, 26, 33);
+    drawOvalPortrait(chars[2] || 'aouda', 106, 961, 26, 33);
+    drawOvalPortrait(chars[0] || 'fogg', 71, 955, 32, 41);
+  } else {
+    drawOvalPortrait(chars[0], 60, 955, 35, 43);
+  }
+
+  g.restore();
+}
+
+export { DETOUR_IDS, FIX_IDS, TICKET_IDS };
