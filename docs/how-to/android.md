@@ -35,6 +35,7 @@ a 2 GB heap, as below.
 cd ~/pinball-ww        # or the worktree you work in
 . ~/.local/opt/android-env.sh
 npm ci
+npx cap telemetry off   # once per host: no Capacitor CLI telemetry
 npx cap sync android   # copies web/ and the plugins into android/ (those copies are gitignored)
 echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 cd android
