@@ -23,35 +23,35 @@ import {
 } from './moby.js';
 
 // Pre-allocated sprite option objects (zero per-frame allocations)
-const SPR_OPTS = { flipX: false, alpha: 1, rot: 0, shadow: true };
+const SPR_OPTS = { flipX: false, scaleY: 1, alpha: 1, rot: 0, shadow: true };
 const SPR_NO_SHADOW = Object.freeze({ shadow: false });
-const SPR_BOAT_OPTS = Object.freeze({ rot: -0.22, shadow: false });
+const SPR_BOAT_OPTS = Object.freeze({ rot: 0, shadow: true });
 const SPR_DOUBLOON_OPTS = Object.freeze({ shadow: true });
 
-// Physics capsule dimensions: 122 u long x 36 u diameter (max AABB height ~48.84 u along lane arch)
+// Physics capsule dimensions: 122 u long x 36 u diameter
 const WHALE_CAP_LEN = 2 * (WHALE_HALF_LEN + WHALE_RADIUS);
 
 /**
- * Compute the sprite draw height so the drawn whale body covers the full 122x36 u physics capsule
- * while preserving the sprite's native aspect ratio.
+ * Compute the sprite draw height so the drawn whale body matches the 122x36 u physics capsule
+ * within +-12% length while preserving the sprite's native aspect ratio and clearing the Lookout rollover.
  */
 export function getWhaleSpriteHeight(spriteKey, iw, ih) {
-  const aspect = iw > 0 && ih > 0 ? iw / ih : 1;
   if (spriteKey === 'whaleFlukes') return 68;
-  if (spriteKey === 'whaleRoll' || spriteKey === 'whaleBreach') {
-    return Math.max(128, (WHALE_CAP_LEN * 1.08) / aspect);
-  }
-  // whaleSurface (320x88, aspect ~3.636): h=50 -> w=181.8 u, covering capsule width & rotated AABB height
-  return Math.max(50, (WHALE_CAP_LEN * 1.06) / aspect);
+  if (spriteKey === 'whaleRoll') return 103;
+  if (spriteKey === 'whaleBreach') return 107;
+  // whaleSurface (320x88, aspect ~3.636): h=37.2 -> w=135.3 u (+10.9% over 122 u capsule, h > 36 u diameter)
+  const aspect = iw > 0 && ih > 0 ? iw / ih : 320 / 88;
+  return Math.max(37.2, (WHALE_CAP_LEN * 1.05) / aspect);
 }
 
 /** Pure helper returning the drawn bounding rect of the whale sprite at the whale's current physics pose. */
 export function getWhaleDrawRect(ts, spriteKey, iw, ih) {
   const h = getWhaleSpriteHeight(spriteKey, iw, ih);
   const w = iw > 0 && ih > 0 ? h * (iw / ih) : h;
+  const yOff = spriteKey === 'whaleRoll' || spriteKey === 'whaleBreach' ? 6 : 0;
   return {
     x: ts.whaleX - w * 0.5,
-    y: ts.whaleY - h * 0.5,
+    y: ts.whaleY + yOff - h * 0.5,
     w,
     h,
   };
@@ -778,7 +778,7 @@ export function drawMobySaucer(g, sc, ts, time, reducedMotion, pal, sprites, tab
   g.lineWidth = 2.0;
   g.stroke();
 
-  // Deep sea basin inside saucer
+  // Deep sea basin inside saucer (kept uncovered so the saucer opening reads clearly)
   g.beginPath();
   g.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
   g.fillStyle = 'rgba(8, 17, 21, 0.90)';
@@ -787,8 +787,16 @@ export function drawMobySaucer(g, sc, ts, time, reducedMotion, pal, sprites, tab
   g.lineWidth = 2.6;
   g.stroke();
 
-  // Illustrated whaleboat sprite centred over the saucer basin
-  drawSprite(g, tableSprites && tableSprites.whaleboat, sc.x, sc.y + 1, 13, SPR_BOAT_OPTS);
+  g.beginPath();
+  g.arc(sc.x, sc.y, sc.r * 0.58, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(4, 10, 14, 0.78)';
+  g.fill();
+  g.strokeStyle = 'rgba(197, 155, 75, 0.42)';
+  g.lineWidth = 1.3;
+  g.stroke();
+
+  // Illustrated whaleboat sprite resting cleanly above the saucer rim (outside the saucer opening)
+  drawSprite(g, tableSprites && tableSprites.whaleboat, sc.x, sc.y - sc.r - 16, 14, SPR_BOAT_OPTS);
 
   // 3 brass porthole boat-lock inserts curving beneath the saucer
   for (let i = 0; i < 3; i++) {
@@ -886,23 +894,29 @@ function drawWhaleSprite(
   if (rec && rec.ready && rec.img) {
     const iw = rec.img.naturalWidth || rec.img.width || 320;
     const ih = rec.img.naturalHeight || rec.img.height || 88;
-    const h = getWhaleSpriteHeight(spriteKey, iw, ih);
-    const breachLift = !reducedMotion && spriteKey === 'whaleBreach' ? -6 : 0;
+    const rect = getWhaleDrawRect(ts, spriteKey, iw, ih);
+    // Level the diagonal whale-roll sprite so its tail & torso align cleanly along the horizontal capsule
+    const rollLevel = spriteKey === 'whaleRoll' ? dir * 0.16 : 0;
     SPR_OPTS.flipX = dir < 0;
+    SPR_OPTS.scaleY = roll.scaleY;
     SPR_OPTS.alpha = roll.alpha;
-    SPR_OPTS.rot = ts.whaleAng + roll.rollAng;
+    SPR_OPTS.rot = ts.whaleAng + roll.rollAng + rollLevel;
     SPR_OPTS.shadow = true;
-    drawSprite(g, rec, wx, wy + roll.heaveY + breachLift, h, SPR_OPTS);
+    drawSprite(g, rec, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5 + roll.heaveY, rect.h, SPR_OPTS);
   }
 
-  // Illustrated water spout sprite on whale hits / fresh surfacing
+  // Illustrated water spout sprite emerging at the sperm whale's brow/blowhole on hits & fresh surfacing
   if (ts.whaleSpoutTimer > 0) {
     const spoutAlpha = Math.max(0, Math.min(1, ts.whaleSpoutTimer / 0.9));
+    const headDist = 56;
+    const spoutX = wx + Math.cos(ts.whaleAng) * dir * headDist;
+    const spoutY = wy + roll.heaveY + Math.sin(ts.whaleAng) * dir * headDist - 34;
     SPR_OPTS.flipX = dir < 0;
+    SPR_OPTS.scaleY = 1;
     SPR_OPTS.alpha = spoutAlpha;
     SPR_OPTS.rot = 0;
     SPR_OPTS.shadow = false;
-    drawSprite(g, tableSprites && tableSprites.spout, wx + dir * 42, wy - 30, 46, SPR_OPTS);
+    drawSprite(g, tableSprites && tableSprites.spout, spoutX, spoutY, 44, SPR_OPTS);
   }
 }
 
@@ -939,6 +953,7 @@ function drawWhaleDiveWake(g, ts, time, reducedMotion, tableSprites) {
     const flukeAlpha = reducedMotion ? 0.9 : Math.max(0, 1 - u * u);
     const sinkY = reducedMotion ? 0 : u * 14;
     SPR_OPTS.flipX = ts.whaleDir < 0;
+    SPR_OPTS.scaleY = 1;
     SPR_OPTS.alpha = flukeAlpha;
     SPR_OPTS.rot = 0;
     SPR_OPTS.shadow = true;
@@ -949,10 +964,11 @@ function drawWhaleDiveWake(g, ts, time, reducedMotion, tableSprites) {
   if (ts.whaleSpoutTimer > 0 && ts.wakeAge < 1.4) {
     const spoutAlpha = Math.max(0, Math.min(1, ts.whaleSpoutTimer / 0.9));
     SPR_OPTS.flipX = ts.whaleDir < 0;
+    SPR_OPTS.scaleY = 1;
     SPR_OPTS.alpha = spoutAlpha;
     SPR_OPTS.rot = 0;
     SPR_OPTS.shadow = false;
-    drawSprite(g, tableSprites && tableSprites.spout, ts.wakeX, ts.wakeY - 28, 46, SPR_OPTS);
+    drawSprite(g, tableSprites && tableSprites.spout, ts.wakeX, ts.wakeY - 28, 44, SPR_OPTS);
   }
 }
 
@@ -1072,10 +1088,11 @@ export function drawMobyDynamic(
 
   // 0. Illustrated Pequod ship sailing just above her quarter-deck (playfield art layer, under balls & ramps)
   SPR_OPTS.flipX = false;
+  SPR_OPTS.scaleY = 1;
   SPR_OPTS.alpha = 1;
   SPR_OPTS.rot = reducedMotion ? 0 : Math.sin(time * 1.2) * 0.025;
   SPR_OPTS.shadow = true;
-  drawSprite(g, tableSprites && tableSprites.pequod, XC, 608, 56, SPR_OPTS);
+  drawSprite(g, tableSprites && tableSprites.pequod, XC, 606, 62, SPR_OPTS);
 
   // 1. 8 Distinctly Coloured Ship Flag inserts along the Gam Orbit upper arch
   // (Each gam ship name is shown once via the i18n `ship.<id>` floating label emitted in moby.js)
@@ -1191,7 +1208,10 @@ export function drawMobyDynamic(
       g.globalAlpha = 1;
     }
 
-    // 3 small brass sighting portholes crowning the mainmast collar
+    // Illustrated Ecuadorian gold doubloon nailed to the mainmast timber (shifted up 6 u so coin centres on r=12 target)
+    drawSprite(g, tableSprites && tableSprites.doubloon, dx, dy - 6, 58, SPR_DOUBLOON_OPTS);
+
+    // 3 small brass sighting portholes crowning the mainmast collar (drawn after doubloon post so middle porthole stays clear)
     for (let i = 0; i < 3; i++) {
       const a = -Math.PI * 0.78 + i * (Math.PI * 0.28);
       const px = dx + Math.cos(a) * 24.5;
@@ -1205,9 +1225,6 @@ export function drawMobyDynamic(
       g.lineWidth = 1.2;
       g.stroke();
     }
-
-    // Illustrated Ecuadorian gold doubloon nailed to the mainmast timber
-    drawSprite(g, tableSprites && tableSprites.doubloon, dx, dy, 54, SPR_DOUBLOON_OPTS);
   }
 
   // 4. THE WHITE WHALE (illustrated whale sprites matching exact physics capsule position & size!)

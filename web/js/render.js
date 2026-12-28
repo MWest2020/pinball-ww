@@ -254,6 +254,17 @@ export function createRenderer(canvas) {
   const rampCanvas = document.createElement('canvas');
   const rctx = rampCanvas.getContext('2d');
 
+  // Set high-quality image smoothing once at context setup (and re-apply only when a canvas resize resets state)
+  function configureSmoothing(g) {
+    if (!g) return;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+  }
+  configureSmoothing(ctx);
+  configureSmoothing(sctx);
+  configureSmoothing(stageBgCtx);
+  configureSmoothing(rctx);
+
   // Pre-rendered sprites (built once, zero per-frame gradient allocations)
   const ballSprite = createBallSprite(false);
   const daylightBallSprite = createBallSprite(true);
@@ -302,6 +313,8 @@ export function createRenderer(canvas) {
     eightyLastPhase: '',
     eightyLastCycle: -1,
     eightyFoggTimer: 0,
+    eightyFixPos: -1,
+    eightyFixFaceRight: null,
   };
   let stageUseSeq = 0;
   const stageBgState = {
@@ -430,6 +443,7 @@ export function createRenderer(canvas) {
     dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
+    configureSmoothing(ctx);
     canvas.style.width = `${cw}px`;
     canvas.style.height = `${ch}px`;
     fit = fitTable(cw, ch);
@@ -596,6 +610,8 @@ export function createRenderer(canvas) {
     spriteVis.eightyLastPhase = '';
     spriteVis.eightyLastCycle = -1;
     spriteVis.eightyFoggTimer = 0;
+    spriteVis.eightyFixPos = -1;
+    spriteVis.eightyFixFaceRight = null;
   }
 
   function resetVisuals() {
@@ -954,6 +970,7 @@ export function createRenderer(canvas) {
 
     staticCanvas.width = Math.round(cw * dpr);
     staticCanvas.height = Math.round(ch * dpr);
+    configureSmoothing(sctx);
 
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -1392,6 +1409,7 @@ export function createRenderer(canvas) {
 
       rampCanvas.width = rampBox.pw;
       rampCanvas.height = rampBox.ph;
+      configureSmoothing(rctx);
       rctx.setTransform(1, 0, 0, 1, 0, 0);
       rctx.clearRect(0, 0, rampBox.pw, rampBox.ph);
       rctx.setTransform(dpr, 0, 0, dpr, -rampBox.px, -rampBox.py);
@@ -2757,6 +2775,7 @@ export function createRenderer(canvas) {
           if (stageBgCanvas.width !== canvas.width || stageBgCanvas.height !== canvas.height) {
             stageBgCanvas.width = canvas.width;
             stageBgCanvas.height = canvas.height;
+            configureSmoothing(stageBgCtx);
           }
           stageBgCtx.setTransform(1, 0, 0, 1, 0, 0);
           stageBgCtx.clearRect(0, 0, stageBgCanvas.width, stageBgCanvas.height);

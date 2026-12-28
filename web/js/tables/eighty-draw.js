@@ -12,7 +12,7 @@
 // - Kiouni elephant-howdah saucer + 3 brass steam-lock gauges
 // - Reform Club green baize whist card-table targets (spade/heart/diamond pips)
 // - Passepartout's 3 detour drop targets (Yokohama circus, Medicine Bow bridge, Shanghai typhoon)
-// - Detective Fix wandering bowler hat & magnifying glass across 3 distant, rail-clear spots
+// - Detective Fix peering sprite wandering across 3 distant, rail-clear spots
 // - Paddle-wheel / brass steam-vent pop bumpers
 // - Reform Club emerald & railway-ticket cream lower third
 // Zero per-frame gradients or shadowBlur (all glows via pre-rendered sprites).
@@ -35,6 +35,7 @@ import {
 const SPR_OPTS = { flipX: false, alpha: 1, rot: 0, shadow: true };
 const SPR_NO_SHADOW = Object.freeze({ shadow: false });
 const SPR_SHADOW = Object.freeze({ shadow: true });
+const FIX_FLIP_HYST = 18; // deadband (table units) so Detective Fix does not jitter-flip as ball crosses his x
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();
@@ -589,13 +590,7 @@ export function drawEightyBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
 
 /** Return true if a stamp/leg icon maps to one of the 4 illustrated transport sprites. */
 function isTransportSpriteIcon(icon) {
-  return (
-    icon === 'train' ||
-    icon === 'steamer' ||
-    icon === 'schooner' ||
-    icon === 'elephant' ||
-    icon === 'sledge'
-  );
+  return icon === 'train' || icon === 'steamer' || icon === 'elephant' || icon === 'sledge';
 }
 
 /** Draw one of the 4 illustrated 1873 book transport sprites (train, steamer, elephant, sledge). */
@@ -606,7 +601,7 @@ function drawTransportSprite(g, icon, x, y, tableSprites, scale = 1) {
   if (icon === 'train') {
     rec = tableSprites.train;
     baseH = 10.5;
-  } else if (icon === 'steamer' || icon === 'schooner') {
+  } else if (icon === 'steamer') {
     rec = tableSprites.steamer;
     baseH = 12;
   } else if (icon === 'elephant') {
@@ -698,7 +693,7 @@ export function drawEightySaucer(g, sc, ts, time, reducedMotion, pal, sprites, t
   g.lineWidth = 2.2;
   g.stroke();
 
-  // Deep Reform-Club emerald basin
+  // Deep Reform-Club emerald basin (kept uncovered so the saucer opening reads clearly)
   g.beginPath();
   g.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
   g.fillStyle = '#122920';
@@ -707,8 +702,16 @@ export function drawEightySaucer(g, sc, ts, time, reducedMotion, pal, sprites, t
   g.lineWidth = 2.4;
   g.stroke();
 
-  // Illustrated Kiouni elephant sprite inside the saucer
-  drawSprite(g, tableSprites && tableSprites.elephant, sc.x, sc.y - 1, 34, SPR_NO_SHADOW);
+  g.beginPath();
+  g.arc(sc.x, sc.y, sc.r * 0.58, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(7, 16, 12, 0.78)';
+  g.fill();
+  g.strokeStyle = 'rgba(207, 161, 76, 0.45)';
+  g.lineWidth = 1.3;
+  g.stroke();
+
+  // Illustrated Kiouni elephant sprite standing cleanly beside the saucer (outside the saucer opening)
+  drawSprite(g, tableSprites && tableSprites.elephant, sc.x - 45, sc.y - 6, 34, SPR_SHADOW);
 
   // 3 brass steam-lock gauge portholes curving beneath Kiouni Scoop
   for (let i = 0; i < 3; i++) {
@@ -741,23 +744,31 @@ export function drawEightyReformTargets(
   tableSprites = null,
   missions = null,
 ) {
-  const targets = standTargets.filter((tg) => tg.bank === 'reformClub');
-  if (!targets.length) return;
+  let hasReform = false;
+  let allLit = true;
+  for (let i = 0; i < standTargets.length; i++) {
+    const tg = standTargets[i];
+    if (tg.bank !== 'reformClub') continue;
+    hasReform = true;
+    if (!reformLit || !reformLit[tg.id]) allLit = false;
+  }
+  if (!hasReform) return;
 
-  // Illustrated Reform Club architectural vignette perched cleanly above the whist target bank
+  // Illustrated Reform Club architectural vignette on the open Reform Club baize (clear of the railway return track)
   const isWagerRank = !!(missions && missions.phase === 'active' && missions.rankIndex === 0);
-  const allLit = targets.every((tg) => reformLit && reformLit[tg.id]);
   if (isWagerRank || allLit) {
     g.globalAlpha = allLit ? 0.65 : 0.36;
-    g.drawImage(sprites.warm, 64 - 30, 398 - 26, 60, 52);
+    g.drawImage(sprites.warm, 240 - 34, 728 - 28, 68, 56);
     g.globalAlpha = 1;
   }
-  drawSprite(g, tableSprites && tableSprites.reformClub, 64, 398, 38, SPR_SHADOW);
+  drawSprite(g, tableSprites && tableSprites.reformClub, 240, 728, 44, SPR_SHADOW);
 
   const suits = ['♠', '♥', '♦'];
+  let suitIdx = 0;
   g.save();
-  for (let i = 0; i < targets.length; i++) {
-    const tg = targets[i];
+  for (let i = 0; i < standTargets.length; i++) {
+    const tg = standTargets[i];
+    if (tg.bank !== 'reformClub') continue;
     const lit = !!(reformLit && reformLit[tg.id]);
     const fl = (targetFlash && targetFlash[tg.id]) || 0;
     const mx = (tg.a[0] + tg.b[0]) * 0.5;
@@ -782,11 +793,12 @@ export function drawEightyReformTargets(
     g.lineWidth = 1.5;
     g.stroke();
 
-    g.fillStyle = i === 0 ? (lit ? '#1c1b19' : pal.parchment) : pal.steamRed;
+    g.fillStyle = suitIdx === 0 ? (lit ? '#1c1b19' : pal.parchment) : pal.steamRed;
     g.font = '700 11px system-ui, -apple-system, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(suits[i % 3], ix, iy + 0.5);
+    g.fillText(suits[suitIdx % 3], ix, iy + 0.5);
+    suitIdx++;
 
     // Chunky mahogany & baize card-table target pad
     g.save();
@@ -1001,6 +1013,7 @@ export function drawEightyFixTarget(
   sprites,
   tableSprites = null,
   balls = null,
+  visState = null,
 ) {
   const activeId = FIX_IDS[ts.fixPos] || FIX_IDS[0];
   const tg = standTargets.find((x) => x.id === activeId);
@@ -1040,7 +1053,8 @@ export function drawEightyFixTarget(
   g.restore();
   g.restore();
 
-  // Determine nearest active ball side; sprite-fix peers LEFT by default, so flipX=true when ball is to his right
+  // Determine nearest active ball side with hysteresis so Fix does not jitter-flip as the ball crosses mx;
+  // sprite-fix peers LEFT by default, so flipX=true when facing right
   let ballX = null;
   if (balls && balls.length) {
     let bestD2 = Infinity;
@@ -1054,11 +1068,26 @@ export function drawEightyFixTarget(
       }
     }
   }
-  SPR_OPTS.flipX = ballX !== null ? ballX > mx : mx < XC;
+  let faceRight;
+  if (visState) {
+    if (visState.eightyFixPos !== ts.fixPos || typeof visState.eightyFixFaceRight !== 'boolean') {
+      visState.eightyFixPos = ts.fixPos;
+      visState.eightyFixFaceRight = ballX !== null ? ballX > mx : mx < XC;
+    }
+    if (ballX !== null) {
+      if (ballX > mx + FIX_FLIP_HYST) visState.eightyFixFaceRight = true;
+      else if (ballX < mx - FIX_FLIP_HYST) visState.eightyFixFaceRight = false;
+    }
+    faceRight = visState.eightyFixFaceRight;
+  } else {
+    faceRight = ballX !== null ? ballX > mx : mx < XC;
+  }
+  const isTightSpot = activeId === 'FX2';
+  SPR_OPTS.flipX = faceRight;
   SPR_OPTS.alpha = 1;
   SPR_OPTS.rot = 0;
   SPR_OPTS.shadow = true;
-  drawSprite(g, tableSprites && tableSprites.fix, mx, my - 10, 48, SPR_OPTS);
+  drawSprite(g, tableSprites && tableSprites.fix, mx, my - (isTightSpot ? 4 : 10), isTightSpot ? 46 : 56, SPR_OPTS);
 }
 
 /**
@@ -1220,10 +1249,12 @@ export function drawEightyDynamic(
         ? !!(ts.stamps[0] || ts.stamps[RING_CITY_COUNT])
         : !!ts.stamps[i];
     const isDest = !isFinale && !inLondonCelebrate && (i === ts.currentStop || isLondonReturnLeg);
-    const stampIcon =
+    // Sea leg (Rangoon/Tankadere): use the steamer sprite (land-yacht sledge stays Nebraska-only; vector-free)
+    const rawIcon =
       i === 0 && (isLondonReturnLeg || inLondonCelebrate || ts.stamps[RING_CITY_COUNT])
         ? STAMP_POSITIONS[RING_CITY_COUNT].stampIcon
         : sp.stampIcon || sp.transport;
+    const stampIcon = rawIcon === 'schooner' ? sp.transport : rawIcon;
 
     if (stamped || isDest) {
       g.globalAlpha = isDest ? pulse * 0.88 : 0.52;
@@ -1479,7 +1510,7 @@ export function drawEightyDynamic(
       const runAng = reducedMotion
         ? visState.eightyPassStartAng
         : visState.eightyPassStartAng + u * 0.56;
-      const trackR = ringR - 14;
+      const trackR = ringR - 15;
       const px = cx + Math.cos(runAng) * trackR;
       const py = cy + Math.sin(runAng) * trackR;
       const tangentX = -Math.sin(runAng);
@@ -1487,10 +1518,10 @@ export function drawEightyDynamic(
       SPR_OPTS.alpha = reducedMotion ? 1 : Math.min(1, visState.eightyPassTimer / 0.35);
       SPR_OPTS.rot = 0;
       SPR_OPTS.shadow = true;
-      drawSprite(g, tableSprites && tableSprites.passepartout, px, py, 28, SPR_OPTS);
+      drawSprite(g, tableSprites && tableSprites.passepartout, px, py, 36, SPR_OPTS);
     }
 
-    // 6b. Phileas Fogg stands by the Reform Club when a rank starts (reduced motion: instant, no movement)
+    // 6b. Phileas Fogg stands beside the Reform Club on the green baize when a rank starts (clear of railway return track)
     const phaseNow = ms ? ms.phase : '';
     const rankNow = ms ? ms.rankIndex : -1;
     const cycleNow = ms ? ms.cycle : -1;
@@ -1511,7 +1542,7 @@ export function drawEightyDynamic(
       SPR_OPTS.alpha = reducedMotion ? 1 : Math.min(1, visState.eightyFoggTimer / 0.4);
       SPR_OPTS.rot = 0;
       SPR_OPTS.shadow = true;
-      drawSprite(g, tableSprites && tableSprites.fogg, 92, 412, 34, SPR_OPTS);
+      drawSprite(g, tableSprites && tableSprites.fogg, 282, 729, 52, SPR_OPTS);
     }
   } else if (ts.stampCelebration > 0) {
     // Fallback when drawEightyDynamic is called standalone without visState
@@ -1523,15 +1554,15 @@ export function drawEightyDynamic(
     SPR_OPTS.alpha = 1;
     SPR_OPTS.rot = 0;
     SPR_OPTS.shadow = true;
-    drawSprite(g, tableSprites && tableSprites.passepartout, cx + Math.cos(a) * (ringR - 14), cy + Math.sin(a) * (ringR - 14), 28, SPR_OPTS);
+    drawSprite(g, tableSprites && tableSprites.passepartout, cx + Math.cos(a) * (ringR - 15), cy + Math.sin(a) * (ringR - 15), 36, SPR_OPTS);
   }
 
-  // 6c. Princess Aouda appears near the Kiouni elephant saucer during the India leg (stop 3: Calcutta)
+  // 6c. Princess Aouda appears near Kiouni & saucer during the India leg (stop 3: Calcutta)
   if (ts.currentStop === 3 && !isFinale && !inLondonCelebrate) {
-    drawSprite(g, tableSprites && tableSprites.aouda, 362, 624, 34, SPR_SHADOW);
+    drawSprite(g, tableSprites && tableSprites.aouda, 366, 564, 44, SPR_SHADOW);
   }
 
-  // 7. Detective Fix wandering stand-up target (peering fix sprite flipped to face the ball)
+  // 7. Detective Fix wandering stand-up target (peering fix sprite flipped with hysteresis to face the ball)
   drawEightyFixTarget(
     g,
     game.world.geo.standTargets,
@@ -1543,6 +1574,7 @@ export function drawEightyDynamic(
     sprites,
     tableSprites,
     game.world.balls,
+    visState,
   );
 }
 

@@ -15,7 +15,7 @@ import {
 // Pre-allocated sprite option objects (zero per-frame allocations)
 const SPR_OPTS = { flipX: false, alpha: 1, rot: 0, shadow: true };
 const SPR_NO_SHADOW = Object.freeze({ shadow: false });
-const SPR_GUARD_OPTS = Object.freeze({ flipX: true, shadow: true });
+const SPR_GUARD_OPTS = Object.freeze({ flipX: false, shadow: true });
 
 /** Pure arc-length helper for the pocket-watch size ring: Calm shows a full steady ring (no countdown sweep). */
 export function getAliceSizeRingArc(mode, frac) {
@@ -752,7 +752,7 @@ export function drawAliceDynamic(
   const pulse = reducedMotion ? 0.72 : 0.52 + 0.38 * Math.sin(time * 4.5);
 
   // 0. Illustrated Caterpillar on the mushroom crest (playfield art layer, under balls & ramps; physics unchanged!)
-  drawSprite(g, tableSprites && tableSprites.caterpillar, def.mushroomCrest.x, def.mushroomCrest.y - 4, 84, null);
+  drawSprite(g, tableSprites && tableSprites.caterpillar, def.mushroomCrest.x, def.mushroomCrest.y + 4, 98, null);
 
   // 0b. Illustrated size-change icons below mushroom entrances: Bottle (shrink, no text) & Cake (grow)
   if (ts.sizeMode === 'shrunk') {
@@ -962,7 +962,7 @@ export function drawAliceDynamic(
       tableSprites && (hopping ? tableSprites.rabbitHop : tableSprites.rabbitWatch),
       drawX,
       drawY,
-      hopping ? 50 : 56,
+      hopping ? 56 : 64,
       SPR_OPTS,
     );
   }
@@ -983,8 +983,9 @@ export function drawAliceDynamic(
     g.globalAlpha = 1;
   }
 
-  // 6. Card-Guard 5 drop targets (readable physical drop bezel + illustrated Card-Guard figure behind each rose)
+  // 6. Card-Guard 5 drop targets (readable physical drop bezel + rose inserts; guard stands clear of pads in open meadow)
   const croquetArches = ms && ms.phase === 'active' && ms.rankIndex === 4 && ms.progress >= 1;
+  let anyGuardUp = false;
   for (let i = 0; i < geo.dropTargets.length; i++) {
     const dtg = geo.dropTargets[i];
     const dropped = !!game.world.dropTargets[dtg.id];
@@ -993,6 +994,7 @@ export function drawAliceDynamic(
     const mx = (dtg.a[0] + dtg.b[0]) * 0.5;
     const my = (dtg.a[1] + dtg.b[1]) * 0.5;
     const rose = def.roseInserts[i];
+    if (!dropped) anyGuardUp = true;
 
     // Real rose shape: parchment white when unpainted, painted crimson red when card guard dropped!
     if (rose) {
@@ -1027,38 +1029,38 @@ export function drawAliceDynamic(
       }
     }
     g.restore();
-
-    // Illustrated Card-Guard figure standing behind the rose while the drop target is up
-    if (!dropped) {
-      drawSprite(g, tableSprites && tableSprites.cardGuard, mx + 3, my - 2, 34, SPR_GUARD_OPTS);
-    }
   }
 
-  // 7. THE CHESHIRE CAT ON THE TREE BOUGH (fades in/out leaving ONLY the floating grin sprite!)
+  // Illustrated Card-Guard figure standing in open garden meadow beside the rose bank (clear of pads, roses & ramp)
+  if (anyGuardUp) {
+    drawSprite(g, tableSprites && tableSprites.cardGuard, 366, 580, 54, SPR_GUARD_OPTS);
+  }
+
+  // 7. THE CHESHIRE CAT ON THE TREE BOUGH (fades in/out leaving ONLY the amused floating grin sprite!)
   if (ts.cheshireTimer > 0) {
-    // 7a. Cheshire Cat sprite on the upper-left tree bough (playfield art layer, UNDER balls & ramps!)
+    // 7a. Cheshire Cat sprite in clear upper-right meadow bough (clear of WR0/WR1/WR2, top lanes & bumpers!)
     const catAlpha = getCheshireCatTreeAlpha(ts, reducedMotion);
     if (catAlpha > 0.02) {
       SPR_OPTS.flipX = false;
       SPR_OPTS.alpha = catAlpha;
       SPR_OPTS.rot = 0;
       SPR_OPTS.shadow = true;
-      drawSprite(g, tableSprites && tableSprites.cheshire, 68, 354, 56, SPR_OPTS);
+      drawSprite(g, tableSprites && tableSprites.cheshire, 392, 204, 64, SPR_OPTS);
     }
 
-    // 7b. Floating Cheshire Grin sprite in the playfield art layer (remains after the cat vanishes!)
+    // 7b. Floating Cheshire Grin sprite (slightly smaller & <= 0.85 opacity so it reads amused, not menacing)
     const alpha = reducedMotion ? 1.0 : ts.cheshireAlpha;
     if (alpha > 0.02) {
       const gx = 254;
       const gy = 232;
-      g.globalAlpha = alpha * 0.65;
-      g.drawImage(sprites.warm, gx - 34, gy - 26, 68, 52);
+      g.globalAlpha = alpha * 0.50;
+      g.drawImage(sprites.warm, gx - 30, gy - 22, 60, 44);
       g.globalAlpha = 1;
       SPR_OPTS.flipX = false;
-      SPR_OPTS.alpha = alpha;
+      SPR_OPTS.alpha = alpha * 0.82;
       SPR_OPTS.rot = 0;
       SPR_OPTS.shadow = false;
-      drawSprite(g, tableSprites && tableSprites.grin, gx, gy, 30, SPR_OPTS);
+      drawSprite(g, tableSprites && tableSprites.grin, gx, gy, 24, SPR_OPTS);
     }
   }
 

@@ -856,6 +856,7 @@ export function drawSprite(g, rec, x, y, h, opts = null) {
   if (!(iw > 0 && ih > 0)) return false;
 
   const flipX = !!(opts && opts.flipX);
+  const scaleY = opts && typeof opts.scaleY === 'number' ? opts.scaleY : 1;
   const rot = opts && typeof opts.rot === 'number' ? opts.rot : 0;
   const alphaOpt = opts && typeof opts.alpha === 'number' ? opts.alpha : 1;
   const shadowOpt = opts && 'shadow' in opts ? opts.shadow : true;
@@ -887,7 +888,9 @@ export function drawSprite(g, rec, x, y, h, opts = null) {
   }
 
   g.globalAlpha = finalAlpha;
-  if (flipX && typeof g.scale === 'function') g.scale(-1, 1);
+  if ((flipX || scaleY !== 1) && typeof g.scale === 'function') {
+    g.scale(flipX ? -1 : 1, scaleY);
+  }
   g.drawImage(img, -w * 0.5, -h * 0.5, w, h);
   g.restore();
   return true;

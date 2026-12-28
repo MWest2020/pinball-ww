@@ -6,10 +6,10 @@ import { createGame, stepFixed } from '../../web/js/game.js';
 import { TABLE_IDS } from '../../web/js/tables/index.js';
 import { drawSprite } from '../../web/js/tables/common.js';
 import { createRenderer, STAGE_TABLE_CONFIG } from '../../web/js/render.js';
-import { ALICE_SPRITES, WHITE_RABBIT_IDS } from '../../web/js/tables/alice.js';
+import { ALICE_SPRITES, CHESHIRE_DURATION, WHITE_RABBIT_IDS } from '../../web/js/tables/alice.js';
 import { drawAliceDynamic } from '../../web/js/tables/alice-draw.js';
-import { MOBY_SPRITES, WHALE_HALF_LEN, WHALE_RADIUS, whalePoseAt } from '../../web/js/tables/moby.js';
-import { drawMobyDynamic, getWhaleDrawRect } from '../../web/js/tables/moby-draw.js';
+import { DOUBLOON_TARGET, MOBY_SPRITES, WHALE_HALF_LEN, WHALE_RADIUS, WHALE_SURFACE_TIME, whalePoseAt } from '../../web/js/tables/moby.js';
+import { drawMobyDynamic, drawMobySaucer, getWhaleDrawRect } from '../../web/js/tables/moby-draw.js';
 import { EIGHTY_SPRITES } from '../../web/js/tables/eighty.js';
 import { drawEightyDynamic, drawEightyFixTarget, drawEightyReformTargets, drawEightySaucer, drawEightyLegCue } from '../../web/js/tables/eighty-draw.js';
 import { createBot } from './bots.mjs';
@@ -30,13 +30,32 @@ function readWebpSize(fileUrl) {
   throw new Error(`Unsupported WebP header chunk "${chunk}" in ${fileUrl}`);
 }
 
+function mulMat(m1, m2) {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
+function applyMat(m, x, y) {
+  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+
 function makeMockCtx(rec = null) {
   const grad = { addColorStop() {} };
   const noop = () => {};
+  let mat = [1, 0, 0, 1, 0, 0];
+  const stack = [];
   const ctx = new Proxy(
     {
       globalAlpha: 1,
       shadowBlur: 0,
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: 'low',
       createLinearGradient() {
         if (rec) rec.gradCalls++;
         return grad;
@@ -47,25 +66,77 @@ function makeMockCtx(rec = null) {
       },
       measureText: (s) => ({ width: String(s || '').length * 7 }),
       save() {
+        stack.push(mat.slice());
         if (rec) rec.ops.push({ op: 'save' });
       },
       restore() {
+        mat = stack.length ? stack.pop() : [1, 0, 0, 1, 0, 0];
         if (rec) rec.ops.push({ op: 'restore' });
       },
+      setTransform(a, b, c, d, e, f) {
+        mat = [a, b, c, d, e, f];
+      },
       translate(x, y) {
+        mat = mulMat(mat, [1, 0, 0, 1, x, y]);
         if (rec) rec.ops.push({ op: 'translate', x, y });
       },
       rotate(a) {
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        mat = mulMat(mat, [c, s, -s, c, 0, 0]);
         if (rec) rec.ops.push({ op: 'rotate', a });
       },
       scale(sx, sy) {
+        mat = mulMat(mat, [sx, 0, 0, sy, 0, 0]);
         if (rec) rec.ops.push({ op: 'scale', sx, sy });
+      },
+      arc(cx, cy, r) {
+        if (rec) {
+          const [wx, wy] = applyMat(mat, cx, cy);
+          rec.ops.push({ op: 'arc', cx: wx, cy: wy, r });
+        }
       },
       ellipse(cx, cy, rx, ry) {
         if (rec) rec.ops.push({ op: 'ellipse', cx, cy, rx, ry });
       },
       drawImage(img, x, y, w, h) {
-        if (rec) rec.ops.push({ op: 'drawImage', img, x, y, w, h, alpha: ctx.globalAlpha });
+        if (rec) {
+          const dw = typeof w === 'number' ? w : img && (img.naturalWidth || img.width || 0);
+          const dh = typeof h === 'number' ? h : img && (img.naturalHeight || img.height || 0);
+          const c0 = applyMat(mat, x, y);
+          const c1 = applyMat(mat, x + dw, y);
+          const c2 = applyMat(mat, x + dw, y + dh);
+          const c3 = applyMat(mat, x, y + dh);
+          const corners = [c0, c1, c2, c3];
+          const xs = corners.map((p) => p[0]);
+          const ys = corners.map((p) => p[1]);
+          const minX = Math.min(...xs);
+          const maxX = Math.max(...xs);
+          const minY = Math.min(...ys);
+          const maxY = Math.max(...ys);
+          rec.ops.push({
+            op: 'drawImage',
+            img,
+            x,
+            y,
+            w: dw,
+            h: dh,
+            alpha: ctx.globalAlpha,
+            corners,
+            drawnW: Math.hypot(c1[0] - c0[0], c1[1] - c0[1]),
+            drawnH: Math.hypot(c3[0] - c0[0], c3[1] - c0[1]),
+            aabb: {
+              minX,
+              maxX,
+              minY,
+              maxY,
+              w: maxX - minX,
+              h: maxY - minY,
+              cx: (minX + maxX) * 0.5,
+              cy: (minY + maxY) * 0.5,
+            },
+          });
+        }
       },
     },
     {
@@ -74,6 +145,9 @@ function makeMockCtx(rec = null) {
       },
       set(target, prop, val) {
         if (prop === 'shadowBlur' && val > 0 && rec) rec.shadowBlurUsed = true;
+        if (prop === 'imageSmoothingQuality' && rec) {
+          rec.smoothingWrites = (rec.smoothingWrites || 0) + 1;
+        }
         target[prop] = val;
         return true;
       },
@@ -87,6 +161,7 @@ test('R9a #1: every sprite URL resolves to a WebP file in web/img and is precach
   const cacheMatch = swSrc.match(/CACHE_NAME\s*=\s*'([^']+)'/);
   assert.ok(cacheMatch, 'web/sw.js must define CACHE_NAME');
   assert.notEqual(cacheMatch[1], 'pinball-ww-v19d', 'CACHE_NAME must be bumped past v19d');
+  assert.notEqual(cacheMatch[1], 'pinball-ww-v20a', 'CACHE_NAME must be bumped past v20a');
 
   // All 3 classics tables declare spriteUrls in STAGE_TABLE_CONFIG
   const expectedCounts = { alice: 8, moby: 8, eighty: 9 };
@@ -173,36 +248,189 @@ test('R9a #2: drawSprite preserves aspect ratio, handles flipX/alpha/rot/shadow 
   }
 });
 
-test('R9a #3: Moby whale drawn rect covers its physics capsule at several lane positions (real WebP aspect ratios)', () => {
+/** Assert that a captured whale drawImage op covers the physics capsule within +-12% length. */
+function assertWhaleDrawCoversCapsule(drawOp, pose, label) {
+  assert.ok(drawOp && drawOp.aabb, `${label}: missing drawImage op`);
+  const capLen = 2 * (WHALE_HALF_LEN + WHALE_RADIUS); // 122 u
+  const capDiam = 2 * WHALE_RADIUS; // 36 u
+  const minLen = capLen * 0.88;
+  const maxLen = capLen * 1.12;
+  assert.ok(
+    drawOp.drawnW >= minLen && drawOp.drawnW <= maxLen,
+    `${label}: drawn length ${drawOp.drawnW.toFixed(1)} must be within +-12% of capsule length ${capLen} [${minLen.toFixed(1)}, ${maxLen.toFixed(1)}]`,
+  );
+  assert.ok(
+    drawOp.drawnH >= capDiam * 0.88,
+    `${label}: drawn height ${drawOp.drawnH.toFixed(1)} must cover capsule diameter ${capDiam}`,
+  );
+  const centerDist = Math.hypot(drawOp.aabb.cx - pose.x, drawOp.aabb.cy - pose.y);
+  assert.ok(
+    centerDist <= 8,
+    `${label}: drawn centre (${drawOp.aabb.cx.toFixed(1)}, ${drawOp.aabb.cy.toFixed(1)}) too far from capsule (${pose.x.toFixed(1)}, ${pose.y.toFixed(1)})`,
+  );
+  const capEndMinX = Math.min(pose.ax, pose.bx) - WHALE_RADIUS * 0.60;
+  const capEndMaxX = Math.max(pose.ax, pose.bx) + WHALE_RADIUS * 0.60;
+  const capEndMinY = Math.min(pose.ay, pose.by) - WHALE_RADIUS * 0.85;
+  const capEndMaxY = Math.max(pose.ay, pose.by) + WHALE_RADIUS * 0.85;
+  assert.ok(
+    drawOp.aabb.minX <= capEndMinX && drawOp.aabb.maxX >= capEndMaxX,
+    `${label}: drawn X [${drawOp.aabb.minX.toFixed(1)}, ${drawOp.aabb.maxX.toFixed(1)}] must cover capsule [${capEndMinX.toFixed(1)}, ${capEndMaxX.toFixed(1)}]`,
+  );
+  assert.ok(
+    drawOp.aabb.minY <= capEndMinY && drawOp.aabb.maxY >= capEndMaxY,
+    `${label}: drawn Y [${drawOp.aabb.minY.toFixed(1)}, ${drawOp.aabb.maxY.toFixed(1)}] must cover capsule [${capEndMinY.toFixed(1)}, ${capEndMaxY.toFixed(1)}]`,
+  );
+}
+
+/** Assert that a saucer sprite stays strictly within 60% of the saucer radius OR outside the saucer opening. */
+function assertSaucerOpeningClear(drawOp, sc, label) {
+  assert.ok(drawOp && drawOp.corners && drawOp.aabb, `${label}: missing saucer sprite drawImage op`);
+  const maxCornerDist = Math.max(...drawOp.corners.map(([cx, cy]) => Math.hypot(cx - sc.x, cy - sc.y)));
+  const inside60 = maxCornerDist <= sc.r * 0.60;
+  const nearX = Math.max(drawOp.aabb.minX, Math.min(sc.x, drawOp.aabb.maxX));
+  const nearY = Math.max(drawOp.aabb.minY, Math.min(sc.y, drawOp.aabb.maxY));
+  const outsideSaucer = Math.hypot(nearX - sc.x, nearY - sc.y) >= sc.r;
+  assert.ok(
+    inside60 || outsideSaucer,
+    `${label}: sprite AABB [${drawOp.aabb.minX.toFixed(1)}..${drawOp.aabb.maxX.toFixed(1)}, ${drawOp.aabb.minY.toFixed(1)}..${drawOp.aabb.maxY.toFixed(1)}] covers saucer (${sc.x},${sc.y},r=${sc.r})`,
+  );
+}
+
+test('R9a #3: Moby whale ACTUAL drawImage rect covers its physics capsule within +-12% length across lane positions & both swim directions (and rejects misplaced/30% draws)', () => {
   const surfaceDim = readWebpSize(new URL('../../web/img/moby/sprite-whale-surface.webp', import.meta.url));
   const rollDim = readWebpSize(new URL('../../web/img/moby/sprite-whale-roll.webp', import.meta.url));
   const breachDim = readWebpSize(new URL('../../web/img/moby/sprite-whale-breach.webp', import.meta.url));
+  const spoutDim = readWebpSize(new URL('../../web/img/moby/sprite-spout.webp', import.meta.url));
 
-  const lanePhases = [-1.42, -1.15, -0.5, 0, 0.5, 1.15, 1.42];
-  const variants = [
-    ['whaleSurface', surfaceDim],
-    ['whaleRoll', rollDim],
-    ['whaleBreach', breachDim],
-  ];
+  const g = createGame('moby', 'classic', { seed: 920 });
+  const lookout = g.world.geo.rollovers[0];
+  const glow = { warm: {}, sea: {}, lantern: {} };
+  const tspr = {
+    whaleSurface: { ready: true, img: { src: 'whale-surface', naturalWidth: surfaceDim.w, naturalHeight: surfaceDim.h } },
+    whaleRoll: { ready: true, img: { src: 'whale-roll', naturalWidth: rollDim.w, naturalHeight: rollDim.h } },
+    whaleBreach: { ready: true, img: { src: 'whale-breach', naturalWidth: breachDim.w, naturalHeight: breachDim.h } },
+    spout: { ready: true, img: { src: 'spout', naturalWidth: spoutDim.w, naturalHeight: spoutDim.h } },
+  };
 
-  for (const p of lanePhases) {
+  // Test both swim directions: dir = +1 (cos(p) >= 0) and dir = -1 (Math.PI - p, cos < 0)
+  const samplePhases = [-1.42, -0.7, 0, 0.7, 1.42];
+  const allPhases = [...samplePhases, ...samplePhases.map((p) => Math.PI - p)];
+
+  for (const p of allPhases) {
     const pose = whalePoseAt(p);
-    const ts = { whaleX: pose.x, whaleY: pose.y, whaleAng: pose.ang, whaleDir: pose.dir };
-    // Exact AABB of the physics capsule segment (ax,ay)-(bx,by) inflated by WHALE_RADIUS
-    const capMinX = Math.min(pose.ax, pose.bx) - WHALE_RADIUS;
-    const capMaxX = Math.max(pose.ax, pose.bx) + WHALE_RADIUS;
-    const capMinY = Math.min(pose.ay, pose.by) - WHALE_RADIUS;
-    const capMaxY = Math.max(pose.ay, pose.by) + WHALE_RADIUS;
-    const capLen = 2 * (WHALE_HALF_LEN + WHALE_RADIUS);
+    const ts = g.tableState;
+    ts.whaleSurfaced = true;
+    ts.whaleSurfaceAge = 1.2;
+    ts.whaleTimer = WHALE_SURFACE_TIME - 1.2;
+    ts.whaleX = pose.x;
+    ts.whaleY = pose.y;
+    ts.whaleAng = pose.ang;
+    ts.whaleDir = pose.dir;
+    ts.whaleFacing = pose.facing;
+    ts.whaleRollTimer = 0;
+    ts.whaleSpoutTimer = 0.8;
+    g.missions.phase = 'active';
 
-    for (const [key, dim] of variants) {
-      const rect = getWhaleDrawRect(ts, key, dim.w, dim.h);
-      assert.ok(rect.w >= capLen, `${key} at p=${p}: drawn width (${rect.w.toFixed(1)}) must cover capsule length (${capLen})`);
-      assert.ok(rect.x <= capMinX + 1e-6, `${key} at p=${p}: left edge ${rect.x.toFixed(2)} must be <= ${capMinX.toFixed(2)}`);
-      assert.ok(rect.x + rect.w >= capMaxX - 1e-6, `${key} at p=${p}: right edge ${(rect.x + rect.w).toFixed(2)} must be >= ${capMaxX.toFixed(2)}`);
-      assert.ok(rect.y <= capMinY + 1e-6, `${key} at p=${p}: top edge ${rect.y.toFixed(2)} must be <= ${capMinY.toFixed(2)}`);
-      assert.ok(rect.y + rect.h >= capMaxY - 1e-6, `${key} at p=${p}: bottom edge ${(rect.y + rect.h).toFixed(2)} must be >= ${capMaxY.toFixed(2)}`);
-    }
+    // 1. Surface swimming sprite via ACTUAL drawMobyDynamic drawImage rect + spout at brow
+    // (Use last matching drawImage because the sighting-counter plaque draws a tiny icon first)
+    const recSurf = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawMobyDynamic(makeMockCtx(recSurf), g, 0.016, 0, true, glow, {}, tspr);
+    const surfOps = recSurf.ops.filter((o) => o.op === 'drawImage' && o.img === tspr.whaleSurface.img);
+    const surfOp = surfOps[surfOps.length - 1];
+    assertWhaleDrawCoversCapsule(surfOp, pose, `whaleSurface p=${p.toFixed(2)} dir=${pose.dir}`);
+
+    // Verify getWhaleDrawRect matches the actual drawn dimensions
+    const expectedRect = getWhaleDrawRect(ts, 'whaleSurface', surfaceDim.w, surfaceDim.h);
+    assert.ok(Math.abs(surfOp.drawnW - expectedRect.w) < 1e-3, 'getWhaleDrawRect width must match actual drawImage');
+
+    // Spout must sit near the whale's front brow/head (in swim direction), not mid-back
+    const spoutOp = recSurf.ops.find((o) => o.op === 'drawImage' && o.img === tspr.spout.img);
+    assert.ok(spoutOp, 'Spout must draw when whaleSpoutTimer > 0');
+    const spoutForward = (spoutOp.aabb.cx - pose.x) * pose.dir;
+    assert.ok(
+      spoutForward >= 48 && spoutForward <= 68,
+      `Spout must sit near whale brow (+48..68 u forward), got ${spoutForward.toFixed(1)} u at p=${p.toFixed(2)}`,
+    );
+
+    // 2. Roll sprite on hit: covers capsule within +-12% AND clears the Lookout rollover
+    ts.whaleRollTimer = 0.5;
+    ts.whaleSpoutTimer = 0;
+    const recRoll = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawMobyDynamic(makeMockCtx(recRoll), g, 0.016, 0, true, glow, {}, tspr);
+    const rollOp = recRoll.ops.find((o) => o.op === 'drawImage' && o.img === tspr.whaleRoll.img);
+    assertWhaleDrawCoversCapsule(rollOp, pose, `whaleRoll p=${p.toFixed(2)} dir=${pose.dir}`);
+    const nearRollX = Math.max(rollOp.aabb.minX, Math.min(lookout.x, rollOp.aabb.maxX));
+    const nearRollY = Math.max(rollOp.aabb.minY, Math.min(lookout.y, rollOp.aabb.maxY));
+    assert.ok(
+      Math.hypot(lookout.x - nearRollX, lookout.y - nearRollY) >= lookout.r - 0.5,
+      `whaleRoll must not overlap Lookout rollover at p=${p.toFixed(2)}`,
+    );
+
+    // 3. Breach sprite on finale: covers capsule within +-12% AND clears the Lookout rollover
+    ts.whaleRollTimer = 0;
+    g.missions.phase = 'finale';
+    const vis = {
+      mobyBreachTimer: 0.8,
+      mobyLastPhase: 'finale',
+      mobyLastDoubJp: 0,
+      mobyLastMbJp: 0,
+      mobyLastChaseCombo: 0,
+      mobyWasSurfaced: true,
+    };
+    const recBreach = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawMobyDynamic(makeMockCtx(recBreach), g, 0.016, 0, false, glow, {}, tspr, vis);
+    const breachOp = recBreach.ops.find((o) => o.op === 'drawImage' && o.img === tspr.whaleBreach.img);
+    assertWhaleDrawCoversCapsule(breachOp, pose, `whaleBreach p=${p.toFixed(2)} dir=${pose.dir}`);
+    const nearBrX = Math.max(breachOp.aabb.minX, Math.min(lookout.x, breachOp.aabb.maxX));
+    const nearBrY = Math.max(breachOp.aabb.minY, Math.min(lookout.y, breachOp.aabb.maxY));
+    assert.ok(
+      Math.hypot(lookout.x - nearBrX, lookout.y - nearBrY) >= lookout.r - 1.5,
+      `whaleBreach must not overlap Lookout rollover at p=${p.toFixed(2)}`,
+    );
+  }
+
+  // 4. Negative self-checks: moving draw to (0,0) OR scaling to 30% MUST FAIL the assertion!
+  {
+    const pose = whalePoseAt(0);
+    const fakeImg = tspr.whaleSurface.img;
+    // Moved to (0, 0)
+    const recOrigin = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    const ctxOrigin = makeMockCtx(recOrigin);
+    ctxOrigin.drawImage(fakeImg, -67.6, -18.6, 135.3, 37.2);
+    assert.throws(
+      () => assertWhaleDrawCoversCapsule(recOrigin.ops[0], pose, 'moved-to-origin'),
+      'Assertion MUST fail if whale draw is moved to (0,0)',
+    );
+    // Scaled to 30%
+    const recSmall = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    const ctxSmall = makeMockCtx(recSmall);
+    ctxSmall.translate(pose.x, pose.y);
+    ctxSmall.drawImage(fakeImg, -67.6 * 0.3, -18.6 * 0.3, 135.3 * 0.3, 37.2 * 0.3);
+    assert.throws(
+      () => assertWhaleDrawCoversCapsule(recSmall.ops.find((o) => o.op === 'drawImage'), pose, 'scaled-30pct'),
+      'Assertion MUST fail if whale draw is scaled to 30%',
+    );
+  }
+
+  // 5. getWhaleSurfaceRoll().scaleY is actually applied during early surfacing
+  {
+    const pose = whalePoseAt(0);
+    const ts = g.tableState;
+    ts.whaleSurfaced = true;
+    ts.whaleSurfaceAge = 0.2;
+    ts.whaleTimer = WHALE_SURFACE_TIME - 0.2;
+    ts.whaleX = pose.x;
+    ts.whaleY = pose.y;
+    ts.whaleAng = pose.ang;
+    ts.whaleDir = 1;
+    ts.whaleRollTimer = 0;
+    g.missions.phase = 'active';
+    const recEmerge = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawMobyDynamic(makeMockCtx(recEmerge), g, 0.016, 1.0, false, glow, {}, tspr);
+    assert.ok(
+      recEmerge.ops.some((o) => o.op === 'scale' && o.sy > 0.8 && o.sy < 0.95),
+      'Emerging whale must apply getWhaleSurfaceRoll().scaleY via ctx.scale',
+    );
   }
 });
 
@@ -463,5 +691,231 @@ test('R9a #5: determinism of all six tables unchanged vs pre-R9a baseline (exact
     const r2 = runHash(tid);
     assert.deepEqual(r1, r2, `${tid}: repeated simulation must be deterministic`);
     assert.deepEqual(r1, BASELINE[tid], `${tid}: determinism must match pre-R9a baseline`);
+  }
+});
+
+test('R9b #6: saucer openings uncovered, doubloon behind portholes, Alice/Eighty clearances, Fix hysteresis, Cheshire grin <=0.85, and imageSmoothingQuality=high once at setup', () => {
+  const glow = { warm: {}, sea: {}, lantern: {} };
+
+  // 1. Saucer openings are NOT covered on Moby (whaleboat) and Eighty (elephant)
+  {
+    const boatDim = readWebpSize(new URL('../../web/img/moby/sprite-whaleboat.webp', import.meta.url));
+    const gm = createGame('moby', 'classic', { seed: 930 });
+    const scM = gm.world.geo.scoops[0];
+    const boatImg = { src: 'whaleboat', naturalWidth: boatDim.w, naturalHeight: boatDim.h };
+    const recM = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawMobySaucer(makeMockCtx(recM), scM, gm.tableState, 1.0, false, gm.tableDef.palette, glow, {
+      whaleboat: { ready: true, img: boatImg },
+    });
+    const boatOp = recM.ops.find((o) => o.op === 'drawImage' && o.img === boatImg);
+    assertSaucerOpeningClear(boatOp, scM, 'Moby whaleboat saucer');
+
+    const eleDim = readWebpSize(new URL('../../web/img/eighty/sprite-elephant.webp', import.meta.url));
+    const ge = createGame('eighty', 'classic', { seed: 931 });
+    const scE = ge.world.geo.scoops[0];
+    const eleImg = { src: 'elephant', naturalWidth: eleDim.w, naturalHeight: eleDim.h };
+    const recE = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawEightySaucer(makeMockCtx(recE), scE, ge.tableState, 1.0, false, ge.tableDef.palette, glow, {
+      elephant: { ready: true, img: eleImg },
+    });
+    const eleOp = recE.ops.find((o) => o.op === 'drawImage' && o.img === eleImg);
+    assertSaucerOpeningClear(eleOp, scE, 'Eighty Kiouni elephant saucer');
+
+    // Negative check: a large sprite centered over the saucer MUST fail assertSaucerOpeningClear
+    const recBad = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    const ctxBad = makeMockCtx(recBad);
+    ctxBad.drawImage(eleImg, scE.x - 17, scE.y - 17, 34, 34);
+    assert.throws(
+      () => assertSaucerOpeningClear(recBad.ops[0], scE, 'covering-saucer'),
+      'Saucer check must reject a sprite covering the opening',
+    );
+  }
+
+  // 2. Moby doubloon: drawn BEFORE the 3 sighting portholes, shifted up ~6 u, h ~ 58
+  {
+    const doubDim = readWebpSize(new URL('../../web/img/moby/sprite-doubloon.webp', import.meta.url));
+    const gm = createGame('moby', 'classic', { seed: 932 });
+    const doubImg = { src: 'doubloon', naturalWidth: doubDim.w, naturalHeight: doubDim.h };
+    const rec = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawMobyDynamic(makeMockCtx(rec), gm, 0.016, 1.0, false, glow, {}, {
+      doubloon: { ready: true, img: doubImg },
+    });
+    const doubIdx = rec.ops.findIndex((o) => o.op === 'drawImage' && o.img === doubImg);
+    assert.ok(doubIdx >= 0, 'Doubloon sprite must draw');
+    const doubOp = rec.ops[doubIdx];
+    assert.ok(Math.abs(doubOp.aabb.cy - (DOUBLOON_TARGET.y - 6)) <= 1.5, 'Doubloon must be shifted up ~6 u');
+    assert.ok(doubOp.drawnH >= 56 && doubOp.drawnH <= 60, `Doubloon height must be ~58, got ${doubOp.drawnH}`);
+    const portholesAfter = rec.ops
+      .slice(doubIdx + 1)
+      .filter((o) => o.op === 'arc' && Math.abs(o.r - 3.6) < 0.2 && o.cy < DOUBLOON_TARGET.y);
+    assert.equal(portholesAfter.length, 3, 'All 3 sighting portholes must draw AFTER the doubloon sprite');
+  }
+
+  // 3. Alice: Cheshire clears WR0, Card Guard clears CG1..CG5 pads, Cheshire Grin smaller & <= 0.85 opacity
+  {
+    const ga = createGame('alice', 'classic', { seed: 933 });
+    ga.tableState.cheshireTimer = CHESHIRE_DURATION - 1.0;
+    ga.tableState.cheshireAlpha = 1.0;
+    const cheshDim = readWebpSize(new URL('../../web/img/alice/sprite-cheshire.webp', import.meta.url));
+    const grinDim = readWebpSize(new URL('../../web/img/alice/sprite-grin.webp', import.meta.url));
+    const guardDim = readWebpSize(new URL('../../web/img/alice/sprite-card-guard.webp', import.meta.url));
+    const cheshImg = { src: 'cheshire', naturalWidth: cheshDim.w, naturalHeight: cheshDim.h };
+    const grinImg = { src: 'grin', naturalWidth: grinDim.w, naturalHeight: grinDim.h };
+    const guardImg = { src: 'card-guard', naturalWidth: guardDim.w, naturalHeight: guardDim.h };
+    const tspr = {
+      cheshire: { ready: true, img: cheshImg },
+      grin: { ready: true, img: grinImg },
+      cardGuard: { ready: true, img: guardImg },
+    };
+    const rec = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawAliceDynamic(makeMockCtx(rec), ga, 0.016, 1.0, false, glow, {}, tspr);
+
+    // Cheshire Cat must not overlap WR0 [35, 342]-[35, 380]
+    const cheshOp = rec.ops.find((o) => o.op === 'drawImage' && o.img === cheshImg);
+    assert.ok(cheshOp, 'Cheshire Cat must draw');
+    const overlapsWR0 =
+      cheshOp.aabb.minX <= 42 && cheshOp.aabb.maxX >= 28 && cheshOp.aabb.minY <= 382 && cheshOp.aabb.maxY >= 340;
+    assert.equal(overlapsWR0, false, 'Cheshire Cat must not cover WR0 rabbit target');
+
+    // Cheshire Grin must be smaller (<= 26 u) and at most 0.85 opacity (both normal & reducedMotion)
+    const grinOp = rec.ops.find((o) => o.op === 'drawImage' && o.img === grinImg);
+    assert.ok(grinOp, 'Cheshire Grin must draw');
+    assert.ok(grinOp.drawnH <= 26, `Cheshire Grin must be smaller (<= 26 u), got ${grinOp.drawnH}`);
+    assert.ok(grinOp.alpha <= 0.85, `Cheshire Grin opacity must be <= 0.85, got ${grinOp.alpha}`);
+    const recRM = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+    drawAliceDynamic(makeMockCtx(recRM), ga, 0.016, 1.0, true, glow, {}, tspr);
+    const grinOpRM = recRM.ops.find((o) => o.op === 'drawImage' && o.img === grinImg);
+    assert.ok(grinOpRM && grinOpRM.alpha <= 0.85, 'Reduced-motion Cheshire Grin opacity must also be <= 0.85');
+
+    // Card Guard must not overlap any drop-target pad (x in [461, 478], y in [412, 566])
+    const guardOps = rec.ops.filter((o) => o.op === 'drawImage' && o.img === guardImg);
+    assert.ok(guardOps.length >= 1, 'Card Guard must draw while drop targets are standing');
+    for (const op of guardOps) {
+      const overlapsPad =
+        op.aabb.minX <= 478 && op.aabb.maxX >= 461 && op.aabb.minY <= 566 && op.aabb.maxY >= 412;
+      assert.equal(overlapsPad, false, 'Card Guard must not sit on top of drop-target pads');
+    }
+  }
+
+  // 4. Eighty: Reform Club & Fogg clear of railway return track (x in [68, 134]), Fix hysteresis works, no per-draw smoothing writes
+  {
+    const ge = createGame('eighty', 'classic', { seed: 934 });
+    const rcDim = readWebpSize(new URL('../../web/img/eighty/sprite-reform-club.webp', import.meta.url));
+    const foggDim = readWebpSize(new URL('../../web/img/eighty/sprite-fogg.webp', import.meta.url));
+    const fixDim = readWebpSize(new URL('../../web/img/eighty/sprite-fix.webp', import.meta.url));
+    const rcImg = { src: 'reform-club', naturalWidth: rcDim.w, naturalHeight: rcDim.h };
+    const foggImg = { src: 'fogg', naturalWidth: foggDim.w, naturalHeight: foggDim.h };
+    const fixImg = { src: 'fix', naturalWidth: fixDim.w, naturalHeight: fixDim.h };
+    const tspr = {
+      reformClub: { ready: true, img: rcImg },
+      fogg: { ready: true, img: foggImg },
+      fix: { ready: true, img: fixImg },
+    };
+    const recRC = { ops: [], gradCalls: 0, shadowBlurUsed: false, smoothingWrites: 0 };
+    drawEightyReformTargets(
+      makeMockCtx(recRC),
+      ge.world.geo.standTargets,
+      ge.tableState.reformLit,
+      {},
+      ge.tableDef.palette,
+      glow,
+      tspr,
+      ge.missions,
+    );
+    const rcOp = recRC.ops.find((o) => o.op === 'drawImage' && o.img === rcImg);
+    assert.ok(rcOp, 'Reform Club sprite must draw');
+    assert.ok(rcOp.aabb.minX > 136 || rcOp.aabb.minY > 664, 'Reform Club must sit clear of the railway return track');
+
+    const vis = {
+      eightyLastLegs: 0,
+      eightyPassTimer: 0,
+      eightyPassStartAng: -Math.PI * 0.5,
+      eightyLastRank: -1,
+      eightyLastPhase: '',
+      eightyLastCycle: -1,
+      eightyFoggTimer: 0,
+      eightyFixPos: -1,
+      eightyFixFaceRight: null,
+    };
+    const recDyn = { ops: [], gradCalls: 0, shadowBlurUsed: false, smoothingWrites: 0 };
+    drawEightyDynamic(makeMockCtx(recDyn), ge, 0.016, 1.0, false, glow, {}, tspr, vis);
+    const foggOp = recDyn.ops.find((o) => o.op === 'drawImage' && o.img === foggImg);
+    assert.ok(foggOp, 'Fogg must draw at rank start');
+    assert.ok(foggOp.aabb.minX > 136 || foggOp.aabb.minY > 664, 'Fogg must sit clear of the railway return track');
+    assert.equal(recDyn.smoothingWrites, 0, 'imageSmoothingQuality must NOT be written per draw call');
+
+    // Fix flip hysteresis around FX0 (mx = 153): stays facing right across deadband [-18, +18]
+    const fixVis = { eightyFixPos: -1, eightyFixFaceRight: null };
+    const stepFix = (bx) => {
+      const r = { ops: [], gradCalls: 0, shadowBlurUsed: false };
+      drawEightyFixTarget(
+        makeMockCtx(r),
+        ge.world.geo.standTargets,
+        ge.tableState,
+        {},
+        1.0,
+        false,
+        ge.tableDef.palette,
+        glow,
+        tspr,
+        [{ x: bx, y: 630 }],
+        fixVis,
+      );
+      return r.ops.some((o) => o.op === 'scale' && o.sx === -1);
+    };
+    assert.equal(stepFix(195), true, 'Ball well to right -> Fix faces right');
+    assert.equal(stepFix(145), true, 'Ball crosses slightly left (-8 u inside deadband) -> Fix holds right');
+    assert.equal(stepFix(120), false, 'Ball well to left (-33 u past deadband) -> Fix flips left');
+    assert.equal(stepFix(162), false, 'Ball crosses slightly right (+9 u inside deadband) -> Fix holds left');
+  }
+
+  // 5. Renderer sets imageSmoothingQuality = 'high' once at context setup / resize, not per frame
+  {
+    const origDoc = globalThis.document;
+    const origImg = globalThis.Image;
+    const mainRec = { ops: [], gradCalls: 0, shadowBlurUsed: false, smoothingWrites: 0 };
+    class FakeCanvas {
+      constructor(rec = null) {
+        this.width = 390;
+        this.height = 844;
+        this.style = {};
+        this._ctx = makeMockCtx(rec);
+      }
+      getContext() {
+        return this._ctx;
+      }
+    }
+    class FakeImage {
+      constructor() {
+        this._src = '';
+        this.naturalWidth = 320;
+        this.naturalHeight = 200;
+      }
+      get src() {
+        return this._src;
+      }
+      set src(v) {
+        this._src = v;
+        if (v && typeof this.onload === 'function') this.onload();
+      }
+    }
+    globalThis.document = { createElement: () => new FakeCanvas(null) };
+    globalThis.Image = FakeImage;
+    try {
+      const mainCanvas = new FakeCanvas(mainRec);
+      const renderer = createRenderer(mainCanvas);
+      assert.equal(mainCanvas._ctx.imageSmoothingQuality, 'high', 'Context setup must set imageSmoothingQuality = high');
+      renderer.resize(390, 844);
+      assert.equal(mainCanvas._ctx.imageSmoothingQuality, 'high', 'Resize must preserve imageSmoothingQuality = high');
+      const writesAfterSetup = mainRec.smoothingWrites;
+      const g = createGame('eighty', 'classic', { seed: 935 });
+      g.phase = 'playing';
+      renderer.render(g, 0.016, 'en');
+      renderer.render(g, 0.016, 'en');
+      assert.equal(mainRec.smoothingWrites, writesAfterSetup, 'Rendering frames must not set imageSmoothingQuality per draw call');
+    } finally {
+      globalThis.document = origDoc;
+      globalThis.Image = origImg;
+    }
   }
 });
