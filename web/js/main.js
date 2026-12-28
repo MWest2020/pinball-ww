@@ -21,6 +21,9 @@ import {
   INITIALS_ALPHABET,
   isValidInitials,
 } from './storage.js';
+import { createUnlock, gateActive } from './unlock.js';
+import { createNativeBilling, isNativeApp, storePurchaseAllowed } from './billing-native.js';
+import { makeQuestion, checkAnswer, MAX_TRIES } from './parental-gate.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -101,12 +104,62 @@ const els = {
   helpTipsBody: $('help-tips-body'),
   helpTablesList: $('help-tables-list'),
   btnHelpClose: $('btn-help-close'),
+
+  // Full version (store-prep): only used while the gate is active
+  settingsFullRow: $('settings-full-row'),
+  settingsFullLabel: $('settings-full-label'),
+  btnSettingsFull: $('btn-settings-full'),
+  settingsFullOpen: $('settings-full-open'),
+  unlockModal: $('unlock-modal'),
+  unlockTitle: $('unlock-title'),
+  unlockBody: $('unlock-body'),
+  unlockStatus: $('unlock-status'),
+  unlockActions: $('unlock-actions'),
+  btnUnlockBuy: $('btn-unlock-buy'),
+  btnUnlockRestore: $('btn-unlock-restore'),
+  btnUnlockCode: $('btn-unlock-code'),
+  unlockCodeBox: $('unlock-code-box'),
+  unlockCodeLabel: $('unlock-code-label'),
+  unlockCodeInput: $('unlock-code-input'),
+  btnUnlockCodeSubmit: $('btn-unlock-code-submit'),
+  btnUnlockClose: $('btn-unlock-close'),
+  gateModal: $('gate-modal'),
+  gateTitle: $('gate-title'),
+  gateForm: $('gate-form'),
+  gateQuestion: $('gate-question'),
+  gateInput: $('gate-input'),
+  gateHint: $('gate-hint'),
+  btnGateOk: $('btn-gate-ok'),
+  btnGateCancel: $('btn-gate-cancel'),
 };
 
 const settings = loadSettings({ vibration: defaultHapticsEnabled() });
 const audio = createAudio(settings.sound);
 const haptics = createHaptics({ enabled: settings.vibration });
 const renderer = createRenderer(els.canvas);
+
+// Full version: the gate is active only in the native app (or on the web with ?gate); otherwise
+// every table is open and none of the unlock UI shows (unlock.js).
+function localStore() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+const GATE = gateActive(window);
+const unlock = createUnlock({
+  active: GATE,
+  billing: GATE && storePurchaseAllowed(window) ? createNativeBilling(window) : null,
+  storage: localStore(),
+});
+let unlockReturnTo = null; // 'settings' when the full-version card was opened from Settings
+let unlockStatusKey = '';
+let unlockCodeOpen = false;
+let unlockBusy = false;
+let gateQuestionNow = null;
+let gateTries = 0;
+let gateAction = null;
 
 let screen = 'menu'; // 'menu' | 'game'
 let activeModal = null; // null | 'pause' | 'gameover' | 'settings' | 'help'
@@ -198,6 +251,11 @@ function syncSettingsUI() {
     els.btnVibrationOn.classList.toggle('is-active', settings.vibration);
     els.btnVibrationOff.classList.toggle('is-active', !settings.vibration);
   }
+  if (els.settingsFullRow) {
+    els.settingsFullRow.classList.toggle('is-hidden', !unlock.active);
+    els.btnSettingsFull.classList.toggle('is-hidden', unlock.isOwned());
+    els.settingsFullOpen.classList.toggle('is-hidden', !unlock.isOwned());
+  }
   els.btnLangEn.classList.toggle('is-active', lang === 'en');
   els.btnLangNl.classList.toggle('is-active', lang === 'nl');
   els.btnPauseSound.textContent = `${t(lang, 'settings.sound')}: ${t(
@@ -241,6 +299,10 @@ function initTableCards() {
     emblem.setAttribute('aria-hidden', 'true');
     art.appendChild(emblem);
 
+    const lock = document.createElement('span');
+    lock.className = 'table-card__lock is-hidden';
+    art.appendChild(lock);
+
     const body = document.createElement('div');
     body.className = 'table-card__body';
 
@@ -271,18 +333,26 @@ function initTableCards() {
 
     card.addEventListener('click', () => {
       audio.unlock();
+      if (unlock.isLocked(def.id)) {
+        openUnlock();
+        return;
+      }
       startTable(def.id);
     });
 
     els.tableGrid.appendChild(card);
-    tableCards.set(def.id, { def, img, title, tag, scoresList, best, play });
+    tableCards.set(def.id, { def, card, img, title, tag, scoresList, best, play, lock });
   }
 }
 
 function updateTableCards() {
   initTableCards();
   const lang = settings.lang;
-  for (const { def, img, title, tag, scoresList, best, play } of tableCards.values()) {
+  for (const { def, card, img, title, tag, scoresList, best, play, lock } of tableCards.values()) {
+    const locked = unlock.isLocked(def.id);
+    card.classList.toggle('is-locked', locked);
+    lock.classList.toggle('is-hidden', !locked);
+    lock.textContent = t(lang, 'unlock.badge');
     img.alt = t(lang, def.nameKey);
     if (img.complete && img.naturalWidth > 0) {
       img.classList.add('is-loaded');
@@ -322,7 +392,7 @@ function updateTableCards() {
         }`
       : t(lang, 'menu.noBest');
     best.textContent = `${t(lang, 'menu.best')}: ${bestText}`;
-    play.textContent = t(lang, 'menu.play');
+    play.textContent = t(lang, locked ? 'unlock.cta' : 'menu.play');
   }
 }
 
@@ -379,6 +449,19 @@ function applyTranslations() {
   els.btnLangEn.textContent = t(lang, 'settings.langEn');
   els.btnLangNl.textContent = t(lang, 'settings.langNl');
   els.btnSettingsClose.textContent = t(lang, 'settings.close');
+  els.settingsFullLabel.textContent = t(lang, 'settings.fullVersion');
+  els.btnSettingsFull.textContent = t(lang, 'unlock.cta');
+  els.settingsFullOpen.textContent = t(lang, 'settings.fullOpen');
+  els.unlockTitle.textContent = t(lang, 'unlock.title');
+  els.btnUnlockRestore.textContent = t(lang, 'unlock.restore');
+  els.btnUnlockCode.textContent = t(lang, 'unlock.haveCode');
+  els.unlockCodeLabel.textContent = t(lang, 'unlock.codeLabel');
+  els.unlockCodeInput.setAttribute('aria-label', t(lang, 'unlock.codeLabel'));
+  els.btnUnlockCodeSubmit.textContent = t(lang, 'unlock.codeSubmit');
+  els.gateTitle.textContent = t(lang, 'gate.title');
+  els.btnGateOk.textContent = t(lang, 'gate.ok');
+  els.btnGateCancel.textContent = t(lang, 'gate.cancel');
+  renderUnlock();
 
   els.helpTitle.textContent = t(lang, 'help.title');
   els.helpTouchTitle.textContent = t(lang, 'help.touchTitle');
@@ -540,11 +623,24 @@ function openModal(name, returnTo = null) {
   els.gameoverModal.classList.toggle('is-hidden', name !== 'gameover');
   els.settingsModal.classList.toggle('is-hidden', name !== 'settings');
   els.helpModal.classList.toggle('is-hidden', name !== 'help');
+  els.unlockModal.classList.toggle('is-hidden', name !== 'unlock');
+  els.gateModal.classList.toggle('is-hidden', name !== 'gate');
 }
 
 function closeModal() {
   if (activeModal === 'help' && modalReturnTo === 'pause') {
     openModal('pause');
+    return;
+  }
+  if (activeModal === 'gate') {
+    // back to the full-version card the gate was asked from
+    gateAction = null;
+    openModal('unlock', unlockReturnTo);
+    renderUnlock();
+    return;
+  }
+  if (activeModal === 'unlock' && modalReturnTo === 'settings') {
+    openModal('settings');
     return;
   }
   activeModal = null;
@@ -555,6 +651,8 @@ function closeModal() {
   els.gameoverModal.classList.add('is-hidden');
   els.settingsModal.classList.add('is-hidden');
   els.helpModal.classList.add('is-hidden');
+  els.unlockModal.classList.add('is-hidden');
+  els.gateModal.classList.add('is-hidden');
 }
 
 function showMenu() {
@@ -579,6 +677,11 @@ function resizePlayArea() {
 }
 
 function startTable(tableId) {
+  if (unlock.isLocked(tableId)) {
+    showMenu();
+    openUnlock();
+    return;
+  }
   commitClassicInitials();
   saveCalmBest();
   closeModal();
@@ -605,6 +708,100 @@ function startTable(tableId) {
   lastHudGoalText = '';
   lastHudBadgeText = '';
   updateHud();
+}
+
+// ---- Full version: the card, the parental gate, the store and the code (store-prep) ----
+
+function renderUnlock() {
+  if (!els.unlockModal) return;
+  const lang = settings.lang;
+  const owned = unlock.isOwned();
+  const canStore = unlock.active && storePurchaseAllowed(window);
+  els.unlockBody.textContent = t(lang, owned ? 'unlock.bodyOpen' : 'unlock.body');
+  const price = unlock.price();
+  els.btnUnlockBuy.textContent = price ? `${t(lang, 'unlock.buy')} (${price})` : t(lang, 'unlock.buy');
+  els.unlockActions.classList.toggle('is-hidden', owned);
+  els.btnUnlockBuy.classList.toggle('is-hidden', !canStore);
+  els.btnUnlockRestore.classList.toggle('is-hidden', !canStore);
+  els.unlockCodeBox.classList.toggle('is-hidden', owned || !unlockCodeOpen);
+  for (const b of [els.btnUnlockBuy, els.btnUnlockRestore, els.btnUnlockCode, els.btnUnlockCodeSubmit]) {
+    b.disabled = unlockBusy;
+  }
+  const statusKey = unlockBusy ? 'unlock.busy' : unlockStatusKey;
+  els.unlockStatus.textContent = statusKey ? t(lang, statusKey) : '';
+  els.unlockStatus.classList.toggle('is-hidden', !statusKey);
+  els.btnUnlockClose.textContent = t(lang, owned ? 'unlock.done' : 'unlock.later');
+}
+
+function openUnlock(returnTo = null) {
+  if (!unlock.active) return;
+  unlockReturnTo = returnTo;
+  unlockStatusKey = '';
+  unlockCodeOpen = false;
+  els.unlockCodeInput.value = '';
+  openModal('unlock', returnTo);
+  renderUnlock();
+}
+
+function newGateQuestion(hintKey) {
+  gateQuestionNow = makeQuestion(undefined, settings.lang);
+  els.gateQuestion.textContent = gateQuestionNow.text;
+  els.gateHint.textContent = t(settings.lang, hintKey);
+  els.gateInput.value = '';
+}
+
+/** Ask the parental gate, then run `action` on the full-version card. */
+function requireGate(action) {
+  if (unlockBusy) return;
+  gateAction = action;
+  gateTries = 0;
+  openModal('gate');
+  newGateQuestion('gate.hint');
+  try {
+    els.gateInput.focus();
+  } catch {
+    // focus is best-effort
+  }
+}
+
+function storeMessage(result, restoring) {
+  if (result && result.ok) {
+    if (result.owned) return 'unlock.opened';
+    if (result.pending) return 'unlock.pending';
+    return restoring ? 'unlock.notFound' : 'unlock.failed';
+  }
+  const reason = result && result.reason;
+  if (reason === 'no-store') return 'unlock.noStore';
+  if (reason === 'cancelled') return 'unlock.cancelled';
+  return 'unlock.failed';
+}
+
+const CODE_MESSAGES = {
+  format: 'unlock.codeBad',
+  signature: 'unlock.codeBad',
+  revoked: 'unlock.codeRevoked',
+  unsupported: 'unlock.codeOld',
+};
+
+async function runUnlockTask(task) {
+  unlockBusy = true;
+  unlockStatusKey = '';
+  renderUnlock();
+  let key = 'unlock.failed';
+  try {
+    key = await task();
+  } catch {
+    key = 'unlock.failed';
+  }
+  unlockBusy = false;
+  unlockStatusKey = key;
+  renderUnlock();
+}
+
+function onUnlockChanged() {
+  updateTableCards();
+  syncSettingsUI();
+  if (activeModal === 'unlock') renderUnlock();
 }
 
 function showGameOver() {
@@ -790,6 +987,58 @@ els.btnLangNl.addEventListener('click', () => {
   applyTranslations();
 });
 els.btnSettingsClose.addEventListener('click', () => closeModal());
+
+els.btnSettingsFull.addEventListener('click', () => openUnlock('settings'));
+els.btnUnlockClose.addEventListener('click', () => closeModal());
+els.btnUnlockBuy.addEventListener('click', () =>
+  requireGate(() => runUnlockTask(async () => storeMessage(await unlock.buy(), false))),
+);
+els.btnUnlockRestore.addEventListener('click', () =>
+  requireGate(() => runUnlockTask(async () => storeMessage(await unlock.restore(), true))),
+);
+els.btnUnlockCode.addEventListener('click', () =>
+  requireGate(() => {
+    unlockCodeOpen = true;
+    unlockStatusKey = '';
+    renderUnlock();
+    try {
+      els.unlockCodeInput.focus();
+    } catch {
+      // focus is best-effort
+    }
+  }),
+);
+els.unlockCodeBox.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const typed = els.unlockCodeInput.value;
+  runUnlockTask(async () => {
+    const result = await unlock.redeem(typed);
+    if (result.ok) {
+      els.unlockCodeInput.value = '';
+      unlockCodeOpen = false;
+      return 'unlock.opened';
+    }
+    return CODE_MESSAGES[result.reason] || 'unlock.codeBad';
+  });
+});
+els.gateForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!gateQuestionNow) return;
+  if (checkAnswer(gateQuestionNow, els.gateInput.value)) {
+    const action = gateAction;
+    closeModal(); // back to the full-version card
+    if (action) action();
+    return;
+  }
+  gateTries += 1;
+  if (gateTries >= MAX_TRIES) {
+    closeModal();
+    return;
+  }
+  newGateQuestion('gate.wrong');
+});
+els.btnGateCancel.addEventListener('click', () => closeModal());
+unlock.subscribe(onUnlockChanged);
 els.btnHelpClose.addEventListener('click', () => closeModal());
 
 window.addEventListener('resize', resizePlayArea);
@@ -868,6 +1117,11 @@ if (params.has('test')) {
         mode: settings.mode,
         lang: settings.lang,
         sound: settings.sound,
+        unlock: {
+          active: unlock.active,
+          owned: unlock.isOwned(),
+          locked: TABLE_LIST.filter((d) => unlock.isLocked(d.id)).map((d) => d.id),
+        },
         game: game ? getGameSnapshot(game) : null,
       };
     },
@@ -895,11 +1149,34 @@ if (params.has('test')) {
 }
 
 // Register offline-first PWA service worker
-if ('serviceWorker' in navigator && !params.has('nosw')) {
+// Not in the native app: it ships its files inside the package, and a cache-first worker would
+// keep serving the old version after an app update.
+if (!isNativeApp(window) && 'serviceWorker' in navigator && !params.has('nosw')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
 
+// The Android back button (native app only, @capacitor/app): close a card, pause a game, or leave.
+const nativeApp = isNativeApp(window) ? window.Capacitor?.Plugins?.App : null;
+if (nativeApp && typeof nativeApp.addListener === 'function') {
+  nativeApp.addListener('backButton', () => {
+    if (activeModal === 'gameover') {
+      showMenu();
+    } else if (activeModal) {
+      closeModal();
+    } else if (screen === 'game' && game) {
+      openModal('pause');
+    } else if (typeof nativeApp.exitApp === 'function') {
+      nativeApp.exitApp();
+    }
+  });
+  nativeApp.addListener('pause', () => {
+    saveCalmBest();
+    if (screen === 'game' && game && game.phase !== 'gameover' && !activeModal) openModal('pause');
+  });
+}
+
 applyTranslations();
 requestAnimationFrame(tick);
+unlock.start().catch(() => {});

@@ -1,0 +1,87 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = "work.westerweel.pinball"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "work.westerweel.pinball"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        // a release passes the next code (-PpinballVersionCode, -PpinballVersionName); a plain build stays at 1
+        versionCode((project.findProperty("pinballVersionCode") ?: "1") as Integer)
+        versionName((project.findProperty("pinballVersionName") ?: "0.1.0") as String)
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // The signing key (never in the repo; docs/how-to/android.md). A properties file names storeFile,
+    // storePassword, keyAlias and keyPassword; a relative storeFile is taken relative to that file.
+    // $PINBALL_KEYSTORE_PROPERTIES, else ~/.config/pinball-ww/keys/keystore.properties. With no file
+    // the release build is unsigned (assembleDebug keeps the debug key).
+    def keyProps = System.getenv('PINBALL_KEYSTORE_PROPERTIES')
+    def keyFile = new File(keyProps ?: "${System.getProperty('user.home')}/.config/pinball-ww/keys/keystore.properties")
+    if (keyProps && !keyFile.exists()) {
+        // a misspelled path must not quietly give an unsigned release
+        throw new GradleException("PINBALL_KEYSTORE_PROPERTIES points to a file that does not exist: ${keyProps}")
+    }
+    def uploadKey = null
+    if (keyFile.exists()) {
+        def ks = new Properties()
+        keyFile.withInputStream { ks.load(it) }
+        def missing = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].findAll { !ks[it] }
+        if (missing) throw new GradleException("${keyFile} lacks: ${missing.join(', ')}")
+        def store = new File(ks['storeFile'])
+        if (!store.isAbsolute()) store = new File(keyFile.parentFile, ks['storeFile'])
+        if (!store.exists()) throw new GradleException("the keystore named in ${keyFile} does not exist: ${store}")
+        uploadKey = [store: store, storePassword: ks['storePassword'], keyAlias: ks['keyAlias'], keyPassword: ks['keyPassword']]
+    }
+    signingConfigs {
+        if (uploadKey) {
+            upload {
+                storeFile uploadKey.store
+                storePassword uploadKey.storePassword
+                keyAlias uploadKey.keyAlias
+                keyPassword uploadKey.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (uploadKey) signingConfig signingConfigs.upload
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

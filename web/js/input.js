@@ -275,6 +275,10 @@ export function handleModalKey(activeModal, code) {
   ) {
     return { close: true };
   }
+  // The full-version card and the parental gate (store-prep) have text fields: only Escape closes them.
+  if ((activeModal === 'unlock' || activeModal === 'gate') && code === 'Escape') {
+    return { close: true };
+  }
   return { close: false };
 }
 
