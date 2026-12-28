@@ -39,17 +39,19 @@ export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 8 ring stam
 
 // Top-side illustrated train story toy & "Inside the carriage" mini-board constants
 export const TRAIN_VIADUCT_Y = 114;
+export const TRAIN_HIT_Y = 106; // center of the drawn 120x39 side-view train sprite
 export const TRAIN_X_MIN = 186;
 export const TRAIN_X_MAX = 358;
-export const TRAIN_HIT_HALF_W = 54; // matches visible ~120 u side-view train body (sensor only, zero traps)
-export const TRAIN_HIT_HALF_H = 24;
+export const TRAIN_HIT_HALF_W = 28; // aimed locomotive/center body hitbox on the drawn train (zero traps)
+export const TRAIN_HIT_HALF_H = 14; // strictly on the drawn train sprite (y=92..120), well above top lanes
 export const TRAIN_SPEED = 78; // u/s gentle scenic pace along the upper viaduct rails
-export const TRAIN_HITS_REQUIRED = 3; // N=3 top-side / railway hits light "Board the train"
-export const CARRIAGE_DURATION_S = 40;
+export const TRAIN_HITS_REQUIRED = 3; // N=3 aimed train/railway hits light "Board the train" (scales +2 per re-entry)
+export const TRAIN_REENTRY_COOL_S = 25; // brief departure cooldown after leaving the carriage before next train charges
+export const CARRIAGE_DURATION_S = 35;
 export const CARRIAGE_TASKS_REQUIRED = 3; // complete any 3 of 4 carriage tasks (Ticket, Luggage, Fix, Whist)
 export const CARRIAGE_LUGGAGE_TASK_HITS = 2; // stowing 2 suitcases completes the Luggage task (all 3 = rack bonus)
 export const CARRIAGE_FIX_MOVE_PERIOD = 4.5;
-export const CARRIAGE_COMPLETE_BONUS = 2000;
+export const CARRIAGE_COMPLETE_BONUS = 4500;
 export const CARRIAGE_LUGGAGE_IDS = Object.freeze(['LR1', 'LR2', 'LR3']);
 export const CARRIAGE_FIX_IDS = Object.freeze(['CFX0', 'CFX1']);
 export const CARRIAGE_FEED = Object.freeze({ x: 112, y: 186, vx: 175, vy: 95 });
@@ -464,10 +466,10 @@ export const CARRIAGE_SPEC = Object.freeze({
     Object.freeze([144, 374, 7.0, 0.38, 'carriage-aisle-top']),
     Object.freeze([138, 472, 7.0, 0.38, 'carriage-aisle-bot']),
   ]),
-  // 2 brass carriage-lantern pop bumpers framing the central lane to Fogg's Whist Table
+  // 2 brass carriage-lantern pop bumpers framing the upper arch above Fogg's Whist Table
   bumpers: Object.freeze([
-    Object.freeze({ x: 174, y: 296, r: 16.5, kick: 680 }),
-    Object.freeze({ x: 334, y: 296, r: 16.5, kick: 680 }),
+    Object.freeze({ x: 154, y: 232, r: 16.5, kick: 680 }),
+    Object.freeze({ x: 354, y: 232, r: 16.5, kick: 680 }),
   ]),
   // Conductor's Ticket Punch spinner in the wide left carriage aisle
   spinners: Object.freeze([
@@ -484,9 +486,9 @@ export const CARRIAGE_SPEC = Object.freeze({
     Object.freeze({ id: 'CFX0', bank: 'carriageFix', a: Object.freeze([164, 540]), b: Object.freeze([194, 560]) }),
     Object.freeze({ id: 'CFX1', bank: 'carriageFix', a: Object.freeze([344, 540]), b: Object.freeze([314, 560]) }),
   ]),
-  // Fogg's Whist Table at the top of the carriage ("win the trick")
+  // Fogg's Whist Table in the central carriage sweet spot ("win the trick")
   scoops: Object.freeze([
-    Object.freeze({ id: 'whistTable', x: XC, y: 214, r: 22, holdTime: 0.48, ejectVx: 115, ejectVy: 340 }),
+    Object.freeze({ id: 'whistTable', x: XC, y: 286, r: 28, holdTime: 0.48, ejectVx: 115, ejectVy: 340 }),
   ]),
 });
 
@@ -653,29 +655,29 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
     onEvent: (game, mb, ev, addScore, emitLabel) => {
       const st = mb.state;
       if (ev.kind === 'bumper') {
-        addScore(60);
+        addScore(140);
       } else if (ev.kind === 'spinner' && ev.id === 'ticketPunch') {
         st.ticketSpins++;
         st.spinnerVel = Math.max(st.spinnerVel, Math.min(48, 16 + (ev.speed || 400) * 0.025));
         if (!st.ticketDone) {
           st.ticketDone = true;
-          addScore(300);
-          emitLabel('label.carriageTicket', 300, 96, 396, true);
+          addScore(750);
+          emitLabel('label.carriageTicket', 750, 96, 396, true);
           game.frameEvents.push({ kind: 'chime', step: 3 });
           checkCarriageCompletion(game, mb, addScore, emitLabel);
         } else {
-          addScore(120);
+          addScore(280);
           game.frameEvents.push({ kind: 'chime', step: 1 });
         }
       } else if (ev.kind === 'dropTarget' && ev.bank === 'luggage') {
-        addScore(160);
+        addScore(300);
         st.luggageHits++;
         const allDropped = CARRIAGE_LUGGAGE_IDS.every((id) => game.world.dropTargets[id]);
         if (allDropped) {
           st.luggageCompleted++;
           st.luggageResetTimer = 0.85;
-          addScore(500);
-          emitLabel('label.carriageLuggage', 500, 380, 420, true);
+          addScore(1100);
+          emitLabel('label.carriageLuggage', 1100, 380, 420, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           if (!st.luggageDone) {
             st.luggageDone = true;
@@ -683,8 +685,8 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
           }
         } else if (!st.luggageDone && st.luggageHits >= CARRIAGE_LUGGAGE_TASK_HITS) {
           st.luggageDone = true;
-          addScore(240);
-          emitLabel('label.carriageLuggage', 240, 380, 420, true);
+          addScore(650);
+          emitLabel('label.carriageLuggage', 650, 380, 420, true);
           game.frameEvents.push({ kind: 'chime', step: 3 });
           checkCarriageCompletion(game, mb, addScore, emitLabel);
         }
@@ -693,32 +695,33 @@ EIGHTY_TABLE.miniBoards = Object.freeze({
         moveCarriageFixSafely(game, st);
         if (!st.fixDone) {
           st.fixDone = true;
-          addScore(350);
-          emitLabel('label.carriageFix', 350, ev.x || XC, (ev.y || 540) - 24, true);
+          addScore(800);
+          emitLabel('label.carriageFix', 800, ev.x || XC, (ev.y || 540) - 24, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           checkCarriageCompletion(game, mb, addScore, emitLabel);
         } else {
-          addScore(180);
-          emitLabel('label.fixDelayed', 180, ev.x || XC, (ev.y || 540) - 24);
+          addScore(360);
+          emitLabel('label.fixDelayed', 360, ev.x || XC, (ev.y || 540) - 24);
           game.frameEvents.push({ kind: 'calendarTick' });
         }
       } else if (ev.kind === 'scoop' && ev.id === 'whistTable') {
         st.whistTricks++;
         if (!st.whistDone) {
           st.whistDone = true;
-          addScore(400);
-          emitLabel('label.carriageWhist', 400, XC, 258, true);
+          addScore(900);
+          emitLabel('label.carriageWhist', 900, XC, 330, true);
           game.frameEvents.push({ kind: 'chime', step: 5 });
           checkCarriageCompletion(game, mb, addScore, emitLabel);
         } else {
-          addScore(200);
-          emitLabel('label.carriageWhist', 200, XC, 258);
+          addScore(420);
+          emitLabel('label.carriageWhist', 420, XC, 330);
           game.frameEvents.push({ kind: 'chime', step: 3 });
         }
       }
     },
     onExit: (game, mb, reason, addScore, emitLabel) => {
       const ts = game.tableState;
+      ts.trainReentryCool = TRAIN_REENTRY_COOL_S;
       if (reason === 'complete') {
         ts.carriageCompletions = (ts.carriageCompletions || 0) + 1;
         // Book-true completion cameo from Fogg & companions (Aouda only once she has joined in India!)
@@ -871,6 +874,7 @@ export function createEightyState() {
     boardTrainLit: false,
     trainHitFlash: 0,
     trainHitCool: 0,
+    trainReentryCool: 0,
     carriageEntries: 0,
     carriageCompletions: 0,
 
@@ -1257,6 +1261,9 @@ export function stepEightyTable(game, events) {
   if (ts.trainHitCool > 0) {
     ts.trainHitCool = Math.max(0, ts.trainHitCool - STEP);
   }
+  if (isRealPlay && ts.trainReentryCool > 0) {
+    ts.trainReentryCool = Math.max(0, ts.trainReentryCool - STEP);
+  }
   if (isRealPlay) {
     if (game.reducedMotion) {
       ts.trainX = XC;
@@ -1273,9 +1280,9 @@ export function stepEightyTable(game, events) {
     if (ts.trainHitCool <= 0 && !game.miniBoard) {
       for (let i = 0; i < game.world.balls.length; i++) {
         const b = game.world.balls[i];
-        // Direct upward shot striking the passing locomotive (never interrupts top-arch orbits or plunger launch!)
-        if (!b || b.layer !== 0 || b.scoopId || b.ridingLaunch || !b.gate || b.orbit || b.vy >= -40) continue;
-        if (Math.abs(b.x - ts.trainX) <= TRAIN_HIT_HALF_W && Math.abs(b.y - TRAIN_VIADUCT_Y) <= TRAIN_HIT_HALF_H) {
+        // Aimed upward shot striking the passing locomotive body (never interrupts top-arch orbits or plunger launch!)
+        if (!b || b.layer !== 0 || b.scoopId || b.ridingLaunch || !b.gate || b.orbit || b.vy >= -140) continue;
+        if (Math.abs(b.x - ts.trainX) <= TRAIN_HIT_HALF_W && Math.abs(b.y - TRAIN_HIT_Y) <= TRAIN_HIT_HALF_H) {
           ts.trainHitCool = 0.85;
           const addScore = (pts) => game.addScore(pts);
           const emitLabel = (key, points, x, y, important = false) => {
@@ -1361,12 +1368,16 @@ function handleTrainProgressOrBoard(game, source, holdPos, ballId, addScore, emi
     return;
   }
 
-  ts.trainHits = Math.min(TRAIN_HITS_REQUIRED, (ts.trainHits || 0) + 1);
+  if (ts.trainReentryCool > 0) return;
+
+  // 1st carriage entry requires 3 hits; subsequent entries in the same game require +1 hit each (up to 5)
+  const hitsNeeded = Math.min(5, TRAIN_HITS_REQUIRED + (ts.carriageEntries || 0));
+  ts.trainHits = Math.min(hitsNeeded, (ts.trainHits || 0) + 1);
   if (source === 'trainTop') {
     addScore(150);
     pushEv({ kind: 'steamWhistle' });
   }
-  if (ts.trainHits >= TRAIN_HITS_REQUIRED) {
+  if (ts.trainHits >= hitsNeeded) {
     ts.boardTrainLit = true;
     addScore(250);
     emitLabel('label.boardTrainLit', 250, XC, 158, true);
@@ -1374,7 +1385,7 @@ function handleTrainProgressOrBoard(game, source, holdPos, ballId, addScore, emi
     pushEv({ kind: 'steamWhistle' });
   } else if (source === 'trainTop') {
     emitLabel('label.trainHit', 150, ts.trainX, TRAIN_VIADUCT_Y + 30);
-    pushEv({ kind: 'chime', step: ts.trainHits });
+    pushEv({ kind: 'chime', step: Math.min(4, ts.trainHits) });
   }
 }
 
@@ -1480,8 +1491,8 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
     if (!legRes) {
       emitLabel('label.expressLane', 380, ev.x || 389, (ev.y || 274) + 28, true);
     }
-    // Express Lane charges the top-side train whenever the locomotive is passing the Express side (trainX >= XC)
-    if (!ts.boardTrainLit && ts.trainX >= XC) {
+    // Express Lane charges the top-side train only when the locomotive is passing directly over the Express side
+    if (!ts.boardTrainLit && ts.trainX >= XC + 46) {
       handleTrainProgressOrBoard(game, 'expressLane', { x: 374, y: 244 }, ev.ballId, addScore, emitLabel);
     }
   } else if (ev.kind === 'ramp' && ev.id === 'railwayRamp') {
@@ -1515,7 +1526,10 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
     if (legMatch) {
       advanceLegShot(game, 'railwayRamp', addScore, emitLabel);
     }
-    handleTrainProgressOrBoard(game, 'railwayRamp', { x: 156, y: 204 }, ev.ballId, addScore, emitLabel);
+    // Railway Ramp always boards when "Board the train" is lit; otherwise charges only when train is on the trestle side
+    if (ts.boardTrainLit || ts.trainX <= XC - 18) {
+      handleTrainProgressOrBoard(game, 'railwayRamp', { x: 156, y: 204 }, ev.ballId, addScore, emitLabel);
+    }
   } else if (ev.kind === 'orbit') {
     game.frameEvents.push({ kind: 'shipHorn' });
     if (ev.side === 'right') {

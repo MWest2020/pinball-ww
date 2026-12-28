@@ -1160,6 +1160,31 @@ export function stepFixed(game, input = {}) {
       if (!ev.rejected) {
         game.notifyMissionEvent(ev);
       }
+      // Consume a deferred mini-board ONLY when the ball cleanly reaches a ramp or scoop in single-ball play
+      if (
+        (ev.kind === 'ramp' || ev.kind === 'scoop') &&
+        !ev.rejected &&
+        game.deferredMiniBoard &&
+        !game.miniBoard &&
+        game.phase === 'playing' &&
+        !isMultiballRunning(game) &&
+        game.world.balls.length === 1
+      ) {
+        const b0 = (ev.ballId && game.world.balls.find((b) => b.id === ev.ballId)) || game.world.balls[0];
+        if (b0 && b0 !== game.world.plungerBall) {
+          const defMb = game.deferredMiniBoard;
+          game.deferredMiniBoard = null;
+          const holdPos =
+            ev.kind === 'scoop' && Number.isFinite(ev.x) && Number.isFinite(ev.y)
+              ? { x: ev.x, y: ev.y }
+              : defMb.opts.holdPos || { x: b0.x, y: b0.y };
+          beginMiniBoardEntry(game, defMb.id, {
+            ...defMb.opts,
+            holdPos,
+            ballId: b0.id,
+          });
+        }
+      }
     }
   }
 
@@ -1169,27 +1194,6 @@ export function stepFixed(game, input = {}) {
     game.tableEntry.step(game, tableEvents, input);
     for (let i = 0; i < tableEvents.length; i++) {
       game.frameEvents.push(tableEvents[i]);
-    }
-  }
-
-  // Launch any deferred mini-board as soon as multiball / Finale finishes cleanly down to 1 active playfield ball
-  if (
-    game.deferredMiniBoard &&
-    !game.miniBoard &&
-    game.phase === 'playing' &&
-    !game.tilted &&
-    !isMultiballRunning(game) &&
-    game.world.balls.length === 1
-  ) {
-    const b0 = game.world.balls[0];
-    if (b0 && b0.layer === 0 && !b0.scoopId && b0.gate && b0 !== game.world.plungerBall) {
-      const defMb = game.deferredMiniBoard;
-      game.deferredMiniBoard = null;
-      beginMiniBoardEntry(game, defMb.id, {
-        ...defMb.opts,
-        holdPos: { x: b0.x, y: b0.y },
-        ballId: b0.id,
-      });
     }
   }
 

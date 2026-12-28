@@ -1709,9 +1709,11 @@ export function drawEightyTopTrain(
     g.textBaseline = 'middle';
     g.fillText(plaqueText, XC, py + 0.5);
   } else {
+    const hitsNeeded = Math.min(5, TRAIN_HITS_REQUIRED + (ts.carriageEntries || 0));
     const hits = ts.trainHits || 0;
-    for (let i = 0; i < TRAIN_HITS_REQUIRED; i++) {
-      const px = XC - 18 + i * 18;
+    const xStart = XC - (hitsNeeded - 1) * 9;
+    for (let i = 0; i < hitsNeeded; i++) {
+      const px = xStart + i * 18;
       const py = vy + 21;
       const lit = i < hits;
       if (lit) {
@@ -1793,16 +1795,16 @@ export function drawEightyCarriageStatic(g, def) {
     g.stroke();
   }
 
-  // Green-baize Reform-Club Whist Table cloth medallion under Fogg's top saucer (XC, 214)
+  // Green-baize Reform-Club Whist Table cloth medallion under Fogg's saucer (XC, 286)
   g.beginPath();
-  g.ellipse(XC, 214, 58, 42, 0, 0, Math.PI * 2);
+  g.ellipse(XC, 286, 62, 46, 0, 0, Math.PI * 2);
   g.fillStyle = 'rgba(22, 66, 46, 0.72)';
   g.fill();
   g.strokeStyle = pal.brass;
   g.lineWidth = 2.6;
   g.stroke();
   g.beginPath();
-  g.ellipse(XC, 214, 50, 34, 0, 0, Math.PI * 2);
+  g.ellipse(XC, 286, 54, 38, 0, 0, Math.PI * 2);
   g.strokeStyle = 'rgba(243, 231, 204, 0.30)';
   g.lineWidth = 1.1;
   g.stroke();

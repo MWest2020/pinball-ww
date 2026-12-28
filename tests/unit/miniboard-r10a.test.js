@@ -22,6 +22,7 @@ import {
   EIGHTY_SPRITES,
   TRAIN_HITS_REQUIRED,
   TRAIN_VIADUCT_Y,
+  TRAIN_HIT_Y,
   TRAIN_HIT_HALF_W,
   CARRIAGE_DURATION_S,
   CARRIAGE_TASKS_REQUIRED,
@@ -323,20 +324,34 @@ test('R10a #3: multiball blocked inside mini-board, and mini-board trigger durin
     assert.equal(g.miniBoard, null, 'Mini-board must NOT start while multiball is running');
     assert.equal(g.deferredMiniBoard && g.deferredMiniBoard.id, 'carriage');
 
-    // End multiball cleanly down to 1 active ball on the main playfield
+    // End multiball cleanly down to 1 active ball in open play: deferred entry must NOT freeze ball in mid-air!
     g.world.balls = [g.world.balls[0]];
     g.world.balls[0].layer = 0;
     g.world.balls[0].scoopId = null;
     g.world.balls[0].gate = true;
     g.world.balls[0].x = 220;
     g.world.balls[0].y = 480;
+    g.world.balls[0].vx = 0;
+    g.world.balls[0].vy = 0;
     g.pendingLaunches = 0;
     g.tableState.multiball = false;
     g.tableState.fullSteamMultiball = false;
 
+    runSteps(g, Math.round(0.25 / STEP), {});
+    assert.equal(g.miniBoard, null, 'Deferred mini-board must NOT freeze the ball in open play');
+    assert.equal(g.deferredMiniBoard && g.deferredMiniBoard.id, 'carriage', 'Deferred entry must stay queued until scoop or ramp');
+
+    // Now guide the single ball into Kiouni Scoop -> cleanly consumes the deferred mini-board at the scoop!
+    const sc = g.world.geo.scoops[0];
+    const b0 = g.world.balls[0];
+    b0.x = sc.x;
+    b0.y = sc.y;
+    b0.vx = 0;
+    b0.vy = 0;
+    b0.scoopCool = 0;
     const evs = runSteps(g, Math.round(0.8 / STEP), {});
-    assert.equal(g.deferredMiniBoard, null, 'Deferred mini-board must be consumed');
-    assert.ok(evs.some((e) => e.kind === 'miniBoardEnter' && e.id === 'carriage'), 'Deferred mini-board must enter once multiball ends');
+    assert.equal(g.deferredMiniBoard, null, 'Deferred mini-board must be consumed on scoop/ramp');
+    assert.ok(evs.some((e) => e.kind === 'miniBoardEnter' && e.id === 'carriage'), 'Deferred mini-board must enter when ball reaches scoop or ramp');
     assert.equal(g.miniBoard && g.miniBoard.phase, 'active');
   }
 });
@@ -377,7 +392,8 @@ test('R10a #4: 80 Days top-side train entry path (N=3 -> Board the train -> Rail
   assert.equal(ts.trainHits, 2);
   assert.equal(ts.boardTrainLit, false);
 
-  // Hit 3: Railway Ramp lights "Board the train"!
+  // Hit 3: Railway Ramp while train is passing the left trestle side lights "Board the train"!
+  ts.trainX = XC - 30;
   g.tableEntry.onEvent(g, { kind: 'ramp', id: 'railwayRamp', ballId: b.id }, addScore, emitLabel);
   assert.equal(ts.trainHits, TRAIN_HITS_REQUIRED);
   assert.equal(ts.boardTrainLit, true, '3rd train hit must light Board the train');
@@ -823,7 +839,7 @@ test('R10b #7: return ball-save catches unflipped drain, boarding ramp counts fo
     runSteps(g, Math.round(1.0 / STEP), {});
     assert.equal(g.tableState.trainX, XC, 'Reduced motion must keep train hitbox anchored at XC');
     b.x = XC + TRAIN_HIT_HALF_W - 4;
-    b.y = TRAIN_VIADUCT_Y;
+    b.y = TRAIN_HIT_Y;
     b.vx = 0;
     b.vy = -240;
     b.orbit = null;
