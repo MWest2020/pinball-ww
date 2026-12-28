@@ -8,6 +8,8 @@ import {
   TAP_POWER,
   PLUNGER_TOP,
   LANE_CX,
+  XC,
+  DRAIN_Y,
   R,
   FLIP_REST,
   createRng,
@@ -19,7 +21,7 @@ import {
 import { getTable } from './tables/index.js';
 import { resetAliceSizes, enqueueAliceCameo } from './tables/alice.js';
 import { enqueueMobyCameo } from './tables/moby.js';
-import { clearCameo } from './tables/common.js';
+import { clearCameo, stepCameo } from './tables/common.js';
 import {
   createMissionState,
   handleMissionEvent,
@@ -138,6 +140,10 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
     prevInput: { left: false, right: false, pull: false },
     accumulator: 0,
 
+    // Generic temporary mini-board ("second board") state
+    miniBoard: null,
+    deferredMiniBoard: null,
+
     // Helpers exposed to table rule handlers
     addScore(pts) {
       if (this.tilted || pts <= 0) return;
@@ -170,14 +176,25 @@ export function createGame(tableId = 'lantern', mode = 'calm', options = {}) {
       }
     },
     queueMultiball(count) {
+      if (this.miniBoard) return;
       this.pendingLaunches += Math.max(0, count);
       if (this.launchQueueTimer <= 0) this.launchQueueTimer = 0.25;
     },
     isTableMultiballBlocked() {
       return isTableMultiballBlocked(this);
     },
+    getMiniBoardDef(id) {
+      const mbs = this.tableDef && this.tableDef.miniBoards;
+      return mbs && id ? mbs[id] || null : null;
+    },
+    enterMiniBoard(id, opts = {}) {
+      return beginMiniBoardEntry(this, id, opts);
+    },
+    exitMiniBoard(reason = 'timer') {
+      return beginMiniBoardExit(this, reason);
+    },
     notifyMissionEvent(ev) {
-      if (this.tilted || (ev && ev.rejected)) return;
+      if (this.tilted || (ev && ev.rejected) || this.miniBoard) return;
       applyMissionTransition(this, handleMissionEvent(this.missions, ev));
     },
   };
@@ -383,8 +400,9 @@ export function findFinaleSummaryForToast(phase, events) {
   return null;
 }
 
-/** Whether table ball locks and table multiballs are blocked (during Finale or readyStart for Finale). */
+/** Whether table ball locks and table multiballs are blocked (during mini-board, Finale, or readyStart for Finale). */
 export function isTableMultiballBlocked(game) {
+  if (game && game.miniBoard) return true;
   const ms = game && game.missions;
   if (!ms) return false;
   if (ms.phase === 'finale') return true;
@@ -394,6 +412,251 @@ export function isTableMultiballBlocked(game) {
     return ms.rankIndex >= lastRankIdx;
   }
   return false;
+}
+
+/** Whether multiball (or a multi-ball Finale) is currently running on the main board. */
+function isMultiballRunning(game) {
+  if (!game) return false;
+  if (game.world.balls.length > 1 || game.pendingLaunches > 0) return true;
+  if (game.tableState && game.tableState.multiball) return true;
+  if (game.missions && game.missions.phase === 'finale') return true;
+  return false;
+}
+
+/** Resolve and cache a mini-board's compiled physics geometry (built with exact main lower flippers). */
+function getMiniBoardGeo(game, miniDef) {
+  if (typeof miniDef.buildGeo === 'function') {
+    return miniDef.buildGeo(game.world.geo.flippers);
+  }
+  return miniDef.geo;
+}
+
+/** Begin entering a declared mini-board (captures ball in saucer-like hold, or defers during multiball). */
+function beginMiniBoardEntry(game, id, opts = {}) {
+  const miniDef = game.getMiniBoardDef(id);
+  if (!miniDef || game.miniBoard || game.phase !== 'playing' || game.tilted) return null;
+
+  // Defer mini-board trigger if multiball or Finale is currently active
+  if (isMultiballRunning(game)) {
+    game.deferredMiniBoard = { id, opts: { ...opts } };
+    return 'deferred';
+  }
+
+  const ball =
+    (opts.ballId && game.world.balls.find((b) => b.id === opts.ballId)) ||
+    game.world.balls[0];
+  if (!ball) return null;
+
+  const holdPos = opts.holdPos || { x: ball.x, y: ball.y };
+  const holdDuration = miniDef.holdDuration ?? 0.65;
+  const exitKick = opts.exitKick || miniDef.exitKick || { x: 96, y: 658, vx: 0, vy: 320 };
+
+  // Capture ball cleanly in saucer-like hold on the main board (no loss, no duplicate, no drain)
+  if (ball.scoopId && game.world.scoopBusy) {
+    delete game.world.scoopBusy[ball.scoopId];
+  }
+  ball.layer = 0;
+  ball.rampId = null;
+  ball.rampProg = 0;
+  ball.rampScored = false;
+  ball.x = holdPos.x;
+  ball.y = holdPos.y;
+  ball.vx = 0;
+  ball.vy = 0;
+  ball.scoopId = '__miniBoardHold';
+  ball.scoopTimer = holdDuration;
+
+  game.miniBoard = {
+    id,
+    def: miniDef,
+    phase: 'entering', // 'entering' | 'active' | 'exiting'
+    holdTimer: holdDuration,
+    holdDuration,
+    timeLeft: miniDef.durationS ?? 30,
+    duration: miniDef.durationS ?? 30,
+    exitReason: null,
+    holdPos: { x: holdPos.x, y: holdPos.y },
+    exitKick: { x: exitKick.x, y: exitKick.y, vx: exitKick.vx, vy: exitKick.vy },
+    mainBallId: ball.id,
+    savedWorld: null,
+    savedBallSaverLeft: game.ballSaverLeft,
+    savedTopLanes: [...game.topLanes],
+    savedSkillActive: game.skillActive,
+    savedSkillLane: game.skillLane,
+    savedSkillTimer: game.skillTimer,
+    state: null,
+  };
+  return 'entering';
+}
+
+/** Activate the mini-board playfield after the entry hold finishes (freezes main world & swaps in miniWorld). */
+function activateMiniBoard(game, mb, addScore, emitLabel) {
+  const miniDef = mb.def;
+  const savedWorld = game.world;
+  const miniGeo = getMiniBoardGeo(game, miniDef);
+  const flipRest = miniGeo.flippers ? miniGeo.flippers.rest : FLIP_REST;
+
+  const feed = miniDef.feed || { x: 112, y: 186, vx: 175, vy: 95 };
+  const miniBall = createBall(feed.x, feed.y, feed.vx, feed.vy, R);
+  miniBall.gate = true;
+  miniBall.ridingLaunch = false;
+
+  const miniWorld = {
+    geo: miniGeo,
+    gravity: savedWorld.gravity,
+    bumperKick: miniDef.bumperKick ?? game.tableDef.bumperKick,
+    slingKick: miniDef.slingKick ?? game.tableDef.slingKick,
+    outlaneSaver: false,
+    outlaneSaveLeft: false,
+    outlaneSaveRight: false,
+    outlaneSaveY: null,
+    currentField: null,
+    balls: [miniBall],
+    plungerBall: null,
+    flippers: {
+      left: { a: flipRest, w: 0, up: false },
+      right: { a: flipRest, w: 0, up: false },
+    },
+    extraFlippers: [],
+    dropTargets: Object.create(null),
+    hiddenTargets: Object.create(null),
+    hiddenCircles: Object.create(null),
+    kinematicCapsules: null,
+    scoopBusy: Object.create(null),
+    cool: Object.create(null),
+    time: 0,
+    maxSubsteps: 0,
+    resets: 0,
+  };
+  for (const dt of miniGeo.dropTargets) {
+    miniWorld.dropTargets[dt.id] = false;
+  }
+
+  mb.savedWorld = savedWorld;
+  mb.savedBallSaverLeft = game.ballSaverLeft;
+  mb.savedTopLanes = [...game.topLanes];
+  mb.savedSkillActive = game.skillActive;
+  mb.savedSkillLane = game.skillLane;
+  mb.savedSkillTimer = game.skillTimer;
+  mb.phase = 'active';
+  mb.timeLeft = miniDef.durationS ?? 30;
+  mb.duration = miniDef.durationS ?? 30;
+  mb.state = typeof miniDef.createState === 'function' ? miniDef.createState(game) : {};
+
+  game.world = miniWorld;
+  if (typeof miniDef.init === 'function') {
+    miniDef.init(game, mb);
+  }
+  game.frameEvents.push({ kind: 'miniBoardEnter', id: mb.id });
+  if (typeof miniDef.onEnter === 'function') {
+    miniDef.onEnter(game, mb, addScore, emitLabel);
+  }
+}
+
+/** Begin exiting an active mini-board (short hold before restoring main board & deterministic kickout). */
+function beginMiniBoardExit(game, reason = 'timer') {
+  const mb = game.miniBoard;
+  if (!mb || mb.phase !== 'active') return false;
+  const cleanReason = reason === 'complete' || reason === 'drain' ? reason : 'timer';
+  const exitHold = mb.def.exitHoldDuration ?? 0.60;
+
+  mb.phase = 'exiting';
+  mb.exitReason = cleanReason;
+  mb.holdTimer = exitHold;
+  mb.holdDuration = exitHold;
+
+  // Hold the single ball cleanly during exit transition so ball count is always 1 (never 0 or 2)
+  const b = game.world.balls[0];
+  if (b) {
+    if (b.scoopId && game.world.scoopBusy) {
+      delete game.world.scoopBusy[b.scoopId];
+    }
+    b.layer = 0;
+    b.rampId = null;
+    b.rampProg = 0;
+    b.rampScored = false;
+    if (cleanReason === 'drain') {
+      b.x = XC;
+      b.y = Math.min(b.y, DRAIN_Y - 12);
+    }
+    b.vx = 0;
+    b.vy = 0;
+    b.scoopId = '__miniBoardExitHold';
+    b.scoopTimer = exitHold;
+    game.world.balls = [b];
+  }
+  return true;
+}
+
+/** Finish exiting the mini-board: restore frozen main world & state, kick out ball deterministically with ~1 s ball-save. */
+function finishMiniBoardExit(game, mb, addScore, emitLabel) {
+  const miniWorld = game.world;
+  const savedWorld = mb.savedWorld;
+  const miniDef = mb.def;
+  const reason = mb.exitReason || 'timer';
+
+  // Propagate physics stats (maxSubsteps & resets) so diagnostic/safety invariants cover mini-board play too
+  savedWorld.maxSubsteps = Math.max(savedWorld.maxSubsteps || 0, miniWorld.maxSubsteps || 0);
+  savedWorld.resets = (savedWorld.resets || 0) + (miniWorld.resets || 0);
+
+  // Restore main board world & frozen indicators exactly
+  game.world = savedWorld;
+  game.topLanes = [...mb.savedTopLanes];
+  game.skillActive = mb.savedSkillActive;
+  game.skillLane = mb.savedSkillLane;
+  game.skillTimer = mb.savedSkillTimer;
+
+  // Deterministic return kickout & ~1 s post-return ball saver
+  const returnSave = miniDef.returnBallSaveS ?? 1.0;
+  game.ballSaverLeft = Math.max(mb.savedBallSaverLeft || 0, returnSave);
+
+  const mainBall =
+    savedWorld.balls.find((b) => b.id === mb.mainBallId) ||
+    savedWorld.balls[0] ||
+    createBall(mb.exitKick.x, mb.exitKick.y, mb.exitKick.vx, mb.exitKick.vy, R);
+  if (mainBall.scoopId && savedWorld.scoopBusy) {
+    delete savedWorld.scoopBusy[mainBall.scoopId];
+  }
+  mainBall.x = mb.exitKick.x;
+  mainBall.y = mb.exitKick.y;
+  mainBall.vx = mb.exitKick.vx;
+  mainBall.vy = mb.exitKick.vy;
+  mainBall.layer = 0;
+  mainBall.rampId = null;
+  mainBall.rampProg = 0;
+  mainBall.rampScored = false;
+  mainBall.scoopId = null;
+  mainBall.scoopTimer = 0;
+  mainBall.scoopCool = savedWorld.time + 1.4;
+  mainBall.gate = true;
+  mainBall.ridingLaunch = false;
+  mainBall.still = 0;
+  mainBall.orbit = null;
+  savedWorld.balls = [mainBall];
+  savedWorld.plungerBall = null;
+  savedWorld.flippers.left.w = 0;
+  savedWorld.flippers.right.w = 0;
+
+  game.miniBoard = null;
+  game.frameEvents.push({ kind: 'miniBoardExit', id: mb.id, reason });
+  if (typeof miniDef.onExit === 'function') {
+    miniDef.onExit(game, mb, reason, addScore, emitLabel);
+  }
+}
+
+/** Pure HUD formatter for an active mini-board banner (title, goal, countdown seconds). */
+export function formatMiniBoardHud(game, lang, translateFn) {
+  const mb = game && game.miniBoard;
+  if (!mb || (mb.phase !== 'active' && mb.phase !== 'exiting')) return null;
+  const def = mb.def;
+  const titleText = translateFn(lang, def.titleKey);
+  const goalText =
+    typeof def.formatGoal === 'function'
+      ? def.formatGoal(mb, lang, translateFn)
+      : translateFn(lang, def.goalKey);
+  const timerSec = Math.max(1, Math.ceil(mb.timeLeft || 0));
+  const badgeText = mb.phase === 'exiting' ? '' : `${timerSec} s`;
+  return { titleText, goalText, timerSec, badgeText };
 }
 
 /** Whether the ball saver (launch saver or multiball saver) is currently active. */
@@ -599,6 +862,7 @@ function handleBallDrain(game, ballId) {
     if (game.tableState && game.tableState.cameo) {
       clearCameo(game.tableState.cameo);
     }
+    game.deferredMiniBoard = null;
     game.phase = 'gameover';
     game.frameEvents.push({ kind: 'gameover', score: game.score });
   } else {
@@ -614,6 +878,83 @@ function handleBallDrain(game, ballId) {
 export function stepFixed(game, input = {}) {
   const stepEvents = [];
   if (game.phase === 'gameover') return stepEvents;
+
+  const emitLabel = (key, points, x, y, important = false) => {
+    game.frameEvents.push({ kind: 'label', key, points, x, y, important });
+  };
+  const addScore = (pts) => game.addScore(pts);
+
+  // Generic Mini-Board ("second board") step: main board state, timers & missions stay completely frozen!
+  if (game.miniBoard) {
+    const mb = game.miniBoard;
+    if (game.tableState && game.tableState.cameo) {
+      stepCameo(game.tableState.cameo, STEP);
+    }
+    if (mb.phase === 'entering') {
+      mb.holdTimer = Math.max(0, mb.holdTimer - STEP);
+      if (mb.holdTimer <= 0) {
+        activateMiniBoard(game, mb, addScore, emitLabel);
+      }
+    } else if (mb.phase === 'active') {
+      if (game.phase === 'playing') {
+        mb.timeLeft = Math.max(0, mb.timeLeft - STEP);
+      }
+      const physInput = {
+        left: !!input.left,
+        right: !!input.right,
+        pull: false,
+        tilted: game.tilted,
+      };
+      const physEvents = stepPhysics(game.world, physInput, game.rand);
+      for (let i = 0; i < physEvents.length; i++) {
+        const ev = physEvents[i];
+        if (ev.kind === 'drain') {
+          // Mini-board drain NEVER costs a ball — ends the mini-board cleanly!
+          beginMiniBoardExit(game, 'drain');
+          break;
+        }
+        game.frameEvents.push(ev);
+        if (ev.kind === 'outsideReset') {
+          const b = game.world.balls[0];
+          const feed = mb.def.feed || { x: 112, y: 186, vx: 175, vy: 95 };
+          if (b) {
+            b.x = feed.x;
+            b.y = feed.y;
+            b.vx = feed.vx;
+            b.vy = feed.vy;
+            b.layer = 0;
+            b.rampId = null;
+            b.scoopId = null;
+            b.gate = true;
+          }
+        } else if (!game.tilted && typeof mb.def.onEvent === 'function') {
+          mb.def.onEvent(game, mb, ev, addScore, emitLabel);
+          if (!game.miniBoard || game.miniBoard.phase !== 'active') break;
+        }
+      }
+      if (game.miniBoard && game.miniBoard.phase === 'active') {
+        const miniStepEvents = [];
+        if (typeof mb.def.step === 'function') {
+          mb.def.step(game, mb, miniStepEvents, input);
+        }
+        for (let i = 0; i < miniStepEvents.length; i++) {
+          game.frameEvents.push(miniStepEvents[i]);
+        }
+      }
+      if (game.miniBoard && game.miniBoard.phase === 'active' && mb.timeLeft <= 0) {
+        beginMiniBoardExit(game, 'timer');
+      }
+    } else if (mb.phase === 'exiting') {
+      mb.holdTimer = Math.max(0, mb.holdTimer - STEP);
+      if (mb.holdTimer <= 0) {
+        finishMiniBoardExit(game, mb, addScore, emitLabel);
+      }
+    }
+    game.prevInput.left = !!input.left;
+    game.prevInput.right = !!input.right;
+    game.prevInput.pull = !!input.pull;
+    return game.frameEvents;
+  }
 
   // Decay tilt heat & nudge cooldown
   if (game.nudgeCool > 0) game.nudgeCool = Math.max(0, game.nudgeCool - STEP);
@@ -713,11 +1054,6 @@ export function stepFixed(game, input = {}) {
   };
   const physEvents = stepPhysics(game.world, physInput, game.rand);
 
-  const emitLabel = (key, points, x, y, important = false) => {
-    game.frameEvents.push({ kind: 'label', key, points, x, y, important });
-  };
-  const addScore = (pts) => game.addScore(pts);
-
   // Process physics events
   for (let i = 0; i < physEvents.length; i++) {
     const ev = physEvents[i];
@@ -811,11 +1147,34 @@ export function stepFixed(game, input = {}) {
     }
   }
 
-  // Step table-specific timers & signature mechanics (scoops, current field, spinner, telescope)
-  const tableEvents = [];
-  game.tableEntry.step(game, tableEvents, input);
-  for (let i = 0; i < tableEvents.length; i++) {
-    game.frameEvents.push(tableEvents[i]);
+  // Step table-specific timers & signature mechanics (frozen immediately if an event entered a mini-board)
+  if (!game.miniBoard) {
+    const tableEvents = [];
+    game.tableEntry.step(game, tableEvents, input);
+    for (let i = 0; i < tableEvents.length; i++) {
+      game.frameEvents.push(tableEvents[i]);
+    }
+  }
+
+  // Launch any deferred mini-board as soon as multiball / Finale finishes cleanly down to 1 active playfield ball
+  if (
+    game.deferredMiniBoard &&
+    !game.miniBoard &&
+    game.phase === 'playing' &&
+    !game.tilted &&
+    !isMultiballRunning(game) &&
+    game.world.balls.length === 1
+  ) {
+    const b0 = game.world.balls[0];
+    if (b0 && b0.layer === 0 && !b0.scoopId && b0.gate && b0 !== game.world.plungerBall) {
+      const defMb = game.deferredMiniBoard;
+      game.deferredMiniBoard = null;
+      beginMiniBoardEntry(game, defMb.id, {
+        ...defMb.opts,
+        holdPos: { x: b0.x, y: b0.y },
+        ballId: b0.id,
+      });
+    }
   }
 
   game.prevInput.left = !!input.left;
@@ -871,5 +1230,16 @@ export function getGameSnapshot(game) {
     })),
     tableState: { ...game.tableState },
     missions: { ...game.missions },
+    miniBoard: game.miniBoard
+      ? {
+          id: game.miniBoard.id,
+          phase: game.miniBoard.phase,
+          timeLeft: Number((game.miniBoard.timeLeft || 0).toFixed(2)),
+          duration: game.miniBoard.duration,
+          exitReason: game.miniBoard.exitReason,
+          state: game.miniBoard.state ? { ...game.miniBoard.state } : null,
+        }
+      : null,
+    deferredMiniBoard: game.deferredMiniBoard ? game.deferredMiniBoard.id : null,
   };
 }

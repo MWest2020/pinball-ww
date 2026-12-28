@@ -610,6 +610,17 @@ export function createAudio(initialEnabled = true) {
         case 'cityFanfare':
           playCityFanfare();
           break;
+        case 'miniBoardEnter':
+          playSteamWhistle();
+          playChime(3);
+          break;
+        case 'miniBoardExit':
+          if (ev.reason === 'complete') {
+            playMultiballFanfare();
+          } else {
+            playChime(2);
+          }
+          break;
         default:
           break;
       }

@@ -16,6 +16,7 @@
 
 import {
   buildTableGeo,
+  buildMiniBoardGeo,
   sampleCubic,
   sampleArc,
   CAMEO_DURATION,
@@ -35,6 +36,21 @@ export const CONNECTION_WINDOW_SEC = 6.0; // Steamer Orbit -> Railway Ramp withi
 export const CONNECTION_DATELINE_SEC = 6.0; // Tight follow-up window from Railway Ramp to Date Line
 export const CONNECTION_BONUS = 1400; // Big bonus for completing the 3-shot Connection orbit combo
 export const LONDON_CELEBRATION_SEC = 2.6; // seconds daysUsed & all 8 ring stamps stay shown after arriving in London
+
+// Top-side illustrated train story toy & "Inside the carriage" mini-board constants
+export const TRAIN_VIADUCT_Y = 122;
+export const TRAIN_X_MIN = 152;
+export const TRAIN_X_MAX = 376;
+export const TRAIN_SPEED = 78; // u/s gentle scenic pace along the upper viaduct rails
+export const TRAIN_HITS_REQUIRED = 3; // N=3 top-side / railway hits light "Board the train"
+export const CARRIAGE_DURATION_S = 30;
+export const CARRIAGE_FIX_MOVE_PERIOD = 4.5;
+export const CARRIAGE_COMPLETE_BONUS = 2000;
+export const CARRIAGE_LUGGAGE_IDS = Object.freeze(['LR1', 'LR2', 'LR3']);
+export const CARRIAGE_FIX_IDS = Object.freeze(['CFX0', 'CFX1']);
+export const CARRIAGE_FEED = Object.freeze({ x: 112, y: 186, vx: 175, vy: 95 });
+export const CARRIAGE_EXIT_KICK = Object.freeze({ x: 96, y: 658, vx: 0, vy: 320 });
+const RAIL_LEG_IDS = Object.freeze(['suez', 'calcutta', 'newYork']);
 
 // 6 Victorian travel-poster stage backgrounds (lazy-loaded & SW-precached):
 // 0: London, 1: Suez/Bombay, 2: India, 3: Hong Kong/Yokohama, 4: Pacific/San Francisco, 5: America/Atlantic
@@ -429,6 +445,288 @@ export const EIGHTY_TABLE = {
   stampPositions: STAMP_POSITIONS,
 };
 
+// --- "INSIDE THE CARRIAGE" MINI-BOARD SPEC & RULES (reuses exact main lower flippers, zero outlanes) ---
+export const CARRIAGE_SPEC = Object.freeze({
+  arch: Object.freeze({ cx: XC, cy: 320, r: 232 }),
+  funnel: Object.freeze({ startY: 756, endX: 146, endY: 846, guideT: 3.2 }),
+  apron: Object.freeze({ leftPts: Object.freeze([[22, 756], [118, 896], [182, 980]]) }),
+  walls: Object.freeze([
+    // Sleek mahogany seat-back divider separating the left Conductor's Ticket Punch aisle
+    Object.freeze({ a: Object.freeze([144, 374]), b: Object.freeze([138, 472]), kind: 'guide', t: 5.0, e: 0.34, mu: 0.01 }),
+  ]),
+  posts: Object.freeze([
+    Object.freeze([144, 374, 7.0, 0.38, 'carriage-aisle-top']),
+    Object.freeze([138, 472, 7.0, 0.38, 'carriage-aisle-bot']),
+  ]),
+  // 2 brass carriage-lantern pop bumpers framing the central lane to Fogg's Whist Table
+  bumpers: Object.freeze([
+    Object.freeze({ x: 174, y: 296, r: 16.5, kick: 680 }),
+    Object.freeze({ x: 334, y: 296, r: 16.5, kick: 680 }),
+  ]),
+  // Conductor's Ticket Punch spinner in the wide left carriage aisle
+  spinners: Object.freeze([
+    Object.freeze({ id: 'ticketPunch', x0: 36, x1: 132, y: 424 }),
+  ]),
+  // 3 Luggage-Rack drop targets flush along the right carriage wall (zero gap behind!)
+  dropTargets: Object.freeze([
+    Object.freeze({ id: 'LR1', bank: 'luggage', a: Object.freeze([466, 358]), b: Object.freeze([469, 396]) }),
+    Object.freeze({ id: 'LR2', bank: 'luggage', a: Object.freeze([469, 404]), b: Object.freeze([472, 442]) }),
+    Object.freeze({ id: 'LR3', bank: 'luggage', a: Object.freeze([472, 450]), b: Object.freeze([475, 488]) }),
+  ]),
+  // Detective Fix popping up behind a carriage seat (2 alternating spots, steep 34 deg angle -> zero traps!)
+  standTargets: Object.freeze([
+    Object.freeze({ id: 'CFX0', bank: 'carriageFix', a: Object.freeze([164, 540]), b: Object.freeze([194, 560]) }),
+    Object.freeze({ id: 'CFX1', bank: 'carriageFix', a: Object.freeze([344, 540]), b: Object.freeze([314, 560]) }),
+  ]),
+  // Fogg's Whist Table at the top of the carriage ("win the trick")
+  scoops: Object.freeze([
+    Object.freeze({ id: 'whistTable', x: XC, y: 214, r: 22, holdTime: 0.48, ejectVx: 115, ejectVy: 340 }),
+  ]),
+});
+
+let cachedCarriageGeo = null;
+let cachedCarriageFlippers = null;
+export function buildEightyCarriageGeo(mainFlippers = EIGHTY_TABLE.spec.flippers) {
+  if (cachedCarriageGeo && cachedCarriageFlippers === mainFlippers) {
+    return cachedCarriageGeo;
+  }
+  cachedCarriageFlippers = mainFlippers;
+  cachedCarriageGeo = buildMiniBoardGeo(CARRIAGE_SPEC, mainFlippers);
+  return cachedCarriageGeo;
+}
+
+function syncCarriageFixTargets(game, st) {
+  if (!game.world.hiddenTargets) game.world.hiddenTargets = Object.create(null);
+  for (let i = 0; i < CARRIAGE_FIX_IDS.length; i++) {
+    game.world.hiddenTargets[CARRIAGE_FIX_IDS[i]] = i !== st.fixPos;
+  }
+}
+
+function isCarriageFixSpotClear(game, fixIdx) {
+  const id = CARRIAGE_FIX_IDS[fixIdx];
+  const tg = game.world.geo.standTargets.find((t) => t.id === id);
+  if (!tg) return true;
+  for (let i = 0; i < game.world.balls.length; i++) {
+    const b = game.world.balls[i];
+    const br = b.r || R;
+    const cl = closestOnSeg(b.x, b.y, tg.a[0], tg.a[1], tg.b[0], tg.b[1]);
+    if (Math.hypot(b.x - cl.x, b.y - cl.y) < br + 24) return false;
+  }
+  return true;
+}
+
+function moveCarriageFixSafely(game, st) {
+  const cand = (st.fixPos + 1) % CARRIAGE_FIX_IDS.length;
+  if (isCarriageFixSpotClear(game, cand)) {
+    st.fixPos = cand;
+    st.fixTimer = CARRIAGE_FIX_MOVE_PERIOD;
+    syncCarriageFixTargets(game, st);
+    return true;
+  }
+  st.fixTimer = 0.25;
+  syncCarriageFixTargets(game, st);
+  return false;
+}
+
+function checkCarriageCompletion(game, mb, addScore, emitLabel) {
+  const st = mb.state;
+  if (st.completed || !st.ticketDone || !st.fixDone || !st.whistDone) return false;
+  st.completed = true;
+  addScore(CARRIAGE_COMPLETE_BONUS);
+  emitLabel('label.carriageComplete', CARRIAGE_COMPLETE_BONUS, XC, 320, true);
+  game.frameEvents.push({ kind: 'jackpot' });
+  game.exitMiniBoard('complete');
+  return true;
+}
+
+EIGHTY_TABLE.miniBoards = Object.freeze({
+  carriage: Object.freeze({
+    id: 'carriage',
+    spec: CARRIAGE_SPEC,
+    bg: 'img/eighty/bg-eighty-6-america.webp',
+    durationS: CARRIAGE_DURATION_S,
+    titleKey: 'mini.eighty.carriage.title',
+    goalKey: 'mini.eighty.carriage.goal',
+    holdDuration: 0.65,
+    exitHoldDuration: 0.60,
+    returnBallSaveS: 1.0,
+    feed: CARRIAGE_FEED,
+    exitKick: CARRIAGE_EXIT_KICK,
+    buildGeo: (mainFlippers) => buildEightyCarriageGeo(mainFlippers || EIGHTY_TABLE.spec.flippers),
+    createState: () => ({
+      ticketDone: false,
+      ticketSpins: 0,
+      spinnerAngle: 0,
+      spinnerVel: 0,
+      luggageCompleted: 0,
+      luggageResetTimer: 0,
+      fixPos: 0,
+      fixTimer: CARRIAGE_FIX_MOVE_PERIOD,
+      fixDone: false,
+      fixHits: 0,
+      whistDone: false,
+      whistTricks: 0,
+      whistEjectSign: 1,
+      completed: false,
+    }),
+    init: (game, mb) => {
+      syncCarriageFixTargets(game, mb.state);
+    },
+    formatGoal: (mb, lang, translateFn) => {
+      const st = mb.state || {};
+      const doneCount = (st.ticketDone ? 1 : 0) + (st.fixDone ? 1 : 0) + (st.whistDone ? 1 : 0);
+      return `${translateFn(lang, 'mini.eighty.carriage.goal')} (${doneCount}/3)`;
+    },
+    onEnter: (game) => {
+      const ts = game.tableState;
+      ts.carriageEntries = (ts.carriageEntries || 0) + 1;
+      game.frameEvents.push({ kind: 'steamWhistle' });
+      enqueueEightyCameo(ts, { char: 'fogg', textKey: 'cameo.eighty.carriageEnter' });
+    },
+    step: (game, mb, events) => {
+      const st = mb.state;
+      // 1. Decay Ticket Punch spinner angular velocity for visual spin & soft tick sound
+      if (st.spinnerVel > 0.2) {
+        const prevTurn = Math.floor(st.spinnerAngle / Math.PI);
+        st.spinnerAngle += st.spinnerVel * STEP;
+        const nextTurn = Math.floor(st.spinnerAngle / Math.PI);
+        if (nextTurn > prevTurn) {
+          events.push({ kind: 'spinnerTick' });
+        }
+        st.spinnerVel = Math.max(0, st.spinnerVel - 22 * STEP);
+      }
+      // 2. Detective Fix pops up behind alternating seats (ball-safe move)
+      st.fixTimer -= STEP;
+      if (st.fixTimer <= 0) {
+        moveCarriageFixSafely(game, st);
+      }
+      syncCarriageFixTargets(game, st);
+      // 3. Reset luggage drop targets gently after full bank clear
+      if (st.luggageResetTimer > 0) {
+        st.luggageResetTimer = Math.max(0, st.luggageResetTimer - STEP);
+        if (st.luggageResetTimer === 0) {
+          for (const id of CARRIAGE_LUGGAGE_IDS) game.world.dropTargets[id] = false;
+        }
+      }
+      // 4. Eject ball from Fogg's Whist Table saucer cleanly downward-left/right
+      for (let i = 0; i < game.world.balls.length; i++) {
+        const b = game.world.balls[i];
+        if (b.scoopId === 'whistTable') {
+          const sc = game.world.geo.scoops.find((s) => s.id === 'whistTable');
+          if (!sc) continue;
+          b.scoopTimer -= STEP;
+          if (b.scoopTimer <= 0) {
+            const sign = st.whistEjectSign || 1;
+            st.whistEjectSign = -sign;
+            const vx = sc.ejectVx * sign + (game.rand() - 0.5) * 32;
+            const vy = sc.ejectVy + (game.rand() - 0.5) * 24;
+            const mag = Math.hypot(vx, vy) || 1;
+            b.scoopId = null;
+            b.scoopCool = game.world.time + 1.1;
+            delete game.world.scoopBusy[sc.id];
+            b.x = sc.x + (vx / mag) * (sc.r + 6);
+            b.y = sc.y + (vy / mag) * (sc.r + 6);
+            b.vx = vx;
+            b.vy = vy;
+            events.push({ kind: 'scoopEject', id: sc.id, x: sc.x, y: sc.y });
+          }
+        }
+      }
+    },
+    onEvent: (game, mb, ev, addScore, emitLabel) => {
+      const st = mb.state;
+      if (ev.kind === 'bumper') {
+        addScore(60);
+      } else if (ev.kind === 'spinner' && ev.id === 'ticketPunch') {
+        st.ticketSpins++;
+        st.spinnerVel = Math.max(st.spinnerVel, Math.min(48, 16 + (ev.speed || 400) * 0.025));
+        if (!st.ticketDone) {
+          st.ticketDone = true;
+          addScore(300);
+          emitLabel('label.carriageTicket', 300, 96, 396, true);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+          checkCarriageCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(120);
+          game.frameEvents.push({ kind: 'chime', step: 1 });
+        }
+      } else if (ev.kind === 'dropTarget' && ev.bank === 'luggage') {
+        addScore(160);
+        const allDropped = CARRIAGE_LUGGAGE_IDS.every((id) => game.world.dropTargets[id]);
+        if (allDropped) {
+          st.luggageCompleted++;
+          st.luggageResetTimer = 0.85;
+          addScore(500);
+          emitLabel('label.carriageLuggage', 500, 380, 420, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          // Flushing the luggage rack also spots Detective Fix if he hasn't been spotted yet!
+          if (!st.fixDone) {
+            st.fixDone = true;
+            st.fixHits++;
+            checkCarriageCompletion(game, mb, addScore, emitLabel);
+          }
+        }
+      } else if (ev.kind === 'target' && ev.bank === 'carriageFix') {
+        st.fixHits++;
+        moveCarriageFixSafely(game, st);
+        if (!st.fixDone) {
+          st.fixDone = true;
+          addScore(350);
+          emitLabel('label.carriageFix', 350, ev.x || XC, (ev.y || 540) - 24, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          checkCarriageCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(180);
+          emitLabel('label.fixDelayed', 180, ev.x || XC, (ev.y || 540) - 24);
+          game.frameEvents.push({ kind: 'calendarTick' });
+        }
+      } else if (ev.kind === 'scoop' && ev.id === 'whistTable') {
+        st.whistTricks++;
+        if (!st.whistDone) {
+          st.whistDone = true;
+          addScore(400);
+          emitLabel('label.carriageWhist', 400, XC, 258, true);
+          game.frameEvents.push({ kind: 'chime', step: 5 });
+          checkCarriageCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(200);
+          emitLabel('label.carriageWhist', 200, XC, 258);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+        }
+      }
+    },
+    onExit: (game, mb, reason, addScore, emitLabel) => {
+      const ts = game.tableState;
+      if (reason === 'complete') {
+        ts.carriageCompletions = (ts.carriageCompletions || 0) + 1;
+        // Book-true completion cameo from Fogg & companions
+        enqueueEightyCameo(ts, {
+          char: 'fogg',
+          chars: ['fogg', 'passepartout', 'aouda'],
+          textKey: 'cameo.eighty.carriageComplete',
+        });
+        // Tie into the Journey: save 2 days on the calendar dial & advance active railway/sledge legs faster!
+        if (ts.daysUsed > 0) {
+          ts.daysUsed = Math.max(0, ts.daysUsed - 2);
+          game.frameEvents.push({ kind: 'calendarTick', gained: 2 });
+        }
+        const curLeg = getCurrentLegDef(ts);
+        if (curLeg && RAIL_LEG_IDS.includes(curLeg.id)) {
+          completeCurrentLeg(game, addScore, emitLabel);
+        }
+        // Also advance Rank 5 ("Across America") by 1 railway step if currently active
+        if (game.missions && game.missions.phase === 'active' && game.missions.rankIndex === 4) {
+          game.notifyMissionEvent({ kind: 'ramp', id: 'railwayRamp' });
+        }
+      } else if (reason === 'timer') {
+        enqueueEightyCameo(ts, { char: 'passepartout', textKey: 'cameo.eighty.carriageTimer' });
+      } else {
+        enqueueEightyCameo(ts, { char: 'fix', textKey: 'cameo.eighty.carriageDrain' });
+      }
+    },
+  }),
+});
+
 export function buildEightyGeo() {
   return buildTableGeo(EIGHTY_TABLE.spec);
 }
@@ -543,6 +841,16 @@ export function createEightyState() {
 
     // Finale stamp-by-stamp celebration tracker (wired to game.js & eighty-draw.js)
     finaleStampsLit: 0,
+
+    // Top-side illustrated train story toy -> "Board the train" -> "Inside the carriage" mini-board
+    trainX: XC,
+    trainDir: 1,
+    trainHits: 0, // 0..TRAIN_HITS_REQUIRED (3)
+    boardTrainLit: false,
+    trainHitFlash: 0,
+    trainHitCool: 0,
+    carriageEntries: 0,
+    carriageCompletions: 0,
 
     // Story character cameo queue & Aouda book progression (joins on India/Kiouni leg)
     aoudaJoined: false,
@@ -920,6 +1228,48 @@ export function stepEightyTable(game, events) {
     }
   }
 
+  // 6d. Top-side illustrated train running along the upper viaduct rails -> hit 3x to light "Board the train"!
+  if (ts.trainHitFlash > 0) {
+    ts.trainHitFlash = Math.max(0, ts.trainHitFlash - STEP * 2.5);
+  }
+  if (ts.trainHitCool > 0) {
+    ts.trainHitCool = Math.max(0, ts.trainHitCool - STEP);
+  }
+  if (isRealPlay) {
+    ts.trainX += ts.trainDir * TRAIN_SPEED * STEP;
+    if (ts.trainX >= TRAIN_X_MAX) {
+      ts.trainX = TRAIN_X_MAX;
+      ts.trainDir = -1;
+    } else if (ts.trainX <= TRAIN_X_MIN) {
+      ts.trainX = TRAIN_X_MIN;
+      ts.trainDir = 1;
+    }
+    if (ts.trainHitCool <= 0 && !game.miniBoard) {
+      for (let i = 0; i < game.world.balls.length; i++) {
+        const b = game.world.balls[i];
+        // Direct upward shot striking the passing locomotive (never interrupts top-arch orbits or plunger launch!)
+        if (!b || b.layer !== 0 || b.scoopId || b.ridingLaunch || !b.gate || b.orbit || b.vy >= -40) continue;
+        if (Math.abs(b.x - ts.trainX) <= 36 && Math.abs(b.y - TRAIN_VIADUCT_Y) <= 26) {
+          ts.trainHitCool = 0.85;
+          const addScore = (pts) => game.addScore(pts);
+          const emitLabel = (key, points, x, y, important = false) => {
+            events.push({ kind: 'label', key, points, x, y, important });
+          };
+          handleTrainProgressOrBoard(
+            game,
+            'trainTop',
+            { x: ts.trainX, y: TRAIN_VIADUCT_Y },
+            b.id,
+            addScore,
+            emitLabel,
+            events,
+          );
+          break;
+        }
+      }
+    }
+  }
+
   // 7. Multiball ball saver & end detection
   if (isRealPlay && ts.multiballSaverLeft > 0) {
     ts.multiballSaverLeft = Math.max(0, ts.multiballSaverLeft - STEP);
@@ -954,6 +1304,51 @@ export function stepEightyTable(game, events) {
         events.push({ kind: 'scoopEject', id: sc.id, x: sc.x, y: sc.y });
       }
     }
+  }
+}
+
+/** Advance the top-side train meter (3 hits -> light "Board the train") or board via Railway Ramp! */
+function handleTrainProgressOrBoard(game, source, holdPos, ballId, addScore, emitLabel, evList = null) {
+  const ts = game.tableState;
+  const pushEv = (e) => {
+    if (evList) evList.push(e);
+    else game.frameEvents.push(e);
+  };
+  ts.trainHitFlash = 1.0;
+
+  if (ts.boardTrainLit) {
+    // Only the Railway Ramp boards the train (clean trestle capture & identical left-inlane exit; never steals orbits!)
+    if (source !== 'railwayRamp') return;
+    const res = game.enterMiniBoard('carriage', {
+      holdPos,
+      ballId,
+      exitKick: CARRIAGE_EXIT_KICK,
+    });
+    if (res === 'entering' || res === 'deferred') {
+      ts.boardTrainLit = false;
+      ts.trainHits = 0;
+      if (res === 'entering') {
+        emitLabel('label.boardingTrain', 0, holdPos.x, Math.max(150, holdPos.y + 24), true);
+        pushEv({ kind: 'steamWhistle' });
+      }
+    }
+    return;
+  }
+
+  ts.trainHits = Math.min(TRAIN_HITS_REQUIRED, (ts.trainHits || 0) + 1);
+  if (source === 'trainTop') {
+    addScore(150);
+    pushEv({ kind: 'steamWhistle' });
+  }
+  if (ts.trainHits >= TRAIN_HITS_REQUIRED) {
+    ts.boardTrainLit = true;
+    addScore(250);
+    emitLabel('label.boardTrainLit', 250, XC, 158, true);
+    pushEv({ kind: 'chime', step: 4 });
+    pushEv({ kind: 'steamWhistle' });
+  } else if (source === 'trainTop') {
+    emitLabel('label.trainHit', 150, ts.trainX, TRAIN_VIADUCT_Y + 30);
+    pushEv({ kind: 'chime', step: ts.trainHits });
   }
 }
 
@@ -1059,6 +1454,10 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
     if (!legRes) {
       emitLabel('label.expressLane', 380, ev.x || 389, (ev.y || 274) + 28, true);
     }
+    // Express Lane charges the top-side train whenever the locomotive is passing the Express side (trainX >= XC)
+    if (!ts.boardTrainLit && ts.trainX >= XC) {
+      handleTrainProgressOrBoard(game, 'expressLane', { x: 374, y: 244 }, ev.ballId, addScore, emitLabel);
+    }
   } else if (ev.kind === 'ramp' && ev.id === 'railwayRamp') {
     game.frameEvents.push({ kind: 'railClack' });
     game.frameEvents.push({ kind: 'steamWhistle' });
@@ -1090,6 +1489,7 @@ export function onEightyEvent(game, ev, addScore, emitLabel) {
     if (legMatch) {
       advanceLegShot(game, 'railwayRamp', addScore, emitLabel);
     }
+    handleTrainProgressOrBoard(game, 'railwayRamp', { x: 156, y: 204 }, ev.ballId, addScore, emitLabel);
   } else if (ev.kind === 'orbit') {
     game.frameEvents.push({ kind: 'shipHorn' });
     if (ev.side === 'right') {
