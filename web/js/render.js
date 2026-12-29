@@ -113,6 +113,21 @@ import {
   drawTideGrottoDynamic,
 } from './tables/tide-draw.js';
 import {
+  ATLAS_STAGE_BGS,
+  ATLAS_CHAR_PORTRAITS,
+  ATLAS_SPRITES,
+  getAtlasBackgroundStage,
+} from './tables/atlas.js';
+import {
+  drawAtlasStageBackdrop,
+  drawAtlasDynamic,
+  drawAtlasCameo,
+  drawAtlasOrreryBackdrop,
+  drawAtlasOrreryStatic,
+  drawAtlasOrreryBumperBody,
+  drawAtlasOrreryDynamic,
+} from './tables/atlas-draw.js';
+import {
   LANTERN_STAGE_BGS,
   LANTERN_CHAR_PORTRAITS,
   LANTERN_SPRITES,
@@ -146,6 +161,12 @@ export const MINI_BOARD_RENDERERS = Object.freeze({
     drawStatic: drawAliceHallStatic,
     drawBumperBody: drawAliceHallBumperBody,
     drawDynamic: drawAliceHallDynamic,
+  }),
+  'atlas:orrery': Object.freeze({
+    drawBackdrop: drawAtlasOrreryBackdrop,
+    drawStatic: drawAtlasOrreryStatic,
+    drawBumperBody: drawAtlasOrreryBumperBody,
+    drawDynamic: drawAtlasOrreryDynamic,
   }),
   'tide:grotto': Object.freeze({
     drawBackdrop: drawTideGrottoBackdrop,
@@ -201,6 +222,16 @@ export const STAGE_TABLE_CONFIG = Object.freeze({
     scaleDuration: 0.4,
     drawBackdrop: drawMobyStageBackdrop,
     drawCameo: drawMobyCameo,
+  }),
+  atlas: Object.freeze({
+    urls: ATLAS_STAGE_BGS,
+    charUrls: ATLAS_CHAR_PORTRAITS,
+    spriteUrls: ATLAS_SPRITES,
+    getStage: (game) => getAtlasBackgroundStage(game.missions),
+    getTargetScale: () => 1.0,
+    scaleDuration: 0.4,
+    drawBackdrop: drawAtlasStageBackdrop,
+    drawCameo: drawAtlasCameo,
   }),
   tide: Object.freeze({
     urls: TIDE_STAGE_BGS,
@@ -1273,6 +1304,13 @@ export function createRenderer(canvas) {
       sctx.fillRect(0, 0, W, H);
       sctx.restore();
       drawLanternStaticBackdrop(sctx, def);
+    } else if (def.id === 'atlas') {
+      // Punch clean transparent window inside playfieldClipPath so the cross-fading observatory stage backgrounds composite underneath!
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
     } else {
       const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
       fieldGrad.addColorStop(0, pal.bgTop);
@@ -2804,6 +2842,9 @@ export function createRenderer(canvas) {
       ensureCharImage('tide', 'okto');
       drawTideDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, ensureTableSprites('tide'), spriteVis, lang, t, charImgPools.tide || null);
     } else if (def.id === 'atlas') {
+      // Story layer under the chart: comet, orrery planet, dome shutter, Nox and Elin
+      drawAtlasDynamic(g, game, dt, time, reducedMotion, glowSprites, ensureTableSprites('atlas'), lang, t);
+
       // Live 5-line Constellation chart glowing right inside the centre astrolabe medallion!
       const chart = CONSTELLATIONS[ts.constellationIndex % CONSTELLATIONS.length];
       g.strokeStyle = 'rgba(155, 183, 224, 0.24)';
@@ -3574,8 +3615,10 @@ export function createRenderer(canvas) {
 
     // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
     if (!isMiniActive && def.id === 'atlas' && game.tableState.telescopeActive) {
+      // Moves up between the slings while a story cameo occupies the apron
+      const aimY = apronCameoActive ? 710 : 944; // above the sling tips, below the rank ladder
       ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
-      roundRectPath(ctx, XC - aimHintW * 0.5, 944, aimHintW, 26, 13);
+      roundRectPath(ctx, XC - aimHintW * 0.5, aimY, aimHintW, 26, 13);
       ctx.fill();
       ctx.strokeStyle = pal.accentSoft;
       ctx.lineWidth = 1.2;
@@ -3583,7 +3626,7 @@ export function createRenderer(canvas) {
       ctx.fillStyle = pal.warmGlow;
       ctx.font = '600 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(aimHintText, XC, 962);
+      ctx.fillText(aimHintText, XC, aimY + 18);
     }
 
     // 17. Floating event labels (readable, gentle rise & fade, cached pill widths)
