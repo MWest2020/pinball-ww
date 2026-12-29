@@ -1212,3 +1212,32 @@ body {
   font-size: 1.2rem;
   text-align: center;
 }
+
+/* Round 11: quiet "more tables coming" hint at the end of the table grid (not clickable) */
+.table-card--soon {
+  cursor: default;
+  border-style: dashed;
+  border-color: rgba(235, 214, 174, 0.28);
+  background: rgba(8, 13, 22, 0.32);
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 20px 18px;
+  grid-column: 1 / -1;
+}
+
+.table-card--soon:hover,
+.table-card--soon:focus-visible {
+  transform: none;
+  border-color: rgba(235, 214, 174, 0.28);
+}
+
+.table-card--soon::before {
+  content: '';
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(244, 181, 88, 0.55);
+  margin-bottom: 4px;
+}

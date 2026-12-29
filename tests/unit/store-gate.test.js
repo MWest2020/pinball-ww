@@ -10,7 +10,8 @@ import { makeQuestion, checkAnswer, MAX_TRIES } from '../../web/js/parental-gate
 import { handleModalKey } from '../../web/js/input.js';
 import { TABLE_IDS } from '../../web/js/tables/index.js';
 
-const CLASSICS = ['alice', 'moby', 'eighty'];
+// The paid classics (round 11: Around the World in 80 Days joined the free part).
+const CLASSICS = ['alice', 'moby'];
 const { subtle } = globalThis.crypto;
 
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
@@ -66,8 +67,8 @@ function fakeBilling({ startAnswer = { ok: true, owned: false }, buyAnswer = { o
   };
 }
 
-test('the free part is one constant: the three original tables free, the three classics paid', () => {
-  assert.deepEqual([...FREE_TABLES], ['lantern', 'tide', 'atlas']);
+test('the free part is one constant: the three original tables and 80 Days free, Alice and Moby-Dick paid', () => {
+  assert.deepEqual([...FREE_TABLES], ['lantern', 'tide', 'atlas', 'eighty']);
   assert.ok(Object.isFrozen(FREE_TABLES));
   for (const id of FREE_TABLES) assert.ok(TABLE_IDS.includes(id), `${id} is a real table`);
   assert.deepEqual(
@@ -218,9 +219,10 @@ test('a cancelled or failed purchase opens nothing; the store event updates the 
   const u = createUnlock({ active: true, billing, storage: memoryStorage() });
   await u.start();
   assert.deepEqual(await u.buy(), { ok: false, reason: 'cancelled' });
-  assert.equal(u.isLocked('eighty'), true);
+  assert.equal(u.isLocked('alice'), true);
+  assert.equal(u.isLocked('eighty'), false, '80 Days is free');
   billing.emit(true);
-  assert.equal(u.isLocked('eighty'), false);
+  assert.equal(u.isLocked('alice'), false);
 });
 
 test('gateActive: the Android app yes, the iOS app only with its store on, the web only with ?gate', () => {

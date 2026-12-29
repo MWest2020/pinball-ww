@@ -267,6 +267,66 @@ function createGlowSprite(innerColor, outerColor) {
   return c;
 }
 
+/**
+ * Pre-render one small reef fish facing right (round 11: the Tide current particles used to be a dot with a
+ * straight trailing line, which read badly). A clear fish silhouette: a deep oval body, a forked tail fin
+ * joined by a narrow peduncle, a dorsal and a belly fin, a gill line and an eye. Drawn once at 4x; the
+ * render loop only blits it (mirrored for leftward current), so there is no per-frame path building.
+ */
+export const FISH_SPRITE_W = 64;
+export const FISH_SPRITE_H = 36;
+export function createFishSprite(bodyColor, finColor, eyeColor = '#0c2a2e', doc = globalThis.document) {
+  const c = doc.createElement('canvas');
+  c.width = FISH_SPRITE_W;
+  c.height = FISH_SPRITE_H;
+  const g = c.getContext('2d');
+  const cy = FISH_SPRITE_H * 0.5;
+  // Tail fin: clearly forked, attached by a narrow peduncle (never a thin trailing line)
+  g.fillStyle = finColor;
+  g.beginPath();
+  g.moveTo(17, cy);
+  g.lineTo(3, cy - 12);
+  g.quadraticCurveTo(9, cy, 3, cy + 12);
+  g.closePath();
+  g.fill();
+  // Dorsal and belly fins
+  g.beginPath();
+  g.moveTo(26, cy - 8);
+  g.quadraticCurveTo(34, cy - 17, 42, cy - 9);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(30, cy + 8);
+  g.quadraticCurveTo(35, cy + 14, 40, cy + 8);
+  g.closePath();
+  g.fill();
+  // Body: a deep oval with a rounded snout
+  g.fillStyle = bodyColor;
+  g.beginPath();
+  g.moveTo(14, cy);
+  g.bezierCurveTo(22, cy - 13, 48, cy - 13, 58, cy - 1);
+  g.quadraticCurveTo(60, cy, 58, cy + 1);
+  g.bezierCurveTo(48, cy + 12, 22, cy + 12, 14, cy);
+  g.closePath();
+  g.fill();
+  // Gill line
+  g.strokeStyle = finColor;
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.arc(40, cy, 7.5, -0.9, 0.9);
+  g.stroke();
+  // Eye with a tiny highlight
+  g.fillStyle = eyeColor;
+  g.beginPath();
+  g.arc(49, cy - 2.5, 3.2, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  g.beginPath();
+  g.arc(50, cy - 3.5, 1.1, 0, Math.PI * 2);
+  g.fill();
+  return c;
+}
+
 /** Clamp floating label X so the pill [x - pillW/2, x + pillW/2] stays inside the playfield. */
 export function clampLabelX(x, pillW) {
   const half = (pillW || 0) * 0.5;
@@ -302,6 +362,23 @@ export function createRenderer(canvas) {
   const lanternGlowSprite = createGlowSprite('rgba(255, 212, 132, 0.68)', 'rgba(244, 165, 68, 0)');
   const tideGlowSprite = createGlowSprite('rgba(247, 184, 176, 0.64)', 'rgba(110, 196, 180, 0)');
   const seaGlowSprite = createGlowSprite('rgba(158, 224, 204, 0.56)', 'rgba(110, 196, 180, 0)');
+  // Tide current fish: two colourways, each pre-mirrored for leftward current ([right, left])
+  const mirrorSprite = (src) => {
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    const g = c.getContext('2d');
+    g.translate(src.width, 0);
+    g.scale(-1, 1);
+    g.drawImage(src, 0, 0);
+    return c;
+  };
+  const fishA = createFishSprite('#c9f0e4', '#f2a69c');
+  const fishB = createFishSprite('#f4b6a8', '#e9f7f1');
+  const fishSprites = [
+    [fishA, mirrorSprite(fishA)],
+    [fishB, mirrorSprite(fishB)],
+  ];
   const warmGlowSprite = createGlowSprite('rgba(255, 236, 188, 0.60)', 'rgba(255, 214, 138, 0)');
   const corposantGlowSprite = createGlowSprite('rgba(143, 216, 245, 0.66)', 'rgba(110, 190, 235, 0)');
   const glowSprites = {
@@ -406,7 +483,7 @@ export function createRenderer(canvas) {
       y,
       r: 2.3 + upperBoost * 1.4 + (i % 3) * 0.45,
       speed: 48 + upperBoost * 68 + (i % 4) * 10,
-      streak: 14 + upperBoost * 20,
+      kind: i % 3 === 1 ? 1 : 0, // fish colourway (sea-glass with coral fins, or coral with pale fins)
     });
   }
 
@@ -2629,14 +2706,12 @@ export function createRenderer(canvas) {
         g.stroke();
       }
 
-      // Batched drifting flow particles (3 alpha buckets, 6 draw calls total; clearly visible near the lanes!)
-      g.fillStyle = pal.wallHighlight;
-      g.strokeStyle = pal.accent;
-      g.lineWidth = 1.8;
+      // Small reef fish swimming with the current (3 alpha buckets; pre-rendered sprites, mirrored with the
+      // current's direction; a clear fish silhouette with a forked tail and an eye, round 11)
+      const dirIdx = dir > 0 ? 0 : 1;
       for (let b = 0; b < currentParticles.length; b++) {
         const list = currentParticles[b];
         g.globalAlpha = PARTICLE_BUCKET_ALPHAS[b];
-        g.beginPath();
         for (let i = 0; i < list.length; i++) {
           const p = list[i];
           if (!reducedMotion) {
@@ -2644,18 +2719,11 @@ export function createRenderer(canvas) {
             if (p.x > LANE_X - 20) p.x = 40;
             if (p.x < 40) p.x = LANE_X - 20;
           }
-          g.moveTo(p.x + p.r, p.y);
-          g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          const spr = fishSprites[p.kind][dirIdx];
+          const fw = p.r * 6.4;
+          const fh = fw * (FISH_SPRITE_H / FISH_SPRITE_W);
+          g.drawImage(spr, p.x - fw * 0.5, p.y - fh * 0.5, fw, fh);
         }
-        g.fill();
-
-        g.beginPath();
-        for (let i = 0; i < list.length; i++) {
-          const p = list[i];
-          g.moveTo(p.x, p.y);
-          g.lineTo(p.x - dir * p.streak, p.y);
-        }
-        g.stroke();
       }
       g.globalAlpha = 1;
 
