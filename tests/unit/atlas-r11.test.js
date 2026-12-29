@@ -39,6 +39,8 @@ import {
   ORRERY_CLOCKWORK_WINDS,
   ORRERY_COMET_ID,
   ORRERY_COMPLETE_BONUS,
+  ORRERY_FEED_SCOOP_COOL_S,
+  countOrreryTasksDone,
   OCCASIONAL_CAMEO_COOL_S,
 } from '../../web/js/tables/atlas.js';
 import {
@@ -50,7 +52,7 @@ import {
   drawAtlasOrreryDynamic,
   drawAtlasOrreryBumperBody,
   drawAtlasOrreryStatic,
-  isAtlasCometStage,
+  isAtlasPaintedDomeStage,
 } from '../../web/js/tables/atlas-draw.js';
 import { STRINGS, t } from '../../web/js/i18n.js';
 
@@ -159,6 +161,36 @@ function makeMockCtx(rec = null) {
       },
     },
   );
+}
+
+// Apron ribbon text widths from drawApronCameo (common.js): ribbon 90..456 (single) or 128..456 (group) minus 24 px
+const RIBBON_TEXT_W_SINGLE = 456 - 90 - 24;
+const RIBBON_TEXT_W_GROUP = 456 - 128 - 24;
+const GROUP_CAMEOS = new Set(['cameo.atlas.rank5', 'cameo.atlas.finaleWon', 'cameo.atlas.orreryComplete']);
+// Conservative per-glyph widths for '700 17px system-ui' (calibrated a little wider than measured DejaVu Sans Bold)
+const glyphW = (c) =>
+  c === ' '
+    ? 5.9
+    : '.,:;!\''.includes(c)
+      ? 6.5
+      : 'ijlI'.includes(c)
+        ? 5.6
+        : 'mwMW—'.includes(c)
+          ? 17
+          : c >= 'A' && c <= 'Z'
+            ? 13.5
+            : 11.6;
+const approxTextW = (s) => [...String(s || '')].reduce((a, c) => a + glyphW(c), 0);
+/** Same greedy two-line wrap as drawApronCameo: the first line fills up, the rest goes on line two. */
+function wrapTwoLinesApprox(str, maxW) {
+  const words = String(str).trim().split(/\s+/);
+  let line1 = words[0];
+  let i = 1;
+  while (i < words.length && approxTextW(`${line1} ${words[i]}`) <= maxW) {
+    line1 = `${line1} ${words[i]}`;
+    i++;
+  }
+  return [line1, words.slice(i).join(' ')];
 }
 
 const newRec = () => ({ gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [], ops: [] });
@@ -364,7 +396,6 @@ test('R11 Atlas #2: story cameos (start, every rank, telescope ready, finale sta
     assert.equal(g.missions.rankIndex, r);
     assert.ok(cameoKeys(ts).includes(ATLAS_RANK_CAMEOS[r].textKey), `rank ${r + 1} cameo`);
   }
-  assert.ok(isAtlasCometStage(g.missions));
   assert.equal(ATLAS_RANK_CAMEOS[4].textKey, 'cameo.atlas.rank5');
 
   // Finale start and finale won (a jackpot raises the cycle)
@@ -472,14 +503,19 @@ test('R11 Atlas #2: story cameos (start, every rank, telescope ready, finale sta
       const s = STRINGS[lang][k];
       assert.ok(s && s.trim().length > 0, `missing ${lang}.${k}`);
       assert.equal(forbidden.test(s), false, `${lang}.${k} must stay calm and original: ${s}`);
-      if (k.startsWith('cameo.')) assert.ok(s.length <= 82, `${lang}.${k} too long for the apron (${s.length})`);
+      if (k.startsWith('cameo.')) {
+        const maxW = GROUP_CAMEOS.has(k) ? RIBBON_TEXT_W_GROUP : RIBBON_TEXT_W_SINGLE;
+        const lines = wrapTwoLinesApprox(s, maxW);
+        const widest = Math.max(approxTextW(lines[0]), approxTextW(lines[1]));
+        assert.ok(widest <= maxW, `${lang}.${k} overflows the 2-line apron ribbon (${(widest / maxW).toFixed(2)}x): ${s}`);
+      }
     }
   }
   assert.ok(STRINGS.en['story.atlas'].includes('Elin') && STRINGS.en['story.atlas'].includes('Nox'));
   assert.ok(STRINGS.nl['story.atlas'].includes('Joris') && STRINGS.nl['story.atlas'].includes('Zonnewende'));
 });
 
-test('R11 Atlas #3: on-board sprites (Nox, Elin, planet, comet) drawn under the ball, clear of every target and shot mouth, idle motion stops under reduced motion', () => {
+test('R11 Atlas #3: on-board sprites (Nox, Elin on her ledge, planet; no second comet) drawn under the ball, clear of every target and shot mouth, idle motion stops under reduced motion', () => {
   const g = makePlayingAtlas(1130);
   const geo = g.world.geo;
   const spr = fakeSprites();
@@ -529,31 +565,26 @@ test('R11 Atlas #3: on-board sprites (Nox, Elin, planet, comet) drawn under the 
   assert.ok(Math.hypot(ATLAS_SPRITE_SPOTS.elin.x - scope.x, ATLAS_SPRITE_SPOTS.elin.y - scope.y) < 120);
   assert.ok(ATLAS_SPRITE_SPOTS.owl.y < 130 && Math.abs(ATLAS_SPRITE_SPOTS.owl.x - ATLAS_DOME.x) < 120);
 
-  // 2. All four sprites wired; comet only in the Star Chart stage; zero gradients / shadowBlur
+  // 2. Nox, Elin and the planet wired; no flying comet on the main board (the comet stage's painting has one);
+  //    zero gradients / shadowBlur; the dusk stage draws only the shutter on its painted dome
   g.missions.rankIndex = 0;
   const rec = newRec();
   drawAtlasDynamic(makeMockCtx(rec), g, 0.016, 3.0, false, glow, spr, 'en', t);
   assert.equal(rec.gradCalls, 0);
   assert.equal(rec.shadowBlurUsed, false);
   for (const k of ['owl', 'elin', 'planet']) assert.ok(rec.drawImages.some((d) => d.img === spr[k].img), `${k} drawn`);
-  assert.equal(rec.drawImages.some((d) => d.img === spr.comet.img), false, 'no comet before rank 5');
-  g.missions.rankIndex = 4;
-  const recC = newRec();
-  drawAtlasDynamic(makeMockCtx(recC), g, 0.016, 3.0, false, glow, spr, 'en', t);
-  assert.ok(recC.drawImages.some((d) => d.img === spr.comet.img), 'comet crosses the sky in rank 5');
+  for (const r of [0, 1, 2, 3, 4]) {
+    g.missions.rankIndex = r;
+    const recC = newRec();
+    drawAtlasDynamic(makeMockCtx(recC), g, 0.016, 3.0, false, glow, spr, 'en', t);
+    assert.equal(recC.drawImages.some((d) => d.img === spr.comet.img), false, `no second comet over the painting (rank ${r + 1})`);
+  }
+  assert.equal(isAtlasPaintedDomeStage({ phase: 'active', rankIndex: 0 }), true);
+  assert.equal(isAtlasPaintedDomeStage({ phase: 'active', rankIndex: 1 }), false);
+  assert.equal(isAtlasPaintedDomeStage({ phase: 'finale', rankIndex: 4 }), false);
+  // Elin is drawn at least as tall as Nox
+  assert.ok(ATLAS_SPRITE_SPOTS.elin.h >= ATLAS_SPRITE_SPOTS.owl.h * 1.5);
 
-  // 3. Idle motion: the comet moves in normal motion and is static under reduced motion; Elin & Nox still
-  const cometAt = (time, rm) => {
-    const r2 = newRec();
-    drawAtlasDynamic(makeMockCtx(r2), g, 0.016, time, rm, glow, spr, 'en', t);
-    return r2.drawImages.find((d) => d.img === spr.comet.img);
-  };
-  const c1 = cometAt(3.0, false);
-  const c2 = cometAt(6.0, false);
-  assert.ok(c1 && c2 && Math.hypot(c1.cx - c2.cx, c1.cy - c2.cy) > 20, 'comet drifts slowly across the sky');
-  const r1 = cometAt(3.0, true);
-  const r2 = cometAt(9.0, true);
-  assert.ok(r1 && r2 && Math.abs(r1.cx - r2.cx) < 1e-6 && Math.abs(r1.cy - r2.cy) < 1e-6, 'static comet under reduced motion');
   // Elin and Nox sway in normal motion and stand still under reduced motion (sum of rotate() angles per frame)
   const rotSum = (time, rm) => {
     let n = 0;
@@ -662,9 +693,23 @@ test('R11 Atlas #4: top side "Open the dome" (3 winds from lit top lanes / orbit
   const tsT = gt.tableState;
   tsT.telescopeActive = true;
   tsT.telescopeBallId = gt.world.balls[0].id;
+  gt.missions.phase = 'active';
+  gt.missions.rankIndex = 3;
+  gt.missions.progress = 0;
+  gt.missions.target = 2;
+  gt.missions.skipStartFire = true; // the Telescope fire that would have followed the rank-4 start
   enterOrrery(gt);
   assert.equal(tsT.telescopeActive, false);
   assert.equal(tsT.telescopeBallId, null);
+  assert.equal(gt.missions.skipStartFire, false, 'the cancelled Telescope fire must not swallow the next one');
+  {
+    const m = gt.miniBoard;
+    m.def.onEvent(gt, m, { kind: 'scoop', id: 'brassSun' }, (p) => gt.addScore(p), noop);
+    m.def.onEvent(gt, m, { kind: 'target', id: ORRERY_COMET_ID, bank: 'orreryComet' }, (p) => gt.addScore(p), noop);
+    for (let i = 0; i < ORRERY_CLOCKWORK_WINDS; i++) m.def.onEvent(gt, m, { kind: 'bumper', index: 0 }, (p) => gt.addScore(p), noop);
+    runSteps(gt, Math.round(0.7 / STEP), {});
+    assert.equal(gt.missions.progress, 1, 'rank 4 counts the completed Orrery');
+  }
 
   // Readable cue: pips while winding, plaque + lit beacon when open (en + nl), zero gradients
   const glow = { warm: { id: 'warm' } };
@@ -800,6 +845,41 @@ test('R11 Atlas #5: the Great Orrery declaration, identical lower flippers, zero
   assert.ok(evs.some((e) => e.kind === 'miniBoardExit'));
   assert.equal(gs.drains, 0);
   assert.equal(gs.ballNumber, 1);
+});
+
+test('R11 Atlas #5b: the Orrery gives no task away on entry (feed passes the sun saucer, first ejects miss the comet)', () => {
+  assert.ok(ORRERY_FEED_SCOOP_COOL_S >= 1.2);
+  for (let s = 1; s <= 30; s++) {
+    const g = makePlayingAtlas(1700 + s);
+    g.enterMiniBoard('orrery', { holdPos: ORRERY_HOLD, exitKick: ORRERY_EXIT_KICK });
+    let most = 0;
+    for (let i = 0; i < Math.round(4.7 / STEP); i++) {
+      g.frameEvents = [];
+      stepFixed(g, {});
+      if (g.miniBoard && g.miniBoard.state) most = Math.max(most, countOrreryTasksDone(g.miniBoard.state));
+    }
+    assert.equal(most, 0, `seed ${1700 + s}: no task may be completed without a flip`);
+  }
+  // A ball resting in the sun saucer ejects steeply: 40 ejects, none reaches the comet stand-up untouched
+  let cometHits = 0;
+  for (let s = 0; s < 40; s++) {
+    const g = makePlayingAtlas(1800 + s);
+    enterOrrery(g);
+    const b = g.world.balls[0];
+    const sun = g.world.geo.scoops[0];
+    b.x = sun.x;
+    b.y = sun.y - 2;
+    b.vx = 0;
+    b.vy = 10;
+    b.scoopCool = 0;
+    for (let i = 0; i < Math.round(1.6 / STEP); i++) {
+      g.frameEvents = [];
+      const ev = stepFixed(g, {});
+      if (ev.some((e) => e.kind === 'target' && e.id === ORRERY_COMET_ID)) cometHits++;
+      if (!g.miniBoard || g.miniBoard.phase !== 'active') break;
+    }
+  }
+  assert.ok(cometHits <= 2, `sun ejects must not line up with the comet (${cometHits}/40)`);
 });
 
 test('R11 Atlas #6: Orrery ball conservation on timer/drain/complete exits, multiball blocked, deferral during the finale consumed on the next scoop and cleared at ball end, nudge/tilt decay', () => {

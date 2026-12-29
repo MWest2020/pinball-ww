@@ -1,7 +1,7 @@
 // Table-specific drawing for Table 3: Star Atlas (nl: Sterrenatlas), round 11.
 // One long night in an old hilltop observatory: six watercolour stage backgrounds (dusk -> Grand Solstice),
 // Professor Elin with her brass telescope beside the Telescope scoop, Nox the little owl keeping watch beside the
-// dome, a slow comet crossing the sky in the Star Chart rank, the brass dome shutter that winds open on the top side,
+// dome (the comet stage's painting carries its own comet), the brass dome shutter that winds open on the top side,
 // and the second board "The Great Orrery". Story cameos use the shared apron renderer.
 // Zero shadowBlur; zero per-frame gradients (the stage glaze is pre-rendered once into a small canvas);
 // zero per-frame allocations (pre-allocated sprite option objects and constant tables).
@@ -21,7 +21,7 @@ const SPR_OPTS = { flipX: false, scaleY: 1, alpha: 1, rot: 0, shadow: true };
 // On-board sprite placements (non-collidable, drawn under the ball, clear of every target and shot mouth)
 export const ATLAS_SPRITE_SPOTS = Object.freeze({
   // Professor Elin with her brass telescope, right of the Telescope scoop and above the right sling
-  elin: Object.freeze({ x: 356, y: 588, h: 62 }),
+  elin: Object.freeze({ x: 352, y: 580, h: 84 }),
   // Nox perched beside the dome on the top side, left of the top lanes and right of the left orbit
   owl: Object.freeze({ x: 176, y: 98, h: 46 }),
   // A small ringed planet inside the Orrery Ramp hairpin (the ramp's namesake)
@@ -29,19 +29,12 @@ export const ATLAS_SPRITE_SPOTS = Object.freeze({
 });
 
 // Brass dome shutter on the top side (between the arch and the top-lane guides)
-export const ATLAS_DOME = Object.freeze({ x: 266, y: 104, rx: 52, ry: 40 });
+export const ATLAS_DOME = Object.freeze({ x: 258, y: 104, rx: 52, ry: 40 }); // centred on the dusk painting's dome
 // Lit "Enter the Great Orrery" beacon at the Orrery Ramp mouth
 const ORRERY_MOUTH = Object.freeze({ x: 188, y: 402 });
 // Up-chevrons below the three top lanes while the dome is still closed
 const LANE_CUE_XS = Object.freeze([216, 264, 316]);
 
-// Comet path in the Star Chart stage: a slow arc over the top of the playfield (concentric with the arch)
-const COMET_R = 228;
-const COMET_A0 = -Math.PI * 0.7;
-const COMET_A1 = -Math.PI * 0.3;
-const COMET_CROSS_S = 18;
-const COMET_CYCLE_S = 24;
-const COMET_STATIC_A = -Math.PI * 0.34;
 
 // Orrery task lamps [Planets | Clockwork | Sun | Comet]
 const ORRERY_LAMPS = Object.freeze([
@@ -51,6 +44,10 @@ const ORRERY_LAMPS = Object.freeze([
   Object.freeze({ x: 322, y: 560, field: 'cometDone', sym: '★' }),
 ]);
 const ORRERY_DIAL = Object.freeze({ x: XC, y: 640, r: 28 });
+
+// Pre-built countdown strings "0s".."99s" (no per-frame string building)
+const DIAL_TEXTS = Array.from({ length: 100 }, (_, i) => `${i}s`);
+const dialText = (sec) => DIAL_TEXTS[Math.max(0, Math.min(99, sec | 0))];
 
 // Module-level visual-only state (never touches physics or rules)
 const vis = { owlTilt: 0, lastTime: -1 };
@@ -142,7 +139,7 @@ export function drawAtlasStageBackdrop(g, def, fromImg, toImg, fadeAlpha = 1) {
   // The two light paintings (parchment instruments, solstice dawn) get an extra calm night wash for ball contrast
   const wash = getStageWash(toImg);
   if (wash > 0) {
-    g.fillStyle = wash > 0.2 ? 'rgba(14, 18, 44, 0.30)' : 'rgba(14, 18, 44, 0.16)';
+    g.fillStyle = wash > 0.2 ? 'rgba(14, 18, 44, 0.40)' : 'rgba(14, 18, 44, 0.16)';
     g.fillRect(0, 0, W, H);
   }
 }
@@ -150,7 +147,7 @@ export function drawAtlasStageBackdrop(g, def, fromImg, toImg, fadeAlpha = 1) {
 /** Extra night-wash strength for the light stage paintings (0 for the dark night skies). */
 export function getStageWash(img) {
   const src = (img && img.src) || '';
-  if (src.includes('bg-atlas-2-instruments')) return 0.3;
+  if (src.includes('bg-atlas-2-instruments')) return 0.4;
   if (src.includes('bg-atlas-6-solstice')) return 0.16;
   return 0;
 }
@@ -171,32 +168,10 @@ export function drawAtlasCameo(g, game, lang, reducedMotion, charImages, transla
   });
 }
 
-/** Comet pose along its slow arc (t in seconds); returns false while hidden between crossings. */
-function cometPose(time, reducedMotion, out) {
-  let a;
-  let alpha;
-  if (reducedMotion) {
-    a = COMET_STATIC_A;
-    alpha = 0.9;
-  } else {
-    const cyc = ((time % COMET_CYCLE_S) + COMET_CYCLE_S) % COMET_CYCLE_S;
-    if (cyc > COMET_CROSS_S) return false;
-    const u = cyc / COMET_CROSS_S;
-    a = COMET_A0 + (COMET_A1 - COMET_A0) * u;
-    alpha = Math.min(1, u / 0.12, (1 - u) / 0.12) * 0.92;
-  }
-  out.x = ARCH.cx + Math.cos(a) * COMET_R;
-  out.y = ARCH.cy + Math.sin(a) * COMET_R;
-  // Moving left -> right over the top: velocity angle = atan2(cos a, -sin a); the sprite's head points up-right
-  out.rot = Math.atan2(Math.cos(a), -Math.sin(a)) + Math.PI * 0.25;
-  out.alpha = alpha;
-  return true;
-}
-const cometOut = { x: 0, y: 0, rot: 0, alpha: 1 };
 
-/** Whether the Star Chart comet is in the sky (rank 5 active / ready, the comet stage). */
-export function isAtlasCometStage(ms) {
-  return !!ms && ms.phase !== 'finale' && (ms.rankIndex | 0) === 4;
+/** Whether the dusk painting (with its own big observatory dome) is the current stage. */
+export function isAtlasPaintedDomeStage(ms) {
+  return !ms || (ms.phase !== 'finale' && (ms.rankIndex | 0) === 0);
 }
 
 /**
@@ -220,29 +195,35 @@ export function drawAtlasDomeCue(g, game, time, reducedMotion, pal, sprites, lan
     g.drawImage(warm, d.x - 84, d.y - 76, 168, 112);
     g.globalAlpha = 1;
   }
-  g.beginPath();
-  g.ellipse(d.x, d.y, d.rx, d.ry, 0, Math.PI, Math.PI * 2);
-  g.closePath();
-  g.fillStyle = '#5a4526';
-  g.fill();
-  g.strokeStyle = pal.accent;
-  g.lineWidth = 2.2;
-  g.stroke();
-  // Dome ribs
-  g.strokeStyle = 'rgba(246, 223, 157, 0.38)';
-  g.lineWidth = 1.2;
-  for (let i = 1; i < 6; i++) {
-    const k = -1 + i / 3;
+  // On the dusk stage the painting already shows the big observatory dome: only its shutter slit and drum are
+  // drawn, right on the painted dome; on every other stage a small brass dome carries the shutter.
+  const painted = isAtlasPaintedDomeStage(game.missions);
+  if (!painted) {
     g.beginPath();
-    g.ellipse(d.x, d.y, Math.abs(k) * d.rx + 0.01, d.ry, 0, Math.PI, Math.PI * 2);
+    g.ellipse(d.x, d.y, d.rx, d.ry, 0, Math.PI, Math.PI * 2);
+    g.closePath();
+    g.fillStyle = '#5a4526';
+    g.fill();
+    g.strokeStyle = pal.accent;
+    g.lineWidth = 2.2;
     g.stroke();
+    // Dome ribs
+    g.strokeStyle = 'rgba(246, 223, 157, 0.38)';
+    g.lineWidth = 1.2;
+    for (let i = 1; i < 6; i++) {
+      const k = -1 + i / 3;
+      g.beginPath();
+      g.ellipse(d.x, d.y, Math.abs(k) * d.rx + 0.01, d.ry, 0, Math.PI, Math.PI * 2);
+      g.stroke();
+    }
   }
   // Shutter slit: widens with each wind, showing the night sky (and a star once fully open)
   const slitHalf = 3 + open * 15;
+  const slitTop = painted ? d.y - d.ry - 34 : d.y - d.ry + 2;
   g.beginPath();
   g.moveTo(d.x - slitHalf, d.y);
-  g.lineTo(d.x - slitHalf * 0.55, d.y - d.ry + 2);
-  g.lineTo(d.x + slitHalf * 0.55, d.y - d.ry + 2);
+  g.lineTo(d.x - slitHalf * 0.55, slitTop);
+  g.lineTo(d.x + slitHalf * 0.55, slitTop);
   g.lineTo(d.x + slitHalf, d.y);
   g.closePath();
   g.fillStyle = lit ? '#0c1230' : '#151a38';
@@ -334,7 +315,7 @@ export function drawAtlasDomeCue(g, game, time, reducedMotion, pal, sprites, lan
 }
 
 /**
- * Per-frame Star Atlas story layer (under the ball): comet in the Star Chart stage, the orrery planet in the
+ * Per-frame Star Atlas story layer (under the ball): the orrery planet in the
  * ramp hairpin, the dome shutter cue, Nox beside the dome (tilts toward the ball) and Elin beside the Telescope.
  */
 export function drawAtlasDynamic(
@@ -352,16 +333,6 @@ export function drawAtlasDynamic(
   const pal = def.palette;
   const ts = game.tableState;
   const ms = game.missions;
-
-  // 1. The comet crosses the sky slowly in the Star Chart stage (static under reduced motion)
-  if (isAtlasCometStage(ms) && cometPose(time, reducedMotion, cometOut)) {
-    SPR_OPTS.flipX = false;
-    SPR_OPTS.scaleY = 1;
-    SPR_OPTS.alpha = cometOut.alpha;
-    SPR_OPTS.rot = cometOut.rot;
-    SPR_OPTS.shadow = false;
-    drawSprite(g, tableSprites && tableSprites.comet, cometOut.x, cometOut.y, 44, SPR_OPTS);
-  }
 
   // 2. Ringed orrery planet inside the Orrery Ramp hairpin (the raised rails are drawn over it)
   const pl = ATLAS_SPRITE_SPOTS.planet;
@@ -400,11 +371,19 @@ export function drawAtlasDynamic(
   // 5. Professor Elin beside the Telescope (gentle idle sway; still under reduced motion)
   {
     const el = ATLAS_SPRITE_SPOTS.elin;
+    // A small brass ledge she stands on
+    const ledgeY = el.y + el.h * 0.5 - 3;
+    roundRect(g, el.x - 19, ledgeY, 38, 6, 2.5);
+    g.fillStyle = '#5a4526';
+    g.fill();
+    g.strokeStyle = pal.accent;
+    g.lineWidth = 1.4;
+    g.stroke();
     SPR_OPTS.flipX = false;
     SPR_OPTS.scaleY = 1;
     SPR_OPTS.alpha = 1;
     SPR_OPTS.rot = reducedMotion ? 0 : Math.sin(time * 0.9) * 0.03;
-    SPR_OPTS.shadow = true;
+    SPR_OPTS.shadow = false;
     drawSprite(g, tableSprites && tableSprites.elin, el.x, el.y, el.h, SPR_OPTS);
   }
 }
@@ -431,6 +410,13 @@ export function drawAtlasOrreryStatic(g, def) {
   g.arc(XC, 226, 40, 0, Math.PI * 2);
   g.strokeStyle = 'rgba(212, 175, 99, 0.55)';
   g.lineWidth = 3;
+  g.stroke();
+  // Planet rack: a dark brass plate behind the three planet drop targets (covers the painted planets there)
+  roundRect(g, 418, 306, 68, 198, 10);
+  g.fillStyle = 'rgba(18, 22, 48, 0.9)';
+  g.fill();
+  g.strokeStyle = pal.accent;
+  g.lineWidth = 1.8;
   g.stroke();
   // Right gear arm behind the three planet drop targets
   g.strokeStyle = 'rgba(212, 175, 99, 0.5)';
@@ -561,7 +547,7 @@ export function drawAtlasOrreryDynamic(
     g.font = '800 16px system-ui, -apple-system, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(`${sec}s`, dl.x, dl.y + 1);
+    g.fillText(dialText(sec), dl.x, dl.y + 1);
   }
 
   // 3. Light the brass sun: saucer on the painted sun (glows while unlit, blazes once lit)

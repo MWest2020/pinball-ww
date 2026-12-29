@@ -19,8 +19,8 @@ Finale Grand Solstice (dawn): both ramps for jackpots (shared finale rules).
 
 ## Characters
 - Professor Elin: elderly, silver bun, brass spectacles, a star-embroidered shawl; kind and dry-witted. Portrait
-  `img/atlas/char-elin.webp`; on the playfield `sprite-atlas-elin.webp` stands beside the Telescope scoop, right of
-  it and above the right sling (356, 588), with a slow sway.
+  `img/atlas/char-elin.webp`; on the playfield `sprite-atlas-elin.webp` stands on a small brass ledge beside the
+  Telescope scoop, right of it and above the right sling (352, 580, 84 u tall), with a slow sway.
 - Joris: about fourteen, eager, a pencil behind his ear, always one question ahead. Portrait `char-joris.webp`.
 - Nox: a little owl. Portrait `char-nox.webp`; `sprite-atlas-owl.webp` perches beside the dome on the top side
   (176, 98), tilts toward the ball and hops a little while he speaks.
@@ -40,12 +40,14 @@ cache (lazy, at most `STAGE_IMG_MAX_DECODED` decoded, SW-precached, instant cut 
 1 dusk (`bg-atlas-1-dusk`), 2 the instrument table (`-2-instruments`), 3 first stars (`-3-firststars`), 4 the Milky
 Way (`-4-milkyway`), 5 the comet (`-5-comet`), 6 the Grand Solstice dawn (`-6-solstice`). `field-atlas-2.webp`
 stays only as the fallback while a stage loads or if it fails. A pre-rendered centre glaze and vignette keeps the
-steel ball readable; the two light paintings (instruments, solstice) get an extra night wash. In the Star Chart
-rank a small comet sprite crosses the top of the sky slowly (static under reduced motion).
+steel ball readable; the two light paintings (instruments 0.40, solstice 0.16) get an extra night wash. The comet
+stage's painting carries the comet, so no second comet flies over it. On the dusk stage the painting shows the
+observatory dome itself, so only the shutter slit and drum are drawn on it.
 
 ## Top side: "Open the dome"
 A brass dome shutter sits above the top lanes. Each newly lit top lane and each orbit (the long spinner orbit)
-winds it one step; 3 winds open it ("Dome open!", Nox), the plaque reads ENTER THE ORRERY and the Orrery Ramp
+winds it one step (the 2nd step scores 600, the 3rd 1200 and so on; while open or resting each wind still scores
+600); 3 winds open it for 1500 ("Dome open!", Nox), the plaque reads ENTER THE ORRERY and the Orrery Ramp
 mouth gets a lit ring and arrows. Shooting the Orrery Ramp then carries the ball up into the Great Orrery (the ramp
 shot still scores and still counts for the active rank). Soft up-chevrons under the lanes show where to aim while
 the dome is closed. After a visit the shutter closes, rests for 30 s of real play, and the next opening needs 5,
@@ -59,7 +61,8 @@ lower flippers, no outlanes, 36 s, complete any 3 of 4 tasks:
 - Wind the clockwork: 3 winds from the two cog bumpers or upward passes through the clockwork spinner.
 - Light the brass sun: the saucer on the painted sun, top centre (ejects left/right alternately).
 - Catch the comet: the angled stand-up right of centre.
-Completion: 6000 points, the Star Jackpot grows by 300, all three characters speak, and the visit counts one step of
+The fed ball cannot drop into the sun saucer for its first 1.5 s and the saucer ejects steeply, so no task is
+given away on entry. Completion: 6000 points, the Star Jackpot grows by 300, all three characters speak, and the visit counts one step of
 the active rank (orbit for ranks 1 and 5, a lens target for 2, the missing ramp for 3, a Telescope fire for 4).
 Exit by timer or drain never costs a ball: the ball comes back down the Orrery Ramp into the left inlane with a
 2.5 s ball save; the main board is frozen and restored exactly while away.

@@ -3568,7 +3568,7 @@ export function createRenderer(canvas) {
     // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
     if (!isMiniActive && def.id === 'atlas' && game.tableState.telescopeActive) {
       // Moves up between the slings while a story cameo occupies the apron
-      const aimY = apronCameoActive ? 772 : 944;
+      const aimY = apronCameoActive ? 710 : 944; // above the sling tips, below the rank ladder
       ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
       roundRectPath(ctx, XC - aimHintW * 0.5, aimY, aimHintW, 26, 13);
       ctx.fill();
