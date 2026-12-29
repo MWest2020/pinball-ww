@@ -261,7 +261,24 @@ export function drawLanternWorkshopCue(g, game, time, reducedMotion, pal, glow, 
   g.textBaseline = 'middle';
   g.fillText(text, XC, py + 0.5, pw - 10);
 
-  // Lit insert + arrow at the Bridge Ramp entrance (the shot that opens the workshop)
+  // Small lit arrows at both orbit entrances (an orbit also opens the workshop)
+  for (let side = 0; side < 2; side++) {
+    const ox = side === 0 ? 66 : 444;
+    const oy = 262;
+    g.globalAlpha = 0.4 + pulse * 0.4;
+    g.drawImage(glow.lantern, ox - 22, oy - 22, 44, 44);
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.moveTo(ox, oy - 9);
+    g.lineTo(ox + 8, oy + 3);
+    g.lineTo(ox, oy - 2);
+    g.lineTo(ox - 8, oy + 3);
+    g.closePath();
+    g.fillStyle = '#fff4dc';
+    g.fill();
+  }
+
+  // Lit insert + arrow at the Bridge Ramp entrance (the main shot that opens the workshop)
   const ramp = game.world && game.world.geo && game.world.geo.ramps && game.world.geo.ramps[0];
   if (!ramp) return;
   const bx = ramp.pts[0][0];
@@ -401,15 +418,15 @@ export function drawLanternWorkshopBackdrop(g, def, fromImg, toImg, fadeAlpha = 
 export function drawLanternWorkshopStatic(g, def) {
   const pal = def.palette;
   g.save();
-  // Paper bench behind the fold targets (right)
-  roundRect(g, 440, 346, 40, 156, 8);
+  // Paper bench behind the fold targets (left)
+  roundRect(g, 28, 346, 40, 156, 8);
   g.fillStyle = 'rgba(48, 32, 22, 0.62)';
   g.fill();
   g.strokeStyle = 'rgba(244, 181, 88, 0.5)';
   g.lineWidth = 2;
   g.stroke();
-  // Paint bench behind the paint pots (left)
-  roundRect(g, 28, 376, 40, 112, 8);
+  // Lantern-frame bench under the two bumpers (right)
+  roundRect(g, 352, 366, 76, 158, 10);
   g.fillStyle = 'rgba(48, 32, 22, 0.62)';
   g.fill();
   g.stroke();
@@ -556,7 +573,7 @@ export function drawLanternWorkshopDynamic(
     const my = (dtg.a[1] + dtg.b[1]) * 0.5;
     const len = Math.hypot(dtg.b[0] - dtg.a[0], dtg.b[1] - dtg.a[1]);
     const ang = Math.atan2(dtg.b[1] - dtg.a[1], dtg.b[0] - dtg.a[0]);
-    const ix = mx - 24;
+    const ix = mx + 24;
     if (dropped || fl > 0.05) {
       g.globalAlpha = Math.max(dropped ? 0.68 : 0, fl * 0.88);
       g.drawImage(glow.lantern, ix - 16, my - 16, 32, 32);
@@ -636,10 +653,10 @@ export function drawLanternWorkshopDynamic(
     drawOvalPortrait(g, 'heron', 92, 610, 16, 20, charImages, WORKSHOP_PORTRAIT_STYLE);
   }
 
-  // 8. Hang-the-lanterns progress pips between the lantern-frame bumpers
+  // 8. Hang-the-lanterns progress pips beneath the lower lantern-frame bumper
   for (let i = 0; i < WORKSHOP_HANG_HITS; i++) {
-    const px = XC - 14 + i * 14;
-    const py = 318;
+    const px = 390 - 14 + i * 14;
+    const py = 524;
     const lit = st.hangDone || i < (st.hangHits || 0);
     g.beginPath();
     g.arc(px, py, 4, 0, Math.PI * 2);

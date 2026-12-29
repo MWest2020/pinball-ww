@@ -47,6 +47,7 @@ import {
   drawLanternStageBackdrop,
 } from '../../web/js/tables/lantern-draw.js';
 import { STRINGS, t } from '../../web/js/i18n.js';
+import { createBot } from './bots.mjs';
 
 const HOLD = { x: 390, y: 350 };
 
@@ -428,9 +429,16 @@ test('R11 lantern #4: top-side lantern line (N=3 via orbits / top lanes) -> To t
   assert.ok(hasCameo(ts, 'cameo.lantern.workshopLit'));
   assert.ok(ts.ferryCargo > 0, "Bram's ferry carries a lantern away");
 
-  // Extra orbits while lit do not overfill the line
-  g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left', x: 60, y: 300, ballId: b.id }, add, emit);
-  assert.equal(ts.lineLanterns, 3);
+  // While lit, an orbit is the second way in (top side)
+  {
+    const go = makePlaying(4047, 'classic');
+    go.tableState.workshopLit = true;
+    go.tableState.lineLanterns = 3;
+    const bo = go.world.balls[0];
+    go.tableEntry.onEvent(go, { kind: 'orbit', side: 'right', x: 150, y: 60, ballId: bo.id }, (p) => go.addScore(p), () => {});
+    assert.ok(go.miniBoard && go.miniBoard.id === 'workshop' && go.miniBoard.phase === 'entering');
+    assert.equal(go.tableState.lineLanterns, 0);
+  }
 
   // Rank 2 (Bridge Crossing) at 0/2: the entering Bridge Ramp shot still counts for the rank
   g.missions.phase = 'active';
@@ -629,6 +637,37 @@ test('R11 lantern #5: physics — workshop VMAX anti-tunnelling, speed cap, zero
         assert.equal(ev.some((e) => e.kind === 'drain'), false, `VMAX ball tunnelled the workshop ${side} flipper`);
       }
     }
+  }
+
+  // Inlane funnels feed the flippers: never a dead ball resting over a flipper pivot (round-11 regression: a
+  // funnel ending 18 u outside the Lantern pivot left a dead ball there that flipping could not free)
+  for (let seed = 701; seed <= 704; seed++) {
+    const gt = createGame('lantern', 'classic', { seed });
+    const b = gt.world.balls[0];
+    gt.world.plungerBall = null;
+    gt.phase = 'playing';
+    b.gate = true;
+    b.ridingLaunch = false;
+    b.x = 254;
+    b.y = 420;
+    gt.enterMiniBoard('workshop');
+    const bot = createBot('length');
+    let near = 0;
+    let active = 0;
+    for (let k = 0; k < Math.round(12 / STEP); k++) {
+      gt.frameEvents = [];
+      stepFixed(gt, bot(gt));
+      if (!gt.miniBoard) break;
+      if (gt.miniBoard.phase !== 'active') continue;
+      active += STEP;
+      const bb = gt.world.balls[0];
+      for (const side of ['left', 'right']) {
+        const pv = gt.world.geo.flippers.pivots[side];
+        if (Math.abs(bb.x - pv.x) < 22 && bb.y < pv.y + 4 && bb.y > pv.y - 40) near += STEP;
+      }
+    }
+    // Old funnel: ~9.3 s of 11.3 s parked over the right pivot; fixed funnel: <= 1.5 s
+    assert.ok(near < 4.0, `seed ${seed}: ball parked over a flipper pivot for ${near.toFixed(1)} of ${active.toFixed(1)} s`);
   }
 
   // Exhaustive grid drops (no input & held flippers): zero traps, zero autoNudge, zero resets

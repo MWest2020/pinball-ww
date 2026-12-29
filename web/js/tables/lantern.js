@@ -9,7 +9,7 @@
 // and old Bram the ferryman carry them from the reeds, over the old bridge, through the lock, to the
 // Grand River Parade, while a grey heron watches from the reeds (the narrator gives it the odd dry line).
 // Top side: orbits and completed top lanes hang paper lanterns on the lantern line; 3 hung lanterns light
-// "To the workshop" at the Bridge Ramp, which opens the second board "Lina's Workshop".
+// "To the workshop": the next Bridge Ramp or orbit opens the second board "Lina's Workshop".
 
 import {
   buildTableGeo,
@@ -235,28 +235,29 @@ export const LANTERN_TABLE = {
 // --- "LINA'S WORKSHOP" SECOND BOARD (reuses the exact main lower flippers, zero outlanes) ---
 export const WORKSHOP_SPEC = Object.freeze({
   arch: Object.freeze({ cx: XC, cy: 320, r: 232 }),
-  funnel: Object.freeze({ startY: 756, endX: 129, endY: 854, guideT: 3.2 }),
+  // Inlane funnel ends exactly where the main inlanes end (pivot x 147 - 9) so the ball always reaches the flipper
+  funnel: Object.freeze({ startY: 756, endX: 138, endY: 850, guideT: 3.2 }),
   apron: Object.freeze({ leftPts: Object.freeze([[22, 756], [108, 902], [170, 980]]) }),
   // Two brass hooks framing the candle saucer under the roof beam
   posts: Object.freeze([
     Object.freeze([166, 210, 7.0, 0.42, 'ws-hook-l']),
     Object.freeze([342, 210, 7.0, 0.42, 'ws-hook-r']),
   ]),
-  // Hang the lanterns: two lantern-frame bumpers under the hanging lanterns
+  // Hang the lanterns: two lantern-frame bumpers on the right bench (>= 44 u apart, >= 71 u from the wall)
   bumpers: Object.freeze([
-    Object.freeze({ x: 170, y: 318, r: 19.0, kick: 660 }),
-    Object.freeze({ x: 338, y: 318, r: 19.0, kick: 660 }),
+    Object.freeze({ x: 390, y: 404, r: 19.0, kick: 660 }),
+    Object.freeze({ x: 390, y: 486, r: 19.0, kick: 660 }),
   ]),
-  // Fold the paper: 3 drop targets flush along the right workbench (zero trap gap behind)
+  // Fold the paper: 3 drop targets flush along the left workbench (zero trap gap behind)
   dropTargets: Object.freeze([
-    Object.freeze({ id: 'WF1', bank: 'wsFold', a: Object.freeze([466, 356]), b: Object.freeze([469, 396]) }),
-    Object.freeze({ id: 'WF2', bank: 'wsFold', a: Object.freeze([469, 404]), b: Object.freeze([472, 444]) }),
-    Object.freeze({ id: 'WF3', bank: 'wsFold', a: Object.freeze([472, 452]), b: Object.freeze([475, 492]) }),
+    Object.freeze({ id: 'WF1', bank: 'wsFold', a: Object.freeze([42, 356]), b: Object.freeze([39, 396]) }),
+    Object.freeze({ id: 'WF2', bank: 'wsFold', a: Object.freeze([39, 404]), b: Object.freeze([36, 444]) }),
+    Object.freeze({ id: 'WF3', bank: 'wsFold', a: Object.freeze([36, 452]), b: Object.freeze([33, 492]) }),
   ]),
-  // Paint the panes: 2 stand-up paint pots along the left workbench
+  // Paint the panes: 2 steeply angled paint-pot stand-ups either side of the centre lane (no balance point)
   standTargets: Object.freeze([
-    Object.freeze({ id: 'WP1', bank: 'wsPaint', a: Object.freeze([42, 386]), b: Object.freeze([38, 426]) }),
-    Object.freeze({ id: 'WP2', bank: 'wsPaint', a: Object.freeze([38, 438]), b: Object.freeze([35, 478]) }),
+    Object.freeze({ id: 'WP1', bank: 'wsPaint', a: Object.freeze([180, 340]), b: Object.freeze([212, 314]) }),
+    Object.freeze({ id: 'WP2', bank: 'wsPaint', a: Object.freeze([296, 314]), b: Object.freeze([328, 340]) }),
   ]),
   // Light the candle: saucer at the top centre under the roof beam
   scoops: Object.freeze([
@@ -376,7 +377,7 @@ LANTERN_TABLE.miniBoards = Object.freeze({
         if (!st.hangDone && st.hangHits >= WORKSHOP_HANG_HITS) {
           st.hangDone = true;
           addScore(450);
-          emitLabel('label.workshopHang', 450, XC, 372, true);
+          emitLabel('label.workshopHang', 450, 360, 444, true);
           game.frameEvents.push({ kind: 'chime', step: 3 });
           checkWorkshopCompletion(game, mb, addScore, emitLabel);
         }
@@ -388,7 +389,7 @@ LANTERN_TABLE.miniBoards = Object.freeze({
           st.foldBanks++;
           st.foldResetTimer = 0.85;
           addScore(650);
-          emitLabel('label.workshopFold', 650, 384, 424, true);
+          emitLabel('label.workshopFold', 650, 124, 424, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           if (!st.foldDone) {
             st.foldDone = true;
@@ -397,7 +398,7 @@ LANTERN_TABLE.miniBoards = Object.freeze({
         } else if (!st.foldDone && st.foldHits >= WORKSHOP_FOLD_HITS) {
           st.foldDone = true;
           addScore(420);
-          emitLabel('label.workshopFold', 420, 384, 424, true);
+          emitLabel('label.workshopFold', 420, 124, 424, true);
           game.frameEvents.push({ kind: 'chime', step: 3 });
           checkWorkshopCompletion(game, mb, addScore, emitLabel);
         }
@@ -408,7 +409,7 @@ LANTERN_TABLE.miniBoards = Object.freeze({
         if (!st.paintDone && st.paintWP1 && st.paintWP2) {
           st.paintDone = true;
           addScore(450);
-          emitLabel('label.workshopPaint', 450, 118, 432, true);
+          emitLabel('label.workshopPaint', 450, XC, 372, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           checkWorkshopCompletion(game, mb, addScore, emitLabel);
         }
@@ -537,7 +538,7 @@ function hangLantern(game, addScore, emitLabel) {
   }
 }
 
-/** Shoot the lit Bridge Ramp: enter Lina's Workshop (or defer it while multiball / the parade runs). */
+/** Shoot the lit Bridge Ramp or an orbit: enter Lina's Workshop (or defer it while multiball / the parade runs). */
 function tryEnterWorkshop(game, ev, emitLabel) {
   const ts = game.tableState;
   if (!ts.workshopLit || game.miniBoard || game.deferredMiniBoard) return;
@@ -721,7 +722,8 @@ export function onLanternEvent(game, ev, addScore, emitLabel) {
   } else if (ev.kind === 'orbit') {
     addScore(900);
     emitLabel('label.orbit', 900, 254, 150);
-    hangLantern(game, addScore, emitLabel);
+    if (ts.workshopLit) tryEnterWorkshop(game, ev, emitLabel);
+    else hangLantern(game, addScore, emitLabel);
   } else if (ev.kind === 'lanesComplete') {
     hangLantern(game, addScore, emitLabel);
   }
