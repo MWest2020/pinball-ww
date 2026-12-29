@@ -92,6 +92,18 @@ const els = {
   settingsSoundLabel: $('settings-sound-label'),
   btnSoundOn: $('btn-sound-on'),
   btnSoundOff: $('btn-sound-off'),
+  settingsMusicRow: $('settings-music-row'),
+  settingsMusicLabel: $('settings-music-label'),
+  btnMusicOn: $('btn-music-on'),
+  btnMusicOff: $('btn-music-off'),
+  settingsEffectsRow: $('settings-effects-row'),
+  settingsEffectsLabel: $('settings-effects-label'),
+  btnEffectsOn: $('btn-effects-on'),
+  btnEffectsOff: $('btn-effects-off'),
+  settingsMechLabel: $('settings-mech-label'),
+  settingsMechHint: $('settings-mech-hint'),
+  btnMechOn: $('btn-mech-on'),
+  btnMechOff: $('btn-mech-off'),
   settingsVibrationRow: $('settings-vibration-row'),
   settingsVibrationLabel: $('settings-vibration-label'),
   btnVibrationOn: $('btn-vibration-on'),
@@ -140,8 +152,20 @@ const els = {
   btnGateCancel: $('btn-gate-cancel'),
 };
 
-const settings = loadSettings({ vibration: defaultHapticsEnabled() });
-const audio = createAudio(settings.sound);
+// Respect prefers-reduced-motion (also sets the Music default: off under reduced motion)
+const motionQuery =
+  typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+const reducedAtStart = motionQuery ? motionQuery.matches : false;
+
+const settings = loadSettings({ vibration: defaultHapticsEnabled(), music: !reducedAtStart });
+const audio = createAudio(settings.sound, {
+  music: settings.music,
+  effects: settings.effects,
+  mechOnly: settings.mechOnly,
+  reducedMotion: reducedAtStart,
+});
 const haptics = createHaptics({ enabled: settings.vibration });
 const renderer = createRenderer(els.canvas);
 
@@ -195,15 +219,11 @@ const frameRing = new Float64Array(FRAME_CAP);
 let frameRingWrite = 0;
 let frameRingCount = 0;
 
-// Respect prefers-reduced-motion
-const motionQuery =
-  typeof window !== 'undefined' && window.matchMedia
-    ? window.matchMedia('(prefers-reduced-motion: reduce)')
-    : null;
 function syncReducedMotion() {
   const reduced = motionQuery ? motionQuery.matches : false;
   renderer.setReducedMotion(reduced);
   haptics.setReducedMotion(reduced);
+  audio.setReducedMotion(reduced); // music becomes pad-only (no rhythmic melody)
   if (game) game.reducedMotion = reduced;
 }
 syncReducedMotion();
@@ -253,6 +273,24 @@ function syncSettingsUI() {
   const lang = settings.lang;
   els.btnSoundOn.classList.toggle('is-active', settings.sound);
   els.btnSoundOff.classList.toggle('is-active', !settings.sound);
+  // Mechanical only shows Music and Effects as off and disabled; their own values are kept
+  const mech = !!settings.mechOnly;
+  const musicShown = !mech && settings.music;
+  const effectsShown = !mech && settings.effects;
+  els.btnMusicOn.classList.toggle('is-active', musicShown);
+  els.btnMusicOff.classList.toggle('is-active', !musicShown);
+  els.btnEffectsOn.classList.toggle('is-active', effectsShown);
+  els.btnEffectsOff.classList.toggle('is-active', !effectsShown);
+  for (const btn of [els.btnMusicOn, els.btnMusicOff, els.btnEffectsOn, els.btnEffectsOff]) {
+    btn.disabled = mech;
+    btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
+  }
+  els.settingsMusicRow.classList.toggle('is-disabled', mech);
+  els.settingsEffectsRow.classList.toggle('is-disabled', mech);
+  els.btnMechOn.classList.toggle('is-active', mech);
+  els.btnMechOff.classList.toggle('is-active', !mech);
+  els.btnMechOn.setAttribute('aria-pressed', String(mech));
+  els.btnMechOff.setAttribute('aria-pressed', String(!mech));
   if (els.settingsVibrationRow) {
     const supported = haptics.isSupported();
     els.settingsVibrationRow.classList.toggle('is-hidden', !supported);
@@ -450,6 +488,16 @@ function applyTranslations() {
   els.settingsSoundLabel.textContent = t(lang, 'settings.sound');
   els.btnSoundOn.textContent = t(lang, 'settings.soundOn');
   els.btnSoundOff.textContent = t(lang, 'settings.soundOff');
+  els.settingsMusicLabel.textContent = t(lang, 'settings.music');
+  els.settingsEffectsLabel.textContent = t(lang, 'settings.effects');
+  els.settingsMechLabel.textContent = t(lang, 'settings.mechOnly');
+  els.settingsMechHint.textContent = t(lang, 'settings.mechOnlyHint');
+  for (const btn of [els.btnMusicOn, els.btnEffectsOn, els.btnMechOn]) {
+    btn.textContent = t(lang, 'settings.soundOn');
+  }
+  for (const btn of [els.btnMusicOff, els.btnEffectsOff, els.btnMechOff]) {
+    btn.textContent = t(lang, 'settings.soundOff');
+  }
   els.settingsVibrationLabel.textContent = t(lang, 'settings.vibration');
   els.btnVibrationOn.textContent = t(lang, 'settings.soundOn');
   els.btnVibrationOff.textContent = t(lang, 'settings.soundOff');
@@ -983,6 +1031,21 @@ els.btnSoundOff.addEventListener('click', () => {
   saveSettings(settings);
   syncSettingsUI();
 });
+function setSoundOption(key, val) {
+  settings[key] = !!val;
+  audio.unlock();
+  if (key === 'music') audio.setMusic(settings.music);
+  else if (key === 'effects') audio.setEffects(settings.effects);
+  else if (key === 'mechOnly') audio.setMechOnly(settings.mechOnly);
+  saveSettings(settings);
+  syncSettingsUI();
+}
+els.btnMusicOn.addEventListener('click', () => setSoundOption('music', true));
+els.btnMusicOff.addEventListener('click', () => setSoundOption('music', false));
+els.btnEffectsOn.addEventListener('click', () => setSoundOption('effects', true));
+els.btnEffectsOff.addEventListener('click', () => setSoundOption('effects', false));
+els.btnMechOn.addEventListener('click', () => setSoundOption('mechOnly', true));
+els.btnMechOff.addEventListener('click', () => setSoundOption('mechOnly', false));
 els.btnVibrationOn.addEventListener('click', () => {
   settings.vibration = true;
   haptics.setEnabled(true);
@@ -1064,6 +1127,8 @@ window.addEventListener('resize', resizePlayArea);
 window.addEventListener('pagehide', saveCalmBest);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveCalmBest();
+  // Suspend audio while hidden; on return it resumes only once a game is in play again
+  audio.setHidden(document.hidden);
 });
 if (typeof ResizeObserver !== 'undefined' && els.playArea) {
   const playAreaObserver = new ResizeObserver(() => resizePlayArea());
@@ -1080,11 +1145,16 @@ function tick(ts) {
   const dt = lastTs ? Math.min(0.05, Math.max(0, (ts - lastTs) / 1000)) : 1 / 60;
   lastTs = ts;
 
+  // Music and the rolling rumble run only while a game is in play (not paused, no card, no menu)
+  const inPlay = screen === 'game' && !!game && !paused && !activeModal && game.phase !== 'gameover';
+  audio.setPlaying(inPlay);
+
   if (screen === 'game' && game) {
     if (!paused && !activeModal && game.phase !== 'gameover') {
       const inp = input.readInput();
       const events = stepGame(game, inp, dt);
       audio.handleEvents(events);
+      audio.updateRolling(game.world);
       haptics.handleEvents(events, {
         paused,
         inMenu: screen !== 'game',
@@ -1136,6 +1206,10 @@ if (params.has('test')) {
         mode: settings.mode,
         lang: settings.lang,
         sound: settings.sound,
+        music: settings.music,
+        effects: settings.effects,
+        mechOnly: settings.mechOnly,
+        audio: audio.getState(),
         unlock: {
           active: unlock.active,
           owned: unlock.isOwned(),
@@ -1213,6 +1287,10 @@ if (nativeApp && typeof nativeApp.addListener === 'function') {
   nativeApp.addListener('pause', () => {
     saveCalmBest();
     if (screen === 'game' && game && game.phase !== 'gameover' && !activeModal) openModal('pause');
+    audio.setHidden(true);
+  });
+  nativeApp.addListener('resume', () => {
+    audio.setHidden(false);
   });
 }
 

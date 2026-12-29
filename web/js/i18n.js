@@ -184,6 +184,10 @@ export const STRINGS = Object.freeze({
     'settings.langEn': 'English',
     'settings.langNl': 'Nederlands',
     'settings.close': 'Done',
+    'settings.music': 'Music',
+    'settings.effects': 'Effects',
+    'settings.mechOnly': 'Mechanical only',
+    'settings.mechOnlyHint': 'Only the machine itself: flippers, bumpers, the rolling ball.',
 
     'help.title': 'How to play',
     'help.touchTitle': 'Touch',
@@ -659,6 +663,10 @@ export const STRINGS = Object.freeze({
     'settings.langEn': 'English',
     'settings.langNl': 'Nederlands',
     'settings.close': 'Klaar',
+    'settings.music': 'Muziek',
+    'settings.effects': 'Effecten',
+    'settings.mechOnly': 'Alleen machinegeluid',
+    'settings.mechOnlyHint': 'Alleen de machine zelf: flippers, bumpers, de rollende bal.',
 
     'help.title': 'Speluitleg',
     'help.touchTitle': 'Aanraken',
