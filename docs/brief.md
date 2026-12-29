@@ -108,6 +108,20 @@ Synthesised with Web Audio (no audio files): flipper click, bumper thump, sling 
 chime per lit lantern/constellation line, a gentle multiball fanfare. Mixed quietly, nothing shrill. Starts muted until
 the first user gesture (browser rule); sound setting saved.
 
+Round 11 (owner's request, 29 Dec: "more sound options: background, sfx or just mechanical noises"). Settings has,
+under the master Sound switch, which still overrides everything:
+- **Music**: calm generative ambient per table, about 18-22 dB under a chime (measured offline). It plays only while a game is in play.
+- **Effects**: chimes, fanfares, jackpots, story moments and the table-voiced melodic layer on hits.
+- **Mechanical only**: the machine sounds only, made from filtered noise and short thumps, including a rolling rumble
+  that follows the ball speed. While it is on, Music and Effects show as off and disabled. Turning it off brings
+  back their previous values.
+
+The defaults are Music on, Effects on and Mechanical only off. Under `prefers-reduced-motion` Music defaults to off,
+because a steady rhythmic pulse can bother the same players. They can still turn it on; it is then pad-only, with no
+rhythmic melody. No visual ever reacts to the audio. On iPhone the audio session is `ambient`, so the silent switch
+mutes the app and other apps' audio is never interrupted. Audio is suspended while the tab or app is in the
+background.
+
 ## Code layout (suggested)
 
 ```

@@ -61,6 +61,10 @@ items:
   - id: classic-later
     title: Frankenstein and Dracula tables (optional, atmospheric, all-ages; the book looks, not the studio ones)
     status: todo
+  - id: sound-options
+    title: "Sound options (Mark 29 Dec): Music (generative ambient per table), Effects, Mechanical only (realistic machine sounds, rolling rumble); iPhone silent switch respected"
+    status: in-progress
+    evidence: "branch proto-r11-sound: tests/unit/sound-r11.test.js (17 tests: routing per bus, defaults + migration, reduced motion, audioSession ambient, music stops on pause/hidden); provenance in docs/reference/art-provenance.md#sound; done after review + merge"
   - id: quality-8
     title: Both reviewers at 8 on fun, feel and look (a goal, not a gate)
     status: todo

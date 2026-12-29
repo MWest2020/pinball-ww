@@ -1074,7 +1074,8 @@ test('R11 lantern #8: i18n en + nl complete and all-ages, art on disk and precac
 
   const swSrc = fs.readFileSync(new URL('../../web/sw.js', import.meta.url), 'utf8');
   const cache = swSrc.match(/CACHE_NAME\s*=\s*'([^']+)'/);
-  assert.equal(cache && cache[1], 'pinball-ww-v23-lantern');
+  const ver = cache && cache[1].match(/^pinball-ww-v(\d+)/);
+  assert.ok(ver && Number(ver[1]) >= 23, `CACHE_NAME must be at least v23, got ${cache && cache[1]}`);
   assert.ok(swSrc.includes("'./js/tables/lantern-draw.js'"));
   const art = [
     ...LANTERN_STAGE_BGS,
