@@ -988,7 +988,7 @@ export const STRINGS = Object.freeze({
     // Lantaarnfeest ronde 11: lantaarnlijn, Lina's werkplaats en verhaalcameo's (Lina, Bram, de reiger)
     'hud.toWorkshop': 'NAAR DE WERKPLAATS',
     'mini.lantern.workshop.title': "Lina's werkplaats",
-    'mini.lantern.workshop.goal': 'Voltooi 3 van 4: Vouwen, Verven, Kaars, Ophangen',
+    'mini.lantern.workshop.goal': '3 van 4: vouwen, verven, kaars, ophangen',
     'label.lanternHung': 'Lantaarn opgehangen',
     'label.workshopLit': 'Werkplaats open: schiet de Brug',
     'label.toWorkshop': "Naar Lina's werkplaats",

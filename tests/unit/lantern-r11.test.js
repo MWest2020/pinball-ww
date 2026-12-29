@@ -206,7 +206,8 @@ test("R11 lantern #1: Lina's Workshop declaration, identical lower flippers, zer
   assert.equal(hudEn.titleText, "Lina's Workshop");
   assert.equal(hudNl.titleText, "Lina's werkplaats");
   assert.ok(hudEn.goalText.endsWith('(0/3)') && hudEn.badgeText.endsWith(' s'));
-  assert.ok(hudNl.goalText.startsWith('Voltooi 3 van 4'));
+  assert.ok(hudNl.goalText.startsWith('3 van 4') && hudNl.goalText.endsWith('(0/3)'));
+  assert.ok(hudNl.goalText.length <= hudEn.goalText.length, 'nl goal must fit the HUD like en');
 
   // Cradle on the left flipper for 2.5 s: main state strictly frozen
   const mbBall = g.world.balls[0];

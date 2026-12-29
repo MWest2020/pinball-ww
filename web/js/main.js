@@ -1194,6 +1194,15 @@ if (params.has('test')) {
       if (r === 6) game.notifyMissionEvent({ kind: 'scoop', id: getMissionDef(game.tableId).modeStartScoop });
       return { phase: ms.phase, rankIndex: ms.rankIndex };
     },
+    // Test-only: set plain table-state fields (e.g. a lit feature) for screenshots
+    patchTable(fields) {
+      if (!game || !game.tableState || !fields) return null;
+      for (const k of Object.keys(fields)) {
+        const v = fields[k];
+        if (k in game.tableState && (typeof v === 'number' || typeof v === 'boolean')) game.tableState[k] = v;
+      }
+      return true;
+    },
     stats() {
       const frames = [];
       const start = frameRingCount < FRAME_CAP ? 0 : frameRingWrite;

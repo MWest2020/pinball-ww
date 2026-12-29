@@ -636,8 +636,16 @@ export function drawLanternWorkshopDynamic(
     g.lineWidth = 1.8;
     g.stroke();
     roundRect(g, -len * 0.5 + 2.5, -5.5, len - 5, 11, 3);
-    g.fillStyle = painted ? PAINT_COLOURS[tg.id] || pal.accent : 'rgba(253, 243, 220, 0.5)';
+    g.fillStyle = 'rgba(253, 243, 220, 0.85)';
     g.fill();
+    // Paint fills the pane once hit; before that only a stripe of the colour waits in the pot
+    g.fillStyle = PAINT_COLOURS[tg.id] || pal.accent;
+    if (painted) {
+      g.fill();
+    } else {
+      roundRect(g, -len * 0.5 + 2.5, -5.5, (len - 5) * 0.3, 11, 3);
+      g.fill();
+    }
     g.restore();
   }
 
