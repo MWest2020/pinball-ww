@@ -36,6 +36,9 @@ import {
   GROTTO_SHELL_ID,
   GROTTO_EXIT_KICK,
   TIDE_CHATTER_COOL_S,
+  GROTTO_KNOCKS_MAX,
+  GROTTO_REENTRY_COOL_S,
+  getGrottoKnocksNeeded,
   getTideBackgroundStage,
   countGrottoTasksDone,
 } from '../../web/js/tables/tide.js';
@@ -430,6 +433,21 @@ test('R11 tide #4: top side: 3 knocks on Okto\'s clam (or Current flips) light t
   assert.equal(g.missions.phase, 'readyStart', 'grotto completion spots the Shifting Current step');
   assert.ok(cameoKeys(ts).includes('cameo.tide.grottoComplete'));
 
+  // After a visit: a 20 s re-entry cooldown (knocks do not count), then one more knock is needed (max 5)
+  assert.ok(ts.grottoCool > GROTTO_REENTRY_COOL_S - 0.5 && ts.grottoCool <= GROTTO_REENTRY_COOL_S);
+  g.tableEntry.onEvent(g, { kind: 'target', id: OKTO_CLAM.id, bank: OKTO_CLAM.bank, ballId: b.id }, add, emit);
+  assert.equal(ts.clamKnocks, 0, 'no knocks during the cooldown');
+  ts.grottoCool = 0;
+  assert.equal(getGrottoKnocksNeeded(ts), GROTTO_KNOCKS_REQUIRED + 1);
+  for (let k = 0; k < GROTTO_KNOCKS_REQUIRED; k++) {
+    g.tableEntry.onEvent(g, { kind: 'target', id: OKTO_CLAM.id, bank: OKTO_CLAM.bank, ballId: b.id }, add, emit);
+  }
+  assert.equal(ts.grottoLit, false);
+  g.tableEntry.onEvent(g, { kind: 'target', id: OKTO_CLAM.id, bank: OKTO_CLAM.bank, ballId: b.id }, add, emit);
+  assert.equal(ts.grottoLit, true);
+  ts.grottoEntries = 9;
+  assert.equal(getGrottoKnocksNeeded(ts), GROTTO_KNOCKS_MAX);
+
   // Rank 4 (Rising Swell, alternate orbits): the grotto spots the missing side
   const g4 = makePlayingTide(4032);
   g4.missions.rankIndex = 3;
@@ -809,7 +827,7 @@ test('R11 tide #9: main-board clam physics: VMAX from every side without tunnell
   let tested = 0;
   for (const dir of [1, -1]) {
     for (let x = 344; x <= 470; x += 14) {
-      for (let y = 150; y <= 330; y += 18) {
+      for (let y = 120; y <= 330; y += 18) {
         if (Math.hypot(x - ARCH.cx, y - ARCH.cy) > ARCH.r - R - 10) continue;
         const g = makePlayingTide(4700 + tested);
         g.tableState.currentDir = dir;
@@ -889,7 +907,7 @@ test('R11 tide #10: draw layer: sprites wired (Tamar, Pim, clam, Okto), fish rea
   drawTideDynamic(makeMockCtx(recNo), g, 0.016, 3.0, false, glow, {}, {}, {}, 'en', t);
   assert.ok(recNo.ellipses >= 2, 'vector clam fallback');
   assert.ok(TAMAR_GLIDE.y + TAMAR_GLIDE.h * 0.5 <= 146, 'Tamar stays above the top lane guides');
-  assert.ok(PIM_RIDE.y + PIM_RIDE.h * 0.5 + 8 <= OKTO_CLAM.y - OKTO_CLAM.r, 'Pim never covers the clam');
+  assert.ok(Math.hypot(PIM_RIDE.x - OKTO_CLAM.x, PIM_RIDE.y - OKTO_CLAM.y) >= OKTO_CLAM.r + PIM_RIDE.h * 0.5 + 12, 'Pim never covers the clam');
   assert.deepEqual(getTamarPose(1.0, true), getTamarPose(9.0, true));
   assert.notEqual(getTamarPose(1.0, false).x, getTamarPose(9.0, false).x);
 

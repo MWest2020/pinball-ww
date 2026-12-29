@@ -47,10 +47,14 @@ export const TIDE_SPRITES = Object.freeze({
   clam: 'img/tide/sprite-tide-clam.webp',
 });
 
-// Okto's giant clam: a round target in the open upper-right pocket (right of the Kelp Spiral, inside the right orbit),
-// >= 44 u clear of the kelp-arch posts and of the right-orbit ball path. "Knock" on it 3 times to light the grotto.
-export const OKTO_CLAM = Object.freeze({ id: 'oktoClam', bank: 'oktoClam', x: 392, y: 226, r: 15, e: 0.5 });
-export const GROTTO_KNOCKS_REQUIRED = 3; // clam hits or Current flips ("the current knocks too")
+// Okto's giant clam: a round target high in the open upper-right pocket (right of the Kelp Spiral, inside the right
+// orbit), >= 70 u clear of the kelp-arch posts and clear of the right-orbit ball path. "Knock" on it to light the grotto.
+// (Retune after the first multibot run: moved up out of the main upper-right flow, r 15 -> 13.)
+export const OKTO_CLAM = Object.freeze({ id: 'oktoClam', bank: 'oktoClam', x: 404, y: 192, r: 13, e: 0.5 });
+export const GROTTO_KNOCKS_REQUIRED = 3; // clam hits or Current flips ("the current knocks too"); +1 per later visit
+export const GROTTO_KNOCKS_MAX = 5;
+const LANE_POCKET = Object.freeze({ x: 326, y: 214.6 });
+export const GROTTO_REENTRY_COOL_S = 20; // seconds of real main-board play after a visit before knocks count again
 export const TIDE_CHATTER_COOL_S = 14; // occasional signature-moment lines: at most one per 14 s of real play
 
 // "Okto's Pearl Grotto" mini-board rules
@@ -58,7 +62,7 @@ export const GROTTO_DURATION_S = 38;
 export const GROTTO_TASKS_REQUIRED = 3; // any 3 of 4: Pearls, Anemones, Shoal, Pim's shell
 export const GROTTO_ANEMONE_HITS = 3;
 export const GROTTO_SHOAL_TASK_HITS = 2; // 2 fish drop targets guide the shoal (all 3 clears the bank for a bonus)
-export const GROTTO_COMPLETE_BONUS = 1800;
+export const GROTTO_COMPLETE_BONUS = 3000;
 export const GROTTO_SHOAL_IDS = Object.freeze(['SH1', 'SH2', 'SH3']);
 export const GROTTO_SHELL_ID = 'pimShell';
 export const GROTTO_FEED = Object.freeze({ x: 390, y: 178, vx: -165, vy: 95 });
@@ -360,18 +364,18 @@ TIDE_TABLE.miniBoards = Object.freeze({
     onEvent: (game, mb, ev, addScore, emitLabel) => {
       const st = mb.state;
       if (ev.kind === 'bumper') {
-        addScore(90);
+        addScore(240);
         st.anemoneHits++;
         st.anemoneWake = 1.2;
         if (!st.anemonesDone && st.anemoneHits >= GROTTO_ANEMONE_HITS) {
           st.anemonesDone = true;
-          addScore(450);
-          emitLabel('label.grottoAnemones', 450, 356, 444, true);
+          addScore(900);
+          emitLabel('label.grottoAnemones', 900, 356, 444, true);
           game.frameEvents.push({ kind: 'chime', step: 3 });
           checkGrottoCompletion(game, mb, addScore, emitLabel);
         }
       } else if (ev.kind === 'dropTarget' && ev.bank === 'grottoShoal') {
-        addScore(180);
+        addScore(450);
         st.shoalHits++;
         let allDown = true;
         for (let i = 0; i < GROTTO_SHOAL_IDS.length; i++) {
@@ -380,8 +384,8 @@ TIDE_TABLE.miniBoards = Object.freeze({
         if (allDown) {
           st.shoalCleared++;
           st.shoalResetTimer = 0.85;
-          addScore(650);
-          emitLabel('label.grottoShoal', 650, 124, 424, true);
+          addScore(1300);
+          emitLabel('label.grottoShoal', 1300, 124, 424, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           if (!st.shoalDone) {
             st.shoalDone = true;
@@ -389,8 +393,8 @@ TIDE_TABLE.miniBoards = Object.freeze({
           }
         } else if (!st.shoalDone && st.shoalHits >= GROTTO_SHOAL_TASK_HITS) {
           st.shoalDone = true;
-          addScore(420);
-          emitLabel('label.grottoShoal', 420, 124, 424, true);
+          addScore(900);
+          emitLabel('label.grottoShoal', 900, 124, 424, true);
           game.frameEvents.push({ kind: 'chime', step: 3 });
           checkGrottoCompletion(game, mb, addScore, emitLabel);
         }
@@ -398,32 +402,33 @@ TIDE_TABLE.miniBoards = Object.freeze({
         st.shellHits++;
         if (!st.shellDone) {
           st.shellDone = true;
-          addScore(500);
-          emitLabel('label.grottoShell', 500, 196, 290, true);
+          addScore(1000);
+          emitLabel('label.grottoShell', 1000, 196, 290, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           checkGrottoCompletion(game, mb, addScore, emitLabel);
         } else {
-          addScore(240);
-          emitLabel('label.grottoShell', 240, 196, 290);
+          addScore(600);
+          emitLabel('label.grottoShell', 600, 196, 290);
         }
       } else if (ev.kind === 'scoop' && ev.id === 'pearlClam') {
         st.pearlHolds++;
         st.pearlGlow = 1.0;
         if (!st.pearlsDone) {
           st.pearlsDone = true;
-          addScore(550);
-          emitLabel('label.grottoPearls', 550, XC, 252, true);
+          addScore(1200);
+          emitLabel('label.grottoPearls', 1200, XC, 252, true);
           game.frameEvents.push({ kind: 'chime', step: 5 });
           checkGrottoCompletion(game, mb, addScore, emitLabel);
         } else {
-          addScore(280);
-          emitLabel('label.grottoPearls', 280, XC, 252);
+          addScore(700);
+          emitLabel('label.grottoPearls', 700, XC, 252);
           game.frameEvents.push({ kind: 'chime', step: 3 });
         }
       }
     },
     onExit: (game, mb, reason, addScore, emitLabel) => {
       const ts = game.tableState;
+      ts.grottoCool = GROTTO_REENTRY_COOL_S;
       if (reason === 'complete') {
         ts.grottoCompletions = (ts.grottoCompletions || 0) + 1;
         ts.jackpotValue = Math.min(6200, ts.jackpotValue + 300);
@@ -459,6 +464,11 @@ function chatterTideCameo(ts, spec) {
   ts.chatterCool = TIDE_CHATTER_COOL_S;
   enqueueTideCameo(ts, spec);
   return true;
+}
+
+/** Knocks needed to light the grotto: 3 for the first visit, one more per later visit (max 5). */
+export function getGrottoKnocksNeeded(ts) {
+  return Math.min(GROTTO_KNOCKS_MAX, GROTTO_KNOCKS_REQUIRED + ((ts && ts.grottoEntries) || 0));
 }
 
 /** Whether the "Enter the grotto" insert at the Tide Pool is lit. */
@@ -497,6 +507,8 @@ export function createTideState() {
     clamHits: 0,
     clamFlash: 0,
     clamRestTimer: 0,
+    pocketRestTimer: 0,
+    grottoCool: 0, // re-entry cooldown after a visit (real main-board play)
     grottoLit: false,
     grottoEntries: 0,
     grottoCompletions: 0,
@@ -543,8 +555,13 @@ function addClamKnock(game, ts, addScore, emitLabel, fromClam) {
     }
     return;
   }
-  ts.clamKnocks = Math.min(GROTTO_KNOCKS_REQUIRED, ts.clamKnocks + 1);
-  if (ts.clamKnocks >= GROTTO_KNOCKS_REQUIRED) {
+  if (ts.grottoCool > 0) {
+    if (fromClam) addScore(120);
+    return;
+  }
+  const needed = getGrottoKnocksNeeded(ts);
+  ts.clamKnocks = Math.min(needed, ts.clamKnocks + 1);
+  if (ts.clamKnocks >= needed) {
     ts.grottoLit = true;
     addScore(300);
     emitLabel('label.grottoLit', 300, OKTO_CLAM.x - 40, OKTO_CLAM.y + 34, true);
@@ -577,6 +594,7 @@ export function stepTideTable(game, events) {
   if (game.phase !== 'gameover') stepCameo(ts.cameo, STEP);
   stepTideStory(game, ts);
   if (isRealPlay && ts.chatterCool > 0) ts.chatterCool = Math.max(0, ts.chatterCool - STEP);
+  if (isRealPlay && ts.grottoCool > 0) ts.grottoCool = Math.max(0, ts.grottoCool - STEP);
   if (ts.clamFlash > 0) ts.clamFlash = Math.max(0, ts.clamFlash - STEP);
 
   // Okto's clam is round and sits in the current: a ball dropped dead on its crown could balance there
@@ -597,6 +615,23 @@ export function stepTideTable(game, events) {
     }
   }
   ts.clamRestTimer = clamRest ? (ts.clamRestTimer || 0) + STEP : 0;
+
+  // Pre-existing rest pocket (found by the round-11 grid drops): with the current flowing left, a slow ball can sit
+  // on the kelp-arch end post (324, 236) leaning on the right top-lane guide (x 308). Roll it off to the right.
+  let pocketRest = false;
+  for (let i = 0; i < game.world.balls.length; i++) {
+    const b = game.world.balls[i];
+    if (b.layer !== 0 || b.scoopId) continue;
+    const dx = b.x - LANE_POCKET.x;
+    const dy = b.y - LANE_POCKET.y;
+    if (dx * dx + dy * dy > 64 || b.vx * b.vx + b.vy * b.vy > 30 * 30) continue;
+    pocketRest = true;
+    if (ts.pocketRestTimer >= 0.15) {
+      b.vx += 170;
+      ts.pocketRestTimer = 0;
+    }
+  }
+  ts.pocketRestTimer = pocketRest ? (ts.pocketRestTimer || 0) + STEP : 0;
 
   if (ts.outlaneCurrentTimer > 0) {
     ts.outlaneCurrentTimer = Math.max(0, ts.outlaneCurrentTimer - STEP);

@@ -13,7 +13,7 @@ import { W, H, XC } from '../physics.js';
 import { drawApronCameo, drawOvalPortrait, drawSprite } from './common.js';
 import {
   OKTO_CLAM,
-  GROTTO_KNOCKS_REQUIRED,
+  getGrottoKnocksNeeded,
   GROTTO_DURATION_S,
   GROTTO_ANEMONE_HITS,
   GROTTO_SHELL_ID,
@@ -28,8 +28,8 @@ export const TIDE_FALLBACK_GLAZE = 0.3;
 
 // Story-toy placements on the main board (non-collidable, drawn under the ball, clear of every shot lane)
 export const TAMAR_GLIDE = Object.freeze({ cx: 255, y: 116, halfSpan: 100, omega: 0.17, h: 56 });
-export const PIM_RIDE = Object.freeze({ x: 392, y: 176, h: 34 });
-export const CLAM_PIPS_Y = 256;
+export const PIM_RIDE = Object.freeze({ x: 356, y: 166, h: 34 });
+export const CLAM_PIPS_Y = 222;
 export const GROTTO_CUE = Object.freeze({ x: 166, y: 514, w: 104, h: 17 });
 
 // Pre-allocated sprite option objects (mutated in place, zero per-frame allocations)
@@ -333,11 +333,13 @@ export function drawTideDynamic(g, game, dt, time, reducedMotion, sprites, targe
   const cx = OKTO_CLAM.x;
   const cy = OKTO_CLAM.y;
   const fl = Math.max(ts.clamFlash || 0, (targetFlash && targetFlash[OKTO_CLAM.id]) || 0);
+  const needed = getGrottoKnocksNeeded(ts);
+  const cooling = (ts.grottoCool || 0) > 0;
   if (ts.grottoLit) {
     g.globalAlpha = 0.55 + pulse * 0.35;
     g.drawImage(sprites.warm, cx - 38, cy - 38, 76, 76);
     g.globalAlpha = 1;
-  } else {
+  } else if (!cooling) {
     g.globalAlpha = 0.3 + pulse * 0.4;
     g.drawImage(sprites.sea, cx - 32, cy - 32, 64, 64);
     g.globalAlpha = 1;
@@ -357,13 +359,13 @@ export function drawTideDynamic(g, game, dt, time, reducedMotion, sprites, targe
   SPR_OPTS.alpha = 1;
   SPR_OPTS.rot = 0;
   SPR_OPTS.shadow = 0.6;
-  if (!drawSprite(g, tableSprites && tableSprites.clam, cx, cy - 2, 36, SPR_OPTS)) {
-    drawVectorClam(g, cx, cy, 0.95, ts.grottoLit || fl > 0.1);
+  if (!drawSprite(g, tableSprites && tableSprites.clam, cx, cy - 2, 32, SPR_OPTS)) {
+    drawVectorClam(g, cx, cy, 0.85, ts.grottoLit || fl > 0.1);
   }
 
-  // Knock pips under the clam (3 knocks light the grotto) and an upward arrow toward it
-  for (let i = 0; i < GROTTO_KNOCKS_REQUIRED; i++) {
-    const px = cx - 18 + i * 18;
+  // Knock pips under the clam (3 knocks light the grotto, one more per later visit) and an upward arrow toward it
+  for (let i = 0; i < needed; i++) {
+    const px = cx - (needed - 1) * 7 + i * 14;
     const lit = ts.grottoLit || i < (ts.clamKnocks || 0);
     if (lit) {
       g.globalAlpha = 0.7;
@@ -371,14 +373,14 @@ export function drawTideDynamic(g, game, dt, time, reducedMotion, sprites, targe
       g.globalAlpha = 1;
     }
     g.beginPath();
-    g.arc(px, CLAM_PIPS_Y, 4.8, 0, Math.PI * 2);
+    g.arc(px, CLAM_PIPS_Y, 4.4, 0, Math.PI * 2);
     g.fillStyle = lit ? pal.warmGlow : 'rgba(8, 30, 34, 0.85)';
     g.fill();
     g.strokeStyle = lit ? '#fff4ee' : pal.accent;
     g.lineWidth = 1.4;
     g.stroke();
   }
-  if (!ts.grottoLit) {
+  if (!ts.grottoLit && !cooling) {
     g.globalAlpha = 0.45 + pulse * 0.45;
     g.fillStyle = pal.accent;
     for (let k = 0; k < 2; k++) {
@@ -415,7 +417,7 @@ export function drawTideDynamic(g, game, dt, time, reducedMotion, sprites, targe
     SPR_OPTS.alpha = 1;
     SPR_OPTS.rot = reducedMotion ? 0 : Math.sin(time * 1.6) * 0.08;
     SPR_OPTS.shadow = 0.5;
-    drawSprite(g, tableSprites && tableSprites.octopus, cx + 32, cy - 26, 30, SPR_OPTS);
+    drawSprite(g, tableSprites && tableSprites.octopus, cx - 34, cy + 6, 30, SPR_OPTS);
     SPR_OPTS.rot = 0;
 
     const pool = game.world.geo.scoops && game.world.geo.scoops[0];
