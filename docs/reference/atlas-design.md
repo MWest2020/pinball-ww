@@ -59,7 +59,7 @@ lower flippers, no outlanes, 36 s, complete any 3 of 4 tasks:
 - Wind the clockwork: 3 winds from the two cog bumpers or upward passes through the clockwork spinner.
 - Light the brass sun: the saucer on the painted sun, top centre (ejects left/right alternately).
 - Catch the comet: the angled stand-up right of centre.
-Completion: 4000 points, the Star Jackpot grows by 300, all three characters speak, and the visit counts one step of
+Completion: 6000 points, the Star Jackpot grows by 300, all three characters speak, and the visit counts one step of
 the active rank (orbit for ranks 1 and 5, a lens target for 2, the missing ramp for 3, a Telescope fire for 4).
 Exit by timer or drain never costs a ball: the ball comes back down the Orrery Ramp into the left inlane with a
 2.5 s ball save; the main board is frozen and restored exactly while away.

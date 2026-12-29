@@ -73,7 +73,7 @@ export const ORRERY_PLANET_IDS = Object.freeze(['PL1', 'PL2', 'PL3']);
 export const ORRERY_PLANETS_TASK_HITS = 2; // 2 of the 3 planet drop targets set the planets
 export const ORRERY_CLOCKWORK_WINDS = 3; // 3 cog hits / upward spinner passes wind the clockwork
 export const ORRERY_COMET_ID = 'orreryComet';
-export const ORRERY_COMPLETE_BONUS = 4000;
+export const ORRERY_COMPLETE_BONUS = 6000;
 export const ORRERY_FEED = Object.freeze({ x: 118, y: 170, vx: 230, vy: 0 }); // clears the left sun post, rolls in over the top
 export const OCCASIONAL_CAMEO_COOL_S = 25; // rate limit for the occasional signature-moment lines
 
@@ -375,8 +375,8 @@ function windOrreryClockwork(game, mb, addScore, emitLabel) {
   st.gearVel = Math.min(9, st.gearVel + 3.2);
   if (!st.clockworkDone && st.clockworkWinds >= ORRERY_CLOCKWORK_WINDS) {
     st.clockworkDone = true;
-    addScore(900);
-    emitLabel('label.orreryClockwork', 900, 170, 430, true);
+    addScore(1300);
+    emitLabel('label.orreryClockwork', 1300, 170, 430, true);
     game.frameEvents.push({ kind: 'chime', step: 3 });
     checkOrreryCompletion(game, mb, addScore, emitLabel);
   }
@@ -496,22 +496,22 @@ ATLAS_TABLE.miniBoards = Object.freeze({
     onEvent: (game, mb, ev, addScore, emitLabel) => {
       const st = mb.state;
       if (ev.kind === 'bumper') {
-        addScore(220);
+        addScore(300);
         windOrreryClockwork(game, mb, addScore, emitLabel);
       } else if (ev.kind === 'spinner' && ev.id === 'clockwork') {
         st.spinnerVel = (ev.dir || -1) * Math.min(40, Math.max(12, (ev.speed || 400) * 0.034));
         if (ev.dir > 0) return; // falling back down flutters the blade but does not wind
-        addScore(240);
+        addScore(320);
         windOrreryClockwork(game, mb, addScore, emitLabel);
       } else if (ev.kind === 'dropTarget' && ev.bank === 'orreryPlanets') {
-        addScore(320);
+        addScore(450);
         st.planetHits++;
         const allSet = ORRERY_PLANET_IDS.every((id) => game.world.dropTargets[id]);
         if (allSet) {
           st.planetsCompleted++;
           st.planetsResetTimer = 0.85;
-          addScore(1100);
-          emitLabel('label.orreryPlanets', 1100, 390, 424, true);
+          addScore(1600);
+          emitLabel('label.orreryPlanets', 1600, 390, 424, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           if (!st.planetsDone) {
             st.planetsDone = true;
@@ -519,8 +519,8 @@ ATLAS_TABLE.miniBoards = Object.freeze({
           }
         } else if (!st.planetsDone && st.planetHits >= ORRERY_PLANETS_TASK_HITS) {
           st.planetsDone = true;
-          addScore(900);
-          emitLabel('label.orreryPlanets', 900, 390, 424, true);
+          addScore(1300);
+          emitLabel('label.orreryPlanets', 1300, 390, 424, true);
           game.frameEvents.push({ kind: 'chime', step: 3 });
           checkOrreryCompletion(game, mb, addScore, emitLabel);
         }
@@ -528,13 +528,13 @@ ATLAS_TABLE.miniBoards = Object.freeze({
         st.cometHits++;
         if (!st.cometDone) {
           st.cometDone = true;
-          addScore(1000);
-          emitLabel('label.orreryComet', 1000, 312, 296, true);
+          addScore(1500);
+          emitLabel('label.orreryComet', 1500, 312, 296, true);
           game.frameEvents.push({ kind: 'chime', step: 4 });
           checkOrreryCompletion(game, mb, addScore, emitLabel);
         } else {
-          addScore(450);
-          emitLabel('label.orreryComet', 450, 312, 296);
+          addScore(650);
+          emitLabel('label.orreryComet', 650, 312, 296);
         }
       } else if (ev.kind === 'scoop' && ev.id === 'brassSun') {
         st.sunHolds++;
@@ -542,13 +542,13 @@ ATLAS_TABLE.miniBoards = Object.freeze({
         st.gearVel = Math.min(9, st.gearVel + 2.0);
         if (!st.sunDone) {
           st.sunDone = true;
-          addScore(1100);
-          emitLabel('label.orrerySun', 1100, XC, 280, true);
+          addScore(1600);
+          emitLabel('label.orrerySun', 1600, XC, 280, true);
           game.frameEvents.push({ kind: 'chime', step: 5 });
           checkOrreryCompletion(game, mb, addScore, emitLabel);
         } else {
-          addScore(550);
-          emitLabel('label.orrerySun', 550, XC, 280);
+          addScore(800);
+          emitLabel('label.orrerySun', 800, XC, 280);
           game.frameEvents.push({ kind: 'chime', step: 3 });
         }
       }
