@@ -663,7 +663,7 @@ test('R11 Atlas #4: top side "Open the dome" (3 winds from lit top lanes / orbit
   g.tableEntry.onEvent(g, { kind: 'laneLit', index: 1 }, addScore, emitLabel);
   assert.equal(ts.domeWinds, 0);
   ts.orreryReentryCool = 0;
-  assert.equal(getDomeWindsNeeded(ts), 5);
+  assert.equal(getDomeWindsNeeded(ts), 11);
   ts.orreryEntries = 9;
   assert.equal(getDomeWindsNeeded(ts), DOME_WINDS_MAX);
 

@@ -46,12 +46,12 @@ observatory dome itself, so only the shutter slit and drum are drawn on it.
 
 ## Top side: "Open the dome"
 A brass dome shutter sits above the top lanes. Each newly lit top lane and each orbit (the long spinner orbit)
-winds it one step (the 2nd step scores 600, the 3rd 1200 and so on; while open or resting each wind still scores
-600); 3 winds open it for 1500 ("Dome open!", Nox), the plaque reads ENTER THE ORRERY and the Orrery Ramp
+winds it one step (every step after the first scores 600, and so does every wind while the dome is open or
+resting); 3 winds open it for 1500 ("Dome open!", Nox), the plaque reads ENTER THE ORRERY and the Orrery Ramp
 mouth gets a lit ring and arrows. Shooting the Orrery Ramp then carries the ball up into the Great Orrery (the ramp
 shot still scores and still counts for the active rank). Soft up-chevrons under the lanes show where to aim while
-the dome is closed. After a visit the shutter closes, rests for 30 s of real play, and the next opening needs 5,
-then 7 winds (keeps the second board special and the classic ball life in its band). During the finale the entry
+the dome is closed. After a visit the shutter closes, rests for 90 s of real play, and every later opening needs 11
+winds (keeps the second board special and the classic ball life in its band). During the finale the entry
 is deferred and taken on the next scoop or ramp in single-ball play; it is cleared at ball end.
 
 ## Second board: "The Great Orrery"

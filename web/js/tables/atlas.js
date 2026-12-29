@@ -60,11 +60,11 @@ export function getAtlasBackgroundStage(missions) {
 
 // Top-side "Open the dome" -> "Enter the Great Orrery" constants
 export const DOME_WINDS_REQUIRED = 3; // 3 winds (lit top lanes / orbits) open the dome shutter
-export const DOME_WINDS_STEP = 2; // every later visit needs 2 more winds ...
-export const DOME_WINDS_MAX = 7; // ... up to 7
-export const DOME_WIND_SCORE = 600; // 2nd step 600, 3rd 1200, ...; 600 while open or resting (the first step of an opening scores nothing)
+export const DOME_WINDS_STEP = 8; // every later visit needs 8 more winds ...
+export const DOME_WINDS_MAX = 11; // ... up to 11 (keeps the second board a treat and the classic ball life in band)
+export const DOME_WIND_SCORE = 600; // every wind after the first of an opening, and every wind while open or resting
 export const DOME_OPEN_SCORE = 1500; // the dome opening award
-export const ORRERY_REENTRY_COOL_S = 30; // real-play seconds after a visit before the shutter winds again
+export const ORRERY_REENTRY_COOL_S = 90; // real-play seconds after a visit before the shutter winds again
 export const ORRERY_HOLD = Object.freeze({ x: 120, y: 150 }); // top of the Orrery Ramp hairpin
 export const ORRERY_EXIT_KICK = Object.freeze({ x: 92, y: 690, vx: 0, vy: 320 }); // back down the Orrery Ramp into the left inlane
 
@@ -94,7 +94,7 @@ export function enqueueAtlasOccasional(ts, spec) {
   return true;
 }
 
-/** Winds needed to open the dome on the next visit (3, then 5, then 7). */
+/** Winds needed to open the dome on the next visit (3, then 11). */
 export function getDomeWindsNeeded(ts) {
   return Math.min(DOME_WINDS_MAX, DOME_WINDS_REQUIRED + DOME_WINDS_STEP * ((ts && ts.orreryEntries) || 0));
 }
@@ -648,8 +648,8 @@ function windDome(game, addScore, emitLabel) {
     game.frameEvents.push({ kind: 'chime', step: 4 });
     enqueueAtlasCameo(ts, { char: 'nox', textKey: 'cameo.atlas.domeOpen' });
   } else {
-    // The first step of each opening is free; every further step of the shutter scores more
-    if (ts.domeWinds > 1) addScore(DOME_WIND_SCORE * (ts.domeWinds - 1));
+    // The first step of each opening is free; every further step of the shutter scores
+    if (ts.domeWinds > 1) addScore(DOME_WIND_SCORE);
     game.frameEvents.push({ kind: 'chime', step: ts.domeWinds });
   }
 }

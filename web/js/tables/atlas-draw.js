@@ -279,9 +279,12 @@ export function drawAtlasDomeCue(g, game, time, reducedMotion, pal, sprites, lan
     for (let k = 0; k < 2; k++) drawChevron(g, m.x + 2, m.y + 11 - k * 12, 10, -Math.PI * 0.56);
   } else {
     // Wind pips on the drum (3, rising to 5 on later visits)
-    const x0 = d.x - (needed - 1) * 9;
+    // Pips fit the drum: 18 u apart for 3, tighter for the longer later openings (up to 11)
+    const gap = needed > 5 ? 9.6 : 18;
+    const pipR = needed > 5 ? 2.9 : 3.4;
+    const x0 = d.x - (needed - 1) * gap * 0.5;
     for (let i = 0; i < needed; i++) {
-      const px = x0 + i * 18;
+      const px = x0 + i * gap;
       const on = i < (ts.domeWinds || 0);
       if (on && warm) {
         g.globalAlpha = 0.7;
@@ -289,7 +292,7 @@ export function drawAtlasDomeCue(g, game, time, reducedMotion, pal, sprites, lan
         g.globalAlpha = 1;
       }
       g.beginPath();
-      g.arc(px, d.y + 3.5, 3.4, 0, Math.PI * 2);
+      g.arc(px, d.y + 3.5, pipR, 0, Math.PI * 2);
       g.fillStyle = on ? pal.warmGlow : 'rgba(10, 13, 30, 0.9)';
       g.fill();
       g.strokeStyle = on ? '#fff6dc' : pal.accent;
