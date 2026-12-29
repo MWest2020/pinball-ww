@@ -1291,12 +1291,24 @@ if (params.has('test')) {
     setRank(n) {
       if (!game || !game.missions) return null;
       const ms = game.missions;
-      const r = Math.max(1, Math.min(6, n | 0));
-      ms.phase = r === 6 ? 'readyStart' : 'active';
-      ms.rankIndex = r === 6 ? 4 : r - 1;
+      const def = getMissionDef(ms.tableId);
+      const k = Math.max(1, Math.min(def.ranks.length + 1, n | 0));
       ms.progress = 0;
-      if (r < 6) ms.target = getMissionDef(game.tableId).ranks[r - 1].target;
-      if (r === 6) game.notifyMissionEvent({ kind: 'scoop', id: getMissionDef(game.tableId).modeStartScoop });
+      ms.hitKeys = [];
+      ms.comboTimer = null;
+      if (k > def.ranks.length) {
+        // Start the finale for real (finale boosts, saver and events) through the mode-start shot
+        ms.phase = 'readyStart';
+        ms.rankIndex = def.ranks.length - 1;
+        ms.completedRanks = def.ranks.length;
+        game.notifyMissionEvent({ kind: 'scoop', id: def.modeStartScoop });
+      } else {
+        ms.phase = 'active';
+        ms.rankIndex = k - 1;
+        ms.completedRanks = k - 1;
+        ms.target = def.ranks[k - 1].target;
+      }
+      updateHud();
       return { phase: ms.phase, rankIndex: ms.rankIndex };
     },
     // Test-only: set plain table-state fields (e.g. a lit feature) for screenshots
