@@ -8,13 +8,14 @@
 
 import {
   buildTableGeo,
+  buildMiniBoardGeo,
   sampleCubic,
   CAMEO_DURATION,
   createCameoState,
   enqueueCameo,
   stepCameo,
 } from './common.js';
-import { STEP, R } from '../physics.js';
+import { STEP, R, XC } from '../physics.js';
 
 export { CAMEO_DURATION };
 export const R_SHRUNK = 10;
@@ -24,6 +25,19 @@ export const R_GROWN = 17;
 export const RABBIT_HOP_PERIOD = 6.0; // seconds of real play between White Rabbit hops
 export const CHESHIRE_PERIOD = 15.0; // seconds of real play between Cheshire Grin appearances
 export const CHESHIRE_DURATION = 4.0; // seconds the Cheshire Grin stays visible
+
+// Top-side Rabbit Chase -> "The Hall of Doors" mini-board constants (Carroll 1865, Ch. 1-2)
+export const HALL_CHASE_REQUIRED = 3; // 3 top-side hits open Rabbit Hole (5 on repeat entries)
+export const HALL_REPEAT_CHASE_REQUIRED = 5; // repeat entries require 5 top-side hits
+export const HALL_REENTRY_COOL_S = 30; // cooldown after exiting the Hall before next chase hits charge
+export const HALL_CHASE_DEDUP_S = 0.6; // prevents a single upward shot from double-charging chase
+export const HALL_DURATION_S = 40; // seconds to complete 3 of 4 Hall of Doors tasks
+export const HALL_TASKS_REQUIRED = 3; // complete any 3 of 4: Key, Doors, Drink & Eat, Little Door
+export const HALL_DOORS_REQUIRED = 2; // 2 hits on the 4 side-door stand-up targets complete Doors
+export const HALL_COMPLETE_BONUS = 1500; // big award on completing 3 of 4 Hall tasks
+export const HALL_DOOR_IDS = Object.freeze(['HD_L1', 'HD_L2', 'HD_R1', 'HD_R2']);
+export const HALL_FEED = Object.freeze({ x: 118, y: 178, vx: 165, vy: 95 });
+export const HALL_EXIT_KICK = Object.freeze({ x: 96, y: 658, vx: 0, vy: 320 }); // deterministic return down left inlane
 
 export const ALICE_BG_SCALE_NORMAL = 1.0;
 export const ALICE_BG_SCALE_SHRUNK = 1.12; // room looks bigger while shrunk
@@ -49,7 +63,7 @@ export const ALICE_CHAR_PORTRAITS = Object.freeze({
   queen: 'img/alice/char-queen.webp',
 });
 
-// 8 on-board transparent storybook sprites (1860s pen-and-ink + watercolour)
+// 10 on-board transparent storybook sprites (8 main board + 2 Hall of Doors: golden key & little door)
 export const ALICE_SPRITES = Object.freeze({
   rabbitWatch: 'img/alice/sprite-rabbit-watch.webp',
   rabbitHop: 'img/alice/sprite-rabbit-hop.webp',
@@ -59,6 +73,8 @@ export const ALICE_SPRITES = Object.freeze({
   cardGuard: 'img/alice/sprite-card-guard.webp',
   bottle: 'img/alice/sprite-bottle.webp',
   cake: 'img/alice/sprite-cake.webp',
+  key: 'img/alice/sprite-alice-key.webp',
+  door: 'img/alice/sprite-alice-door.webp',
 });
 
 /** Map Alice's mission progression to one of the 6 storybook stage backgrounds (0..5). */
@@ -381,6 +397,259 @@ export function buildAliceGeo() {
   return buildTableGeo(ALICE_TABLE.spec);
 }
 
+// --- "THE HALL OF DOORS" MINI-BOARD SPEC & RULES (reuses exact main lower flippers, zero outlanes) ---
+// Clearances designed for all 3 Alice ball radii: R_SHRUNK (10), R_NORMAL (14), and R_GROWN (17)!
+export const HALL_SPEC = Object.freeze({
+  arch: Object.freeze({ cx: XC, cy: 320, r: 232 }),
+  funnel: Object.freeze({ startY: 756, endX: 139, endY: 850, guideT: 3.2 }),
+  apron: Object.freeze({ leftPts: Object.freeze([[22, 756], [116, 902], [174, 980]]) }),
+  // Pair of crystal-table framing posts flanking the top Golden Key saucer (>= 66 u clear of arch, >= 59 u clear of saucer)
+  posts: Object.freeze([
+    Object.freeze([162, 198, 7.0, 0.42, 'hall-table-l']),
+    Object.freeze([346, 198, 7.0, 0.42, 'hall-table-r']),
+  ]),
+  // 2 Victorian hall-lantern pop bumpers framing the central aisle (>= 76 u clear of side-door targets for r=17!)
+  bumpers: Object.freeze([
+    Object.freeze({ x: 134, y: 340, r: 17.5, kick: 660 }),
+    Object.freeze({ x: 374, y: 340, r: 17.5, kick: 660 }),
+  ]),
+  // 4 locked Hall doors flush against the left & right walls (zero gap behind for r=10/14/17!)
+  standTargets: Object.freeze([
+    Object.freeze({ id: 'HD_L1', bank: 'hallDoors', a: Object.freeze([34, 316]), b: Object.freeze([34, 368]) }),
+    Object.freeze({ id: 'HD_L2', bank: 'hallDoors', a: Object.freeze([34, 484]), b: Object.freeze([34, 536]) }),
+    Object.freeze({ id: 'HD_R1', bank: 'hallDoors', a: Object.freeze([474, 316]), b: Object.freeze([474, 368]) }),
+    Object.freeze({ id: 'HD_R2', bank: 'hallDoors', a: Object.freeze([474, 484]), b: Object.freeze([474, 536]) }),
+  ]),
+  // Tiny Golden Key on the three-legged glass table at top centre
+  scoops: Object.freeze([
+    Object.freeze({ id: 'hallKey', x: XC, y: 196, r: 26, holdTime: 0.48, ejectVx: 135, ejectVy: 340 }),
+  ]),
+  // DRINK ME (left bottle, shrinks to r=10), EAT ME (right cake, grows to r=17 x2), Little Door (lower-centre archway)
+  rollovers: Object.freeze([
+    Object.freeze({ id: 'hallDrink', x: 144, y: 472, r: 26, cooldown: 0.9 }),
+    Object.freeze({ id: 'hallEat', x: 364, y: 472, r: 26, cooldown: 0.9 }),
+    Object.freeze({ id: 'hallDoor', x: XC, y: 618, r: 26, cooldown: 0.9 }),
+  ]),
+});
+
+let cachedHallGeo = null;
+let cachedHallFlippers = null;
+export function buildAliceHallGeo(mainFlippers = ALICE_TABLE.spec.flippers) {
+  if (cachedHallGeo && cachedHallFlippers === mainFlippers) {
+    return cachedHallGeo;
+  }
+  cachedHallFlippers = mainFlippers;
+  cachedHallGeo = buildMiniBoardGeo(HALL_SPEC, mainFlippers);
+  return cachedHallGeo;
+}
+
+export function countHallTasksDone(st) {
+  if (!st) return 0;
+  return (
+    (st.keyDone ? 1 : 0) +
+    (st.doorsDone ? 1 : 0) +
+    (st.sizeDone ? 1 : 0) +
+    (st.doorDone ? 1 : 0)
+  );
+}
+
+function checkHallCompletion(game, mb, addScore, emitLabel) {
+  const st = mb.state;
+  if (st.completed || countHallTasksDone(st) < HALL_TASKS_REQUIRED) return false;
+  st.completed = true;
+  addScore(HALL_COMPLETE_BONUS);
+  emitLabel('label.hallComplete', HALL_COMPLETE_BONUS, XC, 320, true);
+  game.frameEvents.push({ kind: 'jackpot' });
+  game.frameEvents.push({ kind: 'garden', x: XC, y: 618 });
+  game.exitMiniBoard('complete');
+  return true;
+}
+
+ALICE_TABLE.miniBoards = Object.freeze({
+  hall: Object.freeze({
+    id: 'hall',
+    spec: HALL_SPEC,
+    bg: 'img/alice/mini-alice-hall.webp',
+    durationS: HALL_DURATION_S,
+    titleKey: 'mini.alice.hall.title',
+    goalKey: 'mini.alice.hall.goal',
+    holdDuration: 0.65,
+    exitHoldDuration: 0.60,
+    returnBallSaveS: 2.5,
+    feed: HALL_FEED,
+    exitKick: HALL_EXIT_KICK,
+    buildGeo: (mainFlippers) => buildAliceHallGeo(mainFlippers || ALICE_TABLE.spec.flippers),
+    createState: () => ({
+      keyDone: false,
+      keyHits: 0,
+      keyEjectSign: 1,
+      doorsDone: false,
+      doorsHits: 0,
+      doorTargetsHit: { HD_L1: false, HD_L2: false, HD_R1: false, HD_R2: false },
+      drinkHit: false,
+      eatHit: false,
+      sizeDone: false,
+      sizeMode: 'normal', // 'normal' | 'shrunk' | 'grown' (isolated to mini-board ball!)
+      doorDone: false,
+      littleDoorHits: 0,
+      completed: false,
+    }),
+    formatGoal: (mb, lang, translateFn) => {
+      const doneCount = Math.min(HALL_TASKS_REQUIRED, countHallTasksDone(mb.state));
+      return `${translateFn(lang, 'mini.alice.hall.goal')} (${doneCount}/${HALL_TASKS_REQUIRED})`;
+    },
+    onEnter: (game) => {
+      const ts = game.tableState;
+      ts.hallEntries = (ts.hallEntries || 0) + 1;
+      game.frameEvents.push({ kind: 'rabbitTick' });
+      enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.hallEnter' });
+    },
+    step: (game, mb, events) => {
+      const st = mb.state;
+      const sc = game.world.geo.scoops && game.world.geo.scoops[0];
+      if (!sc || sc.id !== 'hallKey') return;
+      for (let i = 0; i < game.world.balls.length; i++) {
+        const b = game.world.balls[i];
+        if (b.scoopId === 'hallKey') {
+          b.scoopTimer -= STEP;
+          if (b.scoopTimer <= 0) {
+            const sign = st.keyEjectSign || 1;
+            st.keyEjectSign = -sign;
+            const vx = sc.ejectVx * sign + (game.rand() - 0.5) * 32;
+            const vy = sc.ejectVy + (game.rand() - 0.5) * 24;
+            const mag = Math.hypot(vx, vy) || 1;
+            b.scoopId = null;
+            b.scoopCool = game.world.time + 1.1;
+            delete game.world.scoopBusy[sc.id];
+            b.x = sc.x + (vx / mag) * (sc.r + 6);
+            b.y = sc.y + (vy / mag) * (sc.r + 6);
+            b.vx = vx;
+            b.vy = vy;
+            events.push({ kind: 'scoopEject', id: sc.id, x: sc.x, y: sc.y });
+          }
+        }
+      }
+    },
+    onEvent: (game, mb, ev, addScore, emitLabel) => {
+      const st = mb.state;
+      const ball = game.world.balls[0] || null;
+      const grownMult = ball && (ball.r || R_NORMAL) >= 15.5 ? 2 : 1;
+
+      if (ev.kind === 'bumper') {
+        addScore(Math.round(75 * grownMult));
+      } else if (ev.kind === 'scoop' && ev.id === 'hallKey') {
+        st.keyHits++;
+        if (!st.keyDone) {
+          st.keyDone = true;
+          const pts = Math.round(480 * grownMult);
+          addScore(pts);
+          emitLabel('label.hallKey', pts, XC, 246, true);
+          game.frameEvents.push({ kind: 'chime', step: 5 });
+          checkHallCompletion(game, mb, addScore, emitLabel);
+        } else {
+          const pts = Math.round(220 * grownMult);
+          addScore(pts);
+          emitLabel('label.hallKey', pts, XC, 246);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+        }
+      } else if (ev.kind === 'target' && ev.bank === 'hallDoors') {
+        st.doorTargetsHit[ev.id] = true;
+        st.doorsHits++;
+        addScore(Math.round(160 * grownMult));
+        game.frameEvents.push({ kind: 'chime', step: 2 });
+        if (!st.doorsDone && st.doorsHits >= HALL_DOORS_REQUIRED) {
+          st.doorsDone = true;
+          const pts = Math.round(420 * grownMult);
+          addScore(pts);
+          emitLabel('label.hallDoors', pts, ev.x < XC ? 124 : 384, ev.y, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          checkHallCompletion(game, mb, addScore, emitLabel);
+        }
+      } else if (ev.kind === 'rollover' && ev.id === 'hallDrink') {
+        if (ball) setBallSizeTarget(ball, R_SHRUNK, 1.15);
+        st.sizeMode = 'shrunk';
+        st.drinkHit = true;
+        game.frameEvents.push({ kind: 'sizeShrink', x: ev.x, y: ev.y });
+        if (!st.sizeDone && st.drinkHit && st.eatHit) {
+          st.sizeDone = true;
+          addScore(440);
+          emitLabel('label.hallSizeDone', 440, 144, 442, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          checkHallCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(180);
+          emitLabel('label.hallDrinkMe', 180, 144, 442);
+        }
+      } else if (ev.kind === 'rollover' && ev.id === 'hallEat') {
+        if (ball) setBallSizeTarget(ball, R_GROWN, 0.85);
+        st.sizeMode = 'grown';
+        st.eatHit = true;
+        game.frameEvents.push({ kind: 'sizeGrow', x: ev.x, y: ev.y });
+        if (!st.sizeDone && st.drinkHit && st.eatHit) {
+          st.sizeDone = true;
+          addScore(440);
+          emitLabel('label.hallSizeDone', 440, 364, 442, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          checkHallCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(180);
+          emitLabel('label.hallEatMe', 180, 364, 442);
+        }
+      } else if (ev.kind === 'rollover' && ev.id === 'hallDoor') {
+        const isShrunk = !!(ball && (ball.r || R_NORMAL) <= R_SHRUNK + 1.5);
+        const isUpward = !!(ball && ball.vy < -100);
+        if (!isShrunk && !isUpward) {
+          ev.rejected = true;
+          return;
+        }
+        st.littleDoorHits++;
+        game.frameEvents.push({ kind: 'garden', x: ev.x, y: ev.y });
+        if (!st.doorDone) {
+          st.doorDone = true;
+          const pts = Math.round(480 * grownMult);
+          addScore(pts);
+          emitLabel('label.hallLittleDoor', pts, XC, 584, true);
+          game.frameEvents.push({ kind: 'chime', step: 5 });
+          checkHallCompletion(game, mb, addScore, emitLabel);
+        } else {
+          const pts = Math.round(220 * grownMult);
+          addScore(pts);
+          emitLabel('label.hallLittleDoor', pts, XC, 584);
+        }
+      }
+    },
+    onExit: (game, mb, reason) => {
+      const ts = game.tableState;
+      ts.hallReentryCool = HALL_REENTRY_COOL_S;
+      if (reason === 'complete') {
+        ts.hallCompletions = (ts.hallCompletions || 0) + 1;
+        ts.jackpotValue = Math.min(3000, ts.jackpotValue + 250);
+        enqueueAliceCameo(ts, {
+          char: 'alice',
+          chars: ['alice', 'rabbit'],
+          textKey: 'cameo.alice.hallComplete',
+        });
+        // Tie Hall completion into Alice's story ranks (while keeping every rank completable directly!)
+        if (game.missions && game.missions.phase === 'active') {
+          if (game.missions.rankIndex === 1 && game.missions.progress === 0) {
+            ts.sizeMode = 'shrunk';
+            ts.sizeDuration = game.mode === 'calm' ? 30.0 : 20.0;
+            ts.sizeTimer = ts.sizeDuration;
+            const b0 = game.world.balls[0];
+            if (b0) setBallSizeTarget(b0, R_SHRUNK, 1.15);
+            game.frameEvents.push({ kind: 'sizeShrink', x: HALL_EXIT_KICK.x, y: HALL_EXIT_KICK.y });
+          }
+          game.notifyMissionEvent({ kind: 'cheshireSpot' });
+        }
+      } else if (reason === 'timer') {
+        enqueueAliceCameo(ts, { char: 'rabbit', textKey: 'cameo.alice.hallTimer' });
+      } else if (reason === 'drain') {
+        enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.hallDrain' });
+      }
+    },
+  }),
+});
+
 export function createAliceState() {
   return {
     // Size mechanic (Caterpillar's mushroom)
@@ -424,6 +693,14 @@ export function createAliceState() {
     teaSpinnerVel: 0,
     teaSpinnerTickAccum: 0,
     mushroomHits: 0,
+
+    // Top-side Rabbit Chase -> "The Hall of Doors" mini-board (opened at Rabbit Hole scoop)
+    rabbitChase: 0,
+    rabbitChaseCool: 0,
+    hallLit: false,
+    hallEntries: 0,
+    hallCompletions: 0,
+    hallReentryCool: 0,
 
     // Story character cameo queue (reusing shared cameo system)
     cameo: createCameoState({
@@ -538,6 +815,12 @@ export function stepAliceTable(game, events) {
   // 0. Advance story character cameo queue (paused/hidden at gameover)
   if (game.phase !== 'gameover') {
     stepAliceCameo(ts, STEP);
+  }
+
+  // 0a. Decay Hall of Doors re-entry & chase deduplication timers during real play
+  if (isRealPlay) {
+    if (ts.hallReentryCool > 0) ts.hallReentryCool = Math.max(0, ts.hallReentryCool - STEP);
+    if (ts.rabbitChaseCool > 0) ts.rabbitChaseCool = Math.max(0, ts.rabbitChaseCool - STEP);
   }
 
   // 0b. Decay "Move Down!" Tea-Party Spinner blade rotation & emit soft porcelain clicks
@@ -749,6 +1032,47 @@ export function stepAliceTable(game, events) {
   if (!subwayActive) ts.subwayProg = 0;
 }
 
+/** Advance top-side Rabbit Chase (N=3 -> opens the Rabbit Hole for "The Hall of Doors" mini-board). */
+function advanceRabbitChase(game, addScore, emitLabel, dedupUpper = false) {
+  const ts = game.tableState;
+  if (game.miniBoard || game.deferredMiniBoard) return false;
+  if (ts.hallLit || ts.hallReentryCool > 0) return false;
+  if (dedupUpper && ts.rabbitChaseCool > 0) return false;
+  const needed = (ts.hallEntries || 0) > 0 ? HALL_REPEAT_CHASE_REQUIRED : HALL_CHASE_REQUIRED;
+  ts.rabbitChase = Math.min(needed, (ts.rabbitChase || 0) + 1);
+  if (dedupUpper) ts.rabbitChaseCool = HALL_CHASE_DEDUP_S;
+  if (ts.rabbitChase >= needed) {
+    ts.hallLit = true;
+    addScore(200);
+    emitLabel('label.hallOpen', 200, XC, 146, true);
+    game.frameEvents.push({ kind: 'chime', step: 4 });
+    game.frameEvents.push({ kind: 'rabbitTick' });
+  }
+  return true;
+}
+
+/** Enter (or defer) "The Hall of Doors" mini-board when the ball drops into the opened Rabbit Hole. */
+function tryEnterHallOfDoors(game, ev, emitLabel) {
+  const ts = game.tableState;
+  if (!ts.hallLit || game.miniBoard || game.deferredMiniBoard) return null;
+  const holdPos =
+    Number.isFinite(ev.x) && Number.isFinite(ev.y) ? { x: ev.x, y: ev.y } : { x: 158, y: 398 };
+  const res = game.enterMiniBoard('hall', {
+    holdPos,
+    ballId: ev.ballId,
+    exitKick: HALL_EXIT_KICK,
+  });
+  if (res === 'entering' || res === 'deferred') {
+    ts.hallLit = false;
+    ts.rabbitChase = 0;
+    if (res === 'entering') {
+      emitLabel('label.enteringHall', 0, holdPos.x + 24, Math.max(150, holdPos.y - 24), true);
+      game.frameEvents.push({ kind: 'rabbitTick' });
+    }
+  }
+  return res;
+}
+
 export function onAliceEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
   const ball = ev.ballId
@@ -770,6 +1094,12 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     scoreHit(32);
   } else if (ev.kind === 'laneLit') {
     if (grownMult > 1) addScore(80); // top lanes also double while grown
+  } else if (ev.kind === 'lanesComplete') {
+    const pts = scoreHit(200);
+    emitLabel('label.topLanesChase', pts, XC, 174);
+    game.frameEvents.push({ kind: 'chime', step: 3 });
+    advanceRabbitChase(game, addScore, emitLabel);
+    game.notifyMissionEvent({ kind: 'lanesComplete', x: ev.x, y: ev.y });
   } else if (ev.kind === 'outlaneSave' && ev.earned) {
     ts.cardSaveLit = false;
     ts.cardSaveTimer = 0;
@@ -786,6 +1116,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
     emitLabel('label.whiteRabbit', pts, ev.x + 36, ev.y - 10);
     game.frameEvents.push({ kind: 'rabbitTick' });
     enqueueAliceCameo(ts, { char: 'rabbit', textKey: 'cameo.alice.rabbit' });
+    advanceRabbitChase(game, addScore, emitLabel);
   } else if (ev.kind === 'dropTarget' && ev.bank === 'cardGuards') {
     const pts = scoreHit(240);
     ts.rosesPainted[ev.id] = true;
@@ -821,6 +1152,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         const pts = scoreHit(440);
         emitLabel('label.rabbitHole', pts, ev.x + 28, ev.y - 24);
       }
+      if (ts.hallLit) tryEnterHallOfDoors(game, ev, emitLabel);
     } else if (ts.lockLit && !game.isTableMultiballBlocked()) {
       // Lock ball! Reset ball radius to 14 on ball lock (and on multiball start)
       if (ball) resetBallSize(ball, true);
@@ -844,12 +1176,19 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
         emitLabel('label.rabbitMultiball', mbPts, 254, 330, true);
         game.frameEvents.push({ kind: 'multiballStart' });
         enqueueAliceCameo(ts, { char: 'rabbit', textKey: 'cameo.alice.multiball' });
+        if (ts.hallLit) tryEnterHallOfDoors(game, ev, emitLabel);
       } else {
-        emitLabel('label.rabbitLocked', pts, ev.x + 26, ev.y - 24);
+        const hallRes = ts.hallLit ? tryEnterHallOfDoors(game, ev, emitLabel) : null;
+        if (hallRes !== 'entering') {
+          emitLabel('label.rabbitLocked', pts, ev.x + 26, ev.y - 24);
+        }
       }
     } else {
       const pts = scoreHit(340);
-      emitLabel('label.rabbitHole', pts, ev.x + 26, ev.y - 24);
+      const hallRes = ts.hallLit ? tryEnterHallOfDoors(game, ev, emitLabel) : null;
+      if (hallRes !== 'entering') {
+        emitLabel('label.rabbitHole', pts, ev.x + 26, ev.y - 24);
+      }
     }
   } else if (ev.kind === 'ramp' && ev.id === 'mushroomShrink') {
     ts.mushroomHits++;
@@ -933,6 +1272,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       syncDynamicSensors(game);
     }
     enqueueAliceCameo(ts, { char: 'cheshire', textKey: 'cameo.alice.cheshire' });
+    advanceRabbitChase(game, addScore, emitLabel, true);
   } else if (ev.kind === 'spinner' && ev.id === 'teaSpinner') {
     // "Move one place on!" Tea-Party Spinner: upward passes only (reject passive downward drops)
     if (ev.dir > 0) {
@@ -947,6 +1287,7 @@ export function onAliceEvent(game, ev, addScore, emitLabel) {
       const bonus = scoreHit(480);
       emitLabel('label.moveDown', pts + bonus, 108, 304, true);
       enqueueAliceCameo(ts, { char: 'alice', textKey: 'cameo.alice.teaparty' });
+      advanceRabbitChase(game, addScore, emitLabel, true);
     } else {
       emitLabel('label.moveDown', pts, 108, 304);
     }

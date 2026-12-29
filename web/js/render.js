@@ -47,6 +47,10 @@ import {
   drawAliceBumperBody,
   drawAliceDynamic,
   drawAliceCameo,
+  drawAliceHallBackdrop,
+  drawAliceHallStatic,
+  drawAliceHallBumperBody,
+  drawAliceHallDynamic,
 } from './tables/alice-draw.js';
 import {
   DOUBLOON_TARGET,
@@ -111,6 +115,12 @@ export const MINI_BOARD_RENDERERS = Object.freeze({
     drawStatic: drawMobyDeckStatic,
     drawBumperBody: drawMobyDeckBumperBody,
     drawDynamic: drawMobyDeckDynamic,
+  }),
+  'alice:hall': Object.freeze({
+    drawBackdrop: drawAliceHallBackdrop,
+    drawStatic: drawAliceHallStatic,
+    drawBumperBody: drawAliceHallBumperBody,
+    drawDynamic: drawAliceHallDynamic,
   }),
 });
 
@@ -1863,14 +1873,20 @@ export function createRenderer(canvas) {
 
     // 1b. Alice-specific Rabbit Hole, Little Door, Cheshire's Branch & Tea-Party Spinner goal arrows
     if (def.id === 'alice') {
-      if (wants('rabbitHole') || ts.lockLit || ts.superJackpotLit) {
+      if (wants('rabbitHole') || ts.lockLit || ts.superJackpotLit || ts.hallLit) {
         drawLitArrow(174, 432, 12, -Math.PI * 0.65, glowSpr, pulse, pal.warmGlow);
       }
       if (doorReady) {
         drawLitArrow(LITTLE_DOOR.cx - 14, LITTLE_DOOR.cy + 34, 12, Math.atan2(LITTLE_DOOR.uy, LITTLE_DOOR.ux), glowSpr, pulse, pal.warmGlow);
       }
-      if (wants('cheshireBranch')) {
-        const brRv = geo.rollovers && geo.rollovers.find((r) => r.id === 'cheshireBranch');
+      if (wants('cheshireBranch') && geo.rollovers) {
+        let brRv = null;
+        for (let i = 0; i < geo.rollovers.length; i++) {
+          if (geo.rollovers[i].id === 'cheshireBranch') {
+            brRv = geo.rollovers[i];
+            break;
+          }
+        }
         if (brRv) {
           drawLitArrow(brRv.x - 10, brRv.y + 34, 11, -Math.PI * 0.38, glowSpr, pulse, pal.warmGlow);
         }
@@ -2540,7 +2556,7 @@ export function createRenderer(canvas) {
 
     if (def.id === 'alice') {
       const tableSprites = ensureTableSprites('alice');
-      drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis);
+      drawAliceDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis, lang, t);
       return;
     }
     if (def.id === 'moby') {
