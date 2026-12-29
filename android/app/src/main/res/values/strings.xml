@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Pinball (working title)</string>
-    <string name="title_activity_main">Pinball (working title)</string>
+    <string name="app_name">Once Upon a Pinball</string>
+    <string name="title_activity_main">Once Upon a Pinball</string>
     <string name="package_name">work.westerweel.pinball</string>
     <string name="custom_url_scheme">work.westerweel.pinball</string>
 </resources>

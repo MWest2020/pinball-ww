@@ -5,7 +5,7 @@ export const LANGS = Object.freeze(['en', 'nl']);
 
 export const STRINGS = Object.freeze({
   en: Object.freeze({
-    'app.title': 'Stillwater Pinball',
+    'app.title': 'Once Upon a Pinball',
     'app.subtitle': 'Calm, ad-free pinball for all ages',
     'app.credit': 'Westerweel Works',
 
@@ -547,7 +547,7 @@ export const STRINGS = Object.freeze({
   }),
 
   nl: Object.freeze({
-    'app.title': 'Stilwater Flipper',
+    'app.title': 'Once Upon a Pinball',
     'app.subtitle': 'Rustig, reclamevrij flipperen voor alle leeftijden',
     'app.credit': 'Westerweel Works',
 

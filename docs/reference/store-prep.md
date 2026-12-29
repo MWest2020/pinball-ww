@@ -91,7 +91,7 @@ answer stays "no data collected". Like Attago, devices are not counted until the
 
 | What | Evidence |
 | --- | --- |
-| Capacitor 8 wrapper, Android and iOS projects (`android/`, `ios/`), app id `work.westerweel.pinball`, name "Pinball (working title)" | `capacitor.config.json`; `npx cap add android/ios` |
+| Capacitor 8 wrapper, Android and iOS projects (`android/`, `ios/`), app id `work.westerweel.pinball`, name "Once Upon a Pinball" | `capacitor.config.json`; `npx cap add android/ios` |
 | Launcher icon, adaptive icon and splash from `web/icon.svg` (dark splash, no Capacitor logo) | `android/app/src/main/res/` |
 | Portrait lock (as `manifest.webmanifest`), Android back button (close card, pause game, leave from the menu), pause when the app goes to the background | `AndroidManifest.xml`, `main.js` |
 | Free part, gate, store purchase, restore, offline code, parental gate, nl/en strings | `web/js/unlock.js`, `billing-native.js`, `unlock-code.js`, `parental-gate.js`, `main.js`, `i18n.js` |
@@ -119,10 +119,11 @@ it is private, because the account's Actions budget is 0 (`docs/how-to/preview.m
 
 Each with the default the work continues on if there is no answer.
 
-1. **The app's name.** The web build says `Stillwater Pinball` (nl `Stilwater Flipper`); the app says
-   `Pinball (working title)`. Needed before the store listing: the name (max 30 characters on Play) and whether the
-   package id stays `work.westerweel.pinball` (it can never change after the first Play upload). *Default:* name
-   `Stillwater Pinball`, package `work.westerweel.pinball`.
+1. **The app's name. Decided:** Mark (mail, 30 Dec 2026): **Once Upon a Pinball** (19 characters, within Play's 30). It is
+   the same in English and Dutch (a brand name; the Dutch subtitle stays Dutch). The web build, the manifest, the
+   Android and iOS wrappers and this page use it. **Package id: kept** `work.westerweel.pinball` (neutral, already in
+   the signed internal-test APKs, so testers' phones update in place; it can never change after the first Play
+   upload). The alternative `work.westerweel.onceuponapinball` is possible until that first upload.
 2. **The free/paid split.** *Default (round 11):* `FREE_TABLES = ['lantern', 'tide', 'atlas', 'eighty']`, Alice and
    Moby-Dick paid.
    Alternative in Bazibo's style: every table free up to rank 2, or Calm free and Classic paid (one constant, a small
@@ -132,7 +133,7 @@ Each with the default the work continues on if there is no answer.
    nothing public until his word; proposal: `https://westerweel.work/pinball/privacy/` (English and Dutch, "the app
    collects nothing").
 4. **Play Console: create the app** (Mark's existing developer account): `play.google.com/console` > **Create app** >
-   App name `Stillwater Pinball` (item 1), default language `English (United States) – en-US`, **Game**, **Free**,
+   App name `Once Upon a Pinball` (item 1), default language `English (United States) – en-US`, **Game**, **Free**,
    tick both declarations > **Create app**.
 5. **The in-app product and price.** Play Console > the app > **Monetise with Play** > **Products** > **One-time
    products** > **Create one-time product**: product ID `full_unlock` (exactly; it can never change), name
