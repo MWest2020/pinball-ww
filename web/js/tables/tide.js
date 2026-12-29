@@ -364,7 +364,7 @@ TIDE_TABLE.miniBoards = Object.freeze({
     onEvent: (game, mb, ev, addScore, emitLabel) => {
       const st = mb.state;
       if (ev.kind === 'bumper') {
-        addScore(240);
+        addScore(300);
         st.anemoneHits++;
         st.anemoneWake = 1.2;
         if (!st.anemonesDone && st.anemoneHits >= GROTTO_ANEMONE_HITS) {
@@ -375,7 +375,7 @@ TIDE_TABLE.miniBoards = Object.freeze({
           checkGrottoCompletion(game, mb, addScore, emitLabel);
         }
       } else if (ev.kind === 'dropTarget' && ev.bank === 'grottoShoal') {
-        addScore(450);
+        addScore(550);
         st.shoalHits++;
         let allDown = true;
         for (let i = 0; i < GROTTO_SHOAL_IDS.length; i++) {
@@ -550,13 +550,13 @@ function addClamKnock(game, ts, addScore, emitLabel, fromClam) {
   if (game.miniBoard) return;
   if (ts.grottoLit) {
     if (fromClam) {
-      addScore(150);
-      emitLabel('label.grottoLit', 150, OKTO_CLAM.x - 40, OKTO_CLAM.y + 34);
+      addScore(500);
+      emitLabel('label.grottoLit', 500, OKTO_CLAM.x - 40, OKTO_CLAM.y + 34);
     }
     return;
   }
   if (ts.grottoCool > 0) {
-    if (fromClam) addScore(120);
+    if (fromClam) addScore(450);
     return;
   }
   const needed = getGrottoKnocksNeeded(ts);
@@ -568,8 +568,8 @@ function addClamKnock(game, ts, addScore, emitLabel, fromClam) {
     game.frameEvents.push({ kind: 'chime', step: 4 });
     enqueueTideCameo(ts, { char: 'okto', textKey: 'cameo.tide.grottoLit' });
   } else if (fromClam) {
-    addScore(200);
-    emitLabel('label.clamKnock', 200, OKTO_CLAM.x - 40, OKTO_CLAM.y + 34);
+    addScore(650);
+    emitLabel('label.clamKnock', 650, OKTO_CLAM.x - 40, OKTO_CLAM.y + 34);
     game.frameEvents.push({ kind: 'chime', step: ts.clamKnocks });
     chatterTideCameo(ts, { char: 'okto', textKey: 'cameo.tide.knock' });
   }
