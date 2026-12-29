@@ -1274,9 +1274,11 @@ if (params.has('test')) {
       ms.hitKeys = [];
       ms.comboTimer = null;
       if (k > def.ranks.length) {
-        ms.phase = 'finale';
+        // Start the finale for real (finale boosts, saver and events) through the mode-start shot
+        ms.phase = 'readyStart';
         ms.rankIndex = def.ranks.length - 1;
         ms.completedRanks = def.ranks.length;
+        game.notifyMissionEvent({ kind: 'scoop', id: def.modeStartScoop });
       } else {
         ms.phase = 'active';
         ms.rankIndex = k - 1;
@@ -1285,6 +1287,15 @@ if (params.has('test')) {
       }
       updateHud();
       return { phase: ms.phase, rankIndex: ms.rankIndex };
+    },
+    // Test-only: set plain table-state fields (e.g. a lit feature) for screenshots
+    patchTable(fields) {
+      if (!game || !game.tableState || !fields) return null;
+      for (const k of Object.keys(fields)) {
+        const v = fields[k];
+        if (k in game.tableState && (typeof v === 'number' || typeof v === 'boolean')) game.tableState[k] = v;
+      }
+      return true;
     },
     stats() {
       const frames = [];

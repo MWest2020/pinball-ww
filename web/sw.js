@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v24-atlas';
+const CACHE_NAME = 'pinball-ww-v25-atlas';
 
 const CORE_ASSETS = [
   './',
@@ -23,6 +23,7 @@ const CORE_ASSETS = [
   './js/parental-gate.js',
   './js/tables/common.js',
   './js/tables/lantern.js',
+  './js/tables/lantern-draw.js',
   './js/tables/tide.js',
   './js/tables/atlas.js',
   './js/tables/atlas-draw.js',
@@ -126,6 +127,20 @@ const OPTIONAL_ART = [
   './img/atlas/sprite-atlas-planet.webp',
   './img/atlas/sprite-atlas-elin.webp',
   './img/atlas/mini-atlas-orrery.webp',
+  './img/lantern/bg-lantern-1-reeds.webp',
+  './img/lantern/bg-lantern-2-bridge.webp',
+  './img/lantern/bg-lantern-3-willows.webp',
+  './img/lantern/bg-lantern-4-lock.webp',
+  './img/lantern/bg-lantern-5-harbour.webp',
+  './img/lantern/bg-lantern-6-parade.webp',
+  './img/lantern/char-lina.webp',
+  './img/lantern/char-bram.webp',
+  './img/lantern/char-heron.webp',
+  './img/lantern/sprite-lantern-ferry.webp',
+  './img/lantern/sprite-lantern-heron.webp',
+  './img/lantern/sprite-lantern-paper.webp',
+  './img/lantern/sprite-lantern-lina.webp',
+  './img/lantern/mini-lantern-workshop.webp',
 ];
 
 self.addEventListener('install', (event) => {

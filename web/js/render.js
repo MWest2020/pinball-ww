@@ -117,6 +117,21 @@ import {
   drawAtlasOrreryBumperBody,
   drawAtlasOrreryDynamic,
 } from './tables/atlas-draw.js';
+import {
+  LANTERN_STAGE_BGS,
+  LANTERN_CHAR_PORTRAITS,
+  LANTERN_SPRITES,
+  getLanternBackgroundStage,
+} from './tables/lantern.js';
+import {
+  drawLanternStageBackdrop,
+  drawLanternStaticBackdrop,
+  drawLanternDynamic,
+  drawLanternCameo,
+  drawLanternWorkshopBackdrop,
+  drawLanternWorkshopStatic,
+  drawLanternWorkshopDynamic,
+} from './tables/lantern-draw.js';
 import { t, formatScore } from './i18n.js';
 
 export const MINI_BOARD_RENDERERS = Object.freeze({
@@ -142,6 +157,11 @@ export const MINI_BOARD_RENDERERS = Object.freeze({
     drawStatic: drawAtlasOrreryStatic,
     drawBumperBody: drawAtlasOrreryBumperBody,
     drawDynamic: drawAtlasOrreryDynamic,
+  }),
+  'lantern:workshop': Object.freeze({
+    drawBackdrop: drawLanternWorkshopBackdrop,
+    drawStatic: drawLanternWorkshopStatic,
+    drawDynamic: drawLanternWorkshopDynamic,
   }),
 });
 
@@ -196,6 +216,16 @@ export const STAGE_TABLE_CONFIG = Object.freeze({
     scaleDuration: 0.4,
     drawBackdrop: drawAtlasStageBackdrop,
     drawCameo: drawAtlasCameo,
+  }),
+  lantern: Object.freeze({
+    urls: LANTERN_STAGE_BGS,
+    charUrls: LANTERN_CHAR_PORTRAITS,
+    spriteUrls: LANTERN_SPRITES,
+    getStage: (game) => getLanternBackgroundStage(game.missions),
+    getTargetScale: () => 1.0,
+    scaleDuration: 0.4,
+    drawBackdrop: drawLanternStageBackdrop,
+    drawCameo: drawLanternCameo,
   }),
 });
 
@@ -1233,6 +1263,14 @@ export function createRenderer(canvas) {
       sctx.fillRect(0, 0, W, H);
       sctx.restore();
       drawEightyStaticBackdrop(sctx, def, imgRec, true);
+    } else if (def.id === 'lantern') {
+      // Punch clean transparent window so the cross-fading river stage backgrounds composite underneath
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
+      drawLanternStaticBackdrop(sctx, def);
     } else if (def.id === 'atlas') {
       // Punch clean transparent window inside playfieldClipPath so the cross-fading observatory stage backgrounds composite underneath!
       sctx.save();
@@ -2686,38 +2724,8 @@ export function createRenderer(canvas) {
     }
 
     if (def.id === 'lantern') {
-      // Backboard paper lanterns (3 lanterns showing lock progress!)
-      for (let i = 0; i < def.lanterns.length; i++) {
-        const pos = def.lanterns[i];
-        const lit = ts.multiball || i < ts.lanternsLit;
-        if (lit) {
-          g.drawImage(lanternGlowSprite, pos.x - 34, pos.y - 34, 68, 68);
-        }
-        g.beginPath();
-        g.ellipse(pos.x, pos.y, 12, 15, 0, 0, Math.PI * 2);
-        g.fillStyle = lit ? pal.bumperB : '#24354e';
-        g.fill();
-        g.strokeStyle = lit ? pal.warmGlow : pal.wall;
-        g.lineWidth = 2;
-        g.stroke();
-        g.fillStyle = pal.wood;
-        g.fillRect(pos.x - 6, pos.y - 17, 12, 3);
-        g.fillRect(pos.x - 5, pos.y + 14, 10, 3);
-      }
-
-      // 3 subtle lock-progress pips crowning the centre lantern medallion
-      for (let i = 0; i < 3; i++) {
-        const px = XC - 24 + i * 24;
-        const py = 524;
-        const lit = ts.multiball || i < ts.lanternsLit;
-        g.beginPath();
-        g.arc(px, py, 5.2, 0, Math.PI * 2);
-        g.fillStyle = lit ? pal.warmGlow : 'rgba(255, 255, 255, 0.14)';
-        g.fill();
-        g.strokeStyle = lit ? pal.accent : 'rgba(240, 207, 150, 0.35)';
-        g.lineWidth = 1.4;
-        g.stroke();
-      }
+      const tableSprites = ensureTableSprites('lantern');
+      drawLanternDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis, lang, t);
     } else if (def.id === 'tide') {
       // Visible gentle Current flow field clipped strictly to the playfield arch path (never leaks into bezel!)
       const dir = ts.currentDir;
