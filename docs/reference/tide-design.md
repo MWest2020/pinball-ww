@@ -40,10 +40,11 @@ the Tide; at High Tide the Kelp Spiral collects the growing Tide Jackpot. The lo
 - **Okto's clam** is a round target (r 13) high in the open upper-right pocket, right of the Kelp Spiral and inside
   the right orbit: (404, 192). It sits above the main upper-right flow (the first position, (392, 226) r 15, cost rank
   progress in the bot runs), clear of the kelp-arch posts and the right-orbit ball path; no launch strength touches it.
-- **Three knocks light the grotto** (one more per later visit, max 5; no knocks count for 20 s of play after a visit).
-  A knock is a hit on the clam, or a Current flip ("the current knocks too"), so the top lanes feed it. The knock pips
-  sit under the clam with a pulsing insert ring and an arrow; once lit, the clam glows warm, Okto peeks out and the
-  Tide Pool shows "ENTER THE GROTTO" with a ring and an arrow.
+- **Knocks light the grotto:** 4 for the first visit, then 2 more per visit (max 8); no knocks count for 60 s of play
+  after a visit. A direct hit on the clam knocks twice and grows the Tide Jackpot by 100; a Current flip knocks once
+  ("the current knocks too"), so the top lanes feed it. The knock pips sit under the clam with a pulsing insert ring and
+  an arrow; once lit, the clam glows warm, Okto peeks out and the Tide Pool shows "ENTER THE GROTTO" with a ring and an
+  arrow. (Fix pass after the independent check: the grotto had taken 15-33% of play time.)
 - **Enter at the Tide Pool** (the table's easy right-flipper shot). During the finale the generic mechanism defers the
   entry to the next ramp or scoop after the finale; a drain clears the deferral but keeps the grotto lit.
 - A ball that comes to rest on the clam's crown (gravity against the current) is rolled off after 0.12 s. The grid
@@ -54,11 +55,14 @@ the Tide; at High Tide the Kelp Spiral collects the growing Tide Jackpot. The lo
 
 ## Second board: Okto's Pearl Grotto
 Generic mini-board (`TIDE_TABLE.miniBoards.grotto`), Tide's exact lower flippers, no outlanes, own background
-(mini-tide-grotto.webp). Goal: **any 3 of 4 tasks in 38 s**, award 3000 + Tide Jackpot +300. Grotto scoring is
+(mini-tide-grotto.webp). Goal: **any 2 of 4 tasks on the first visit, 3 of 4 on later visits, in 38 s**; award
+3000 + Tide Jackpot +300. During the first 10 s of a visit Okto catches a draining ball and sends it back in from the
+top ("Okto catches you"). Grotto scoring is
 about 2.5x the first build so a visit does not cost score per minute (calm bot: 267 pts/s inside, main board ~400).
 - **Collect the pearls:** the pearl clam saucer at the top centre between two rock posts (one capture).
 - **Wake the anemones:** two sleepy anemone bumpers on the right rock shelf, 3 hits.
-- **Guide the shoal:** three fish drop targets flush along the left rock wall (drawn as fish: body, forked tail, eye);
+- **Guide the shoal:** three fish drop targets flush along the left rock wall (drawn with the round-11a fish sprite,
+  swimming into the board);
   2 drops complete the task, all 3 clear the bank for a bonus.
 - **Find Pim's lost shell:** one steep angled stand-up target left of centre.
 - Exit 'complete' (3 of 4), 'timer' or 'drain'; the ball returns down the left inlane like the Kelp Spiral's own
@@ -80,15 +84,15 @@ about 2.5x the first build so a visit does not cost score per minute (calm bot: 
 | Finale start | Tamar: Here it comes, Pim. The Spring Tide Bloom. |
 | Finale won (all three) | Tamar: Look, Pim. The whole garden is glowing. |
 | Finale without a jackpot | Tamar: The bloom will come again with the next tide. |
-| Occasional (max 1 per 14 s, only when nothing else shows) | clam knock (Okto), Current flip (Pim), Tide Jackpot (Tamar) |
+| Occasional (max 1 per 14 s, only when nothing else shows) | clam knock (Okto), Current flip (Pim), Tide Jackpot (Tamar); High Tide, grotto lit and grotto enter after their first time |
 
 Story moments are detected in the table step from the mission state (no table code in game.js).
 
 ## On-board characters (non-collidable, under the ball)
 - **Tamar** glides slowly along the top edge (y 116, above the lane guides, under the launch arc), turning smoothly.
-- **Pim** rides the current just above the clam, facing the way the current flows (sprite optional).
-- **Okto** peeks beside the clam when the grotto is lit, and sits by the pearl clam in the grotto (sprite optional;
-  the grotto falls back to his oval portrait).
+- **Pim** rides the current next to the clam, facing the way the current flows.
+- **Okto** peeks beside the clam when the grotto is lit, and sits by the pearl clam in the grotto.
+- Until their sprites land (a later art PR) Pim and Okto are drawn as small oval portraits.
 Reduced motion: no glide, bob or sway.
 
 ## Tests
