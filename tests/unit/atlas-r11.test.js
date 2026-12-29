@@ -203,7 +203,9 @@ test('R11 Atlas #1: six story stages (rank 1..5 + finale), stage-bg cache path, 
 
   // 2. All 14 art files exist (stage images are 756x1344) and are precached; cache name bumped for this round
   const swSrc = fs.readFileSync(new URL('sw.js', ROOT), 'utf8');
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'pinball-ww-v23-atlas'/);
+  // bumped past the round-10 name (v22*); later rounds bump it again, so only the version floor is pinned
+  const cacheVer = Number((swSrc.match(/CACHE_NAME\s*=\s*'pinball-ww-v(\d+)/) || [])[1]);
+  assert.ok(cacheVer >= 23, `CACHE_NAME must be bumped for round 11 (got v${cacheVer})`);
   assert.ok(swSrc.includes("'./js/tables/atlas-draw.js'"), 'atlas-draw.js must be a core asset');
   const art = [
     ...ATLAS_STAGE_BGS,
