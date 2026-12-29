@@ -37,21 +37,25 @@ upper playfield, shown by small reef fish swimming with it (round 11a). Orbits, 
 the Tide; at High Tide the Kelp Spiral collects the growing Tide Jackpot. The lower third is untouched.
 
 ## Top side: knock on Okto's clam
-- **Okto's clam** is a round target (r 15) in the open upper-right pocket, right of the Kelp Spiral and inside the
-  right orbit: (392, 226). It is >= 44 u clear of the kelp-arch posts and of the right-orbit ball path, and no launch
-  strength touches it.
-- **Three knocks light the grotto.** A knock is a hit on the clam, or a Current flip ("the current knocks too"), so the
-  top lanes feed it. Three knock pips sit under the clam with a pulsing insert ring and an arrow; once lit, the clam
-  glows warm, Okto peeks out and the Tide Pool shows "ENTER THE GROTTO" with a ring and an arrow.
+- **Okto's clam** is a round target (r 13) high in the open upper-right pocket, right of the Kelp Spiral and inside
+  the right orbit: (404, 192). It sits above the main upper-right flow (the first position, (392, 226) r 15, cost rank
+  progress in the bot runs), clear of the kelp-arch posts and the right-orbit ball path; no launch strength touches it.
+- **Three knocks light the grotto** (one more per later visit, max 5; no knocks count for 20 s of play after a visit).
+  A knock is a hit on the clam, or a Current flip ("the current knocks too"), so the top lanes feed it. The knock pips
+  sit under the clam with a pulsing insert ring and an arrow; once lit, the clam glows warm, Okto peeks out and the
+  Tide Pool shows "ENTER THE GROTTO" with a ring and an arrow.
 - **Enter at the Tide Pool** (the table's easy right-flipper shot). During the finale the generic mechanism defers the
   entry to the next ramp or scoop after the finale; a drain clears the deferral but keeps the grotto lit.
-- A ball that comes to rest on the clam's crown (gravity against the current) is rolled off after 0.12 s.
+- A ball that comes to rest on the clam's crown (gravity against the current) is rolled off after 0.12 s. The grid
+  drops also found an older rest spot (on main too): the kelp-arch end post (324, 236) next to the right lane guide
+  while the current flows left; a ball resting there is rolled off to the right after 0.15 s.
 - **Rank tie-in:** completing the grotto spots one step of the active rank (a lane, a Current flip, the Kelp Spiral,
   the missing orbit side, a coral target). Every rank stays completable the normal way.
 
 ## Second board: Okto's Pearl Grotto
 Generic mini-board (`TIDE_TABLE.miniBoards.grotto`), Tide's exact lower flippers, no outlanes, own background
-(mini-tide-grotto.webp). Goal: **any 3 of 4 tasks in 38 s**, award 1800 + Tide Jackpot +300.
+(mini-tide-grotto.webp). Goal: **any 3 of 4 tasks in 38 s**, award 3000 + Tide Jackpot +300. Grotto scoring is
+about 2.5x the first build so a visit does not cost score per minute (calm bot: 267 pts/s inside, main board ~400).
 - **Collect the pearls:** the pearl clam saucer at the top centre between two rock posts (one capture).
 - **Wake the anemones:** two sleepy anemone bumpers on the right rock shelf, 3 hits.
 - **Guide the shoal:** three fish drop targets flush along the left rock wall (drawn as fish: body, forked tail, eye);
