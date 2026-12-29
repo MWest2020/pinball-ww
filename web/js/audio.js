@@ -148,7 +148,10 @@ export const MECH_LEVEL = 1.0;
 // Music bus about -23 dB under the effects bus, and music voices are softer than effect voices.
 // Rendered offline in Chromium: the music sits about -18 dB (RMS) / -22 dB (peak) under one chime.
 export const MUSIC_LEVEL = 0.07;
-export const MAX_VOICES = 40; // simultaneous effect + mechanical voices (music has its own few)
+export const MAX_VOICES = 44; // simultaneous effect + mechanical voices (music has its own few)
+// Mechanical voices may use at most this many slots, so at least 14 stay free for jackpots and
+// fanfares in a busy multiball. Effects may use any slot.
+export const MECH_VOICES = 30;
 const LAYER = 0.6; // melodic table-voice layer on hits, under the mechanical layer
 const PAD_PEAK = 0.06;
 const BASS_PEAK = 0.07;
@@ -312,28 +315,31 @@ export function createAudio(initialEnabled = true, opts = {}) {
         data[i] = Math.random() * 2 - 1;
       }
 
-      // One persistent rolling-ball rumble: looped brown-ish noise -> lowpass -> gain (follows speed)
-      const rlen = Math.floor(ctx.sampleRate * 2);
-      rollBuf = ctx.createBuffer(1, rlen, ctx.sampleRate);
-      const rd = rollBuf.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < rlen; i++) {
-        last = (last + 0.04 * (Math.random() * 2 - 1)) / 1.04;
-        rd[i] = last * 3.2;
+      // One persistent rolling-ball rumble: looped brown-ish noise -> lowpass -> gain (follows speed).
+      // Skipped where buffer sources are missing (updateRolling/silenceRolling then do nothing).
+      if (typeof ctx.createBufferSource === 'function') {
+        const rlen = Math.floor(ctx.sampleRate * 2);
+        rollBuf = ctx.createBuffer(1, rlen, ctx.sampleRate);
+        const rd = rollBuf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < rlen; i++) {
+          last = (last + 0.04 * (Math.random() * 2 - 1)) / 1.04;
+          rd[i] = last * 3.2;
+        }
+        rollSrc = ctx.createBufferSource();
+        rollSrc.buffer = rollBuf;
+        rollSrc.loop = true;
+        rollFlt = ctx.createBiquadFilter();
+        rollFlt.type = 'lowpass';
+        rollFlt.frequency.value = 260;
+        rollFlt.Q.value = 0.9;
+        rollGain = ctx.createGain();
+        rollGain.gain.value = 0;
+        rollSrc.connect(rollFlt);
+        rollFlt.connect(rollGain);
+        rollGain.connect(mechBus);
+        rollSrc.start(0);
       }
-      rollSrc = ctx.createBufferSource();
-      rollSrc.buffer = rollBuf;
-      rollSrc.loop = true;
-      rollFlt = ctx.createBiquadFilter();
-      rollFlt.type = 'lowpass';
-      rollFlt.frequency.value = 260;
-      rollFlt.Q.value = 0.9;
-      rollGain = ctx.createGain();
-      rollGain.gain.value = 0;
-      rollSrc.connect(rollFlt);
-      rollFlt.connect(rollGain);
-      rollGain.connect(mechBus);
-      rollSrc.start(0);
     }
     if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
       const p = ctx.resume();
@@ -342,11 +348,22 @@ export function createAudio(initialEnabled = true, opts = {}) {
     return ctx;
   }
 
-  function claimVoice(now, end) {
-    for (let i = 0; i < MAX_VOICES; i++) {
-      if (voiceEnds[i] <= now) {
-        voiceEnds[i] = end;
-        return true;
+  function claimVoice(now, end, bus) {
+    if (bus === mechBus) {
+      // mechanical: low slots only
+      for (let i = 0; i < MECH_VOICES; i++) {
+        if (voiceEnds[i] <= now) {
+          voiceEnds[i] = end;
+          return true;
+        }
+      }
+    } else {
+      // effects: from the top down, so the reserved slots are used first
+      for (let i = MAX_VOICES - 1; i >= 0; i--) {
+        if (voiceEnds[i] <= now) {
+          voiceEnds[i] = end;
+          return true;
+        }
       }
     }
     stats.skipped++;
@@ -381,9 +398,23 @@ export function createAudio(initialEnabled = true, opts = {}) {
     if (master && ctx) {
       setParam(master.gain, enabled ? MASTER_LEVEL : 0.0001, ctx.currentTime, 0.02);
     }
-    if (enabled && unlocked) ensureContext();
-    if (!enabled) silenceRolling();
+    if (!enabled) {
+      silenceRolling();
+      syncMusic();
+      // Sound off: suspend so the echo loop and the rolling source stop running
+      suspendContext();
+      return;
+    }
+    // Sound on: resume now only when a game is in play (otherwise the next sound resumes it)
+    if (unlocked && playing && !hidden) ensureContext();
     syncMusic();
+  }
+
+  function suspendContext() {
+    if (ctx && ctx.state !== 'suspended' && typeof ctx.suspend === 'function') {
+      const p = ctx.suspend();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
   }
 
   function applyFxBus() {
@@ -425,10 +456,7 @@ export function createAudio(initialEnabled = true, opts = {}) {
     if (hidden) {
       stopMusic();
       silenceRolling();
-      if (ctx && ctx.state !== 'suspended' && typeof ctx.suspend === 'function') {
-        const p = ctx.suspend();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      }
+      suspendContext();
       return;
     }
     // Back in view: resume only when a game is actually in play
@@ -442,7 +470,7 @@ export function createAudio(initialEnabled = true, opts = {}) {
     if (!c) return;
     const dest = bus || fxBus;
     const now = c.currentTime + delay;
-    if (!claimVoice(c.currentTime, now + dur + 0.02)) return;
+    if (!claimVoice(c.currentTime, now + dur + 0.02, dest)) return;
     const osc = c.createOscillator();
     const g = c.createGain();
     osc.type = type;
@@ -464,10 +492,10 @@ export function createAudio(initialEnabled = true, opts = {}) {
   function noiseVoice(dur, filterFreq, endFreq, q, gain, delay, bus, type, attack) {
     if (!enabled || !unlocked) return;
     const c = ensureContext();
-    if (!c || !noiseBuf) return;
+    if (!c || !noiseBuf || typeof c.createBufferSource !== 'function') return;
     const dest = bus || fxBus;
     const now = c.currentTime + delay;
-    if (!claimVoice(c.currentTime, now + dur + 0.02)) return;
+    if (!claimVoice(c.currentTime, now + dur + 0.02, dest)) return;
     const src = c.createBufferSource();
     src.buffer = noiseBuf;
     const flt = c.createBiquadFilter();

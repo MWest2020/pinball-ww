@@ -100,6 +100,7 @@ const els = {
   settingsEffectsLabel: $('settings-effects-label'),
   btnEffectsOn: $('btn-effects-on'),
   btnEffectsOff: $('btn-effects-off'),
+  settingsMechRow: $('settings-mech-row'),
   settingsMechLabel: $('settings-mech-label'),
   settingsMechHint: $('settings-mech-hint'),
   btnMechOn: $('btn-mech-on'),
@@ -273,7 +274,9 @@ function syncSettingsUI() {
   const lang = settings.lang;
   els.btnSoundOn.classList.toggle('is-active', settings.sound);
   els.btnSoundOff.classList.toggle('is-active', !settings.sound);
-  // Mechanical only shows Music and Effects as off and disabled; their own values are kept
+  // Mechanical only shows Music and Effects as off and disabled; their own values are kept.
+  // Sound off overrides everything: all three sub-rows are disabled (their values are kept).
+  const soundOff = !settings.sound;
   const mech = !!settings.mechOnly;
   const musicShown = !mech && settings.music;
   const effectsShown = !mech && settings.effects;
@@ -282,13 +285,16 @@ function syncSettingsUI() {
   els.btnEffectsOn.classList.toggle('is-active', effectsShown);
   els.btnEffectsOff.classList.toggle('is-active', !effectsShown);
   for (const btn of [els.btnMusicOn, els.btnMusicOff, els.btnEffectsOn, els.btnEffectsOff]) {
-    btn.disabled = mech;
+    btn.disabled = mech || soundOff;
     btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
   }
-  els.settingsMusicRow.classList.toggle('is-disabled', mech);
-  els.settingsEffectsRow.classList.toggle('is-disabled', mech);
+  els.settingsMusicRow.classList.toggle('is-disabled', mech || soundOff);
+  els.settingsEffectsRow.classList.toggle('is-disabled', mech || soundOff);
+  els.settingsMechRow.classList.toggle('is-disabled', soundOff);
   els.btnMechOn.classList.toggle('is-active', mech);
   els.btnMechOff.classList.toggle('is-active', !mech);
+  els.btnMechOn.disabled = soundOff;
+  els.btnMechOff.disabled = soundOff;
   els.btnMechOn.setAttribute('aria-pressed', String(mech));
   els.btnMechOff.setAttribute('aria-pressed', String(!mech));
   if (els.settingsVibrationRow) {
@@ -671,6 +677,7 @@ function openModal(name, returnTo = null) {
   activeModal = name;
   modalReturnTo = returnTo;
   paused = screen === 'game';
+  audio.setPlaying(false); // music + rolling stop at once (the frame loop may not run while hidden)
   input.clearAll();
   haptics.stop();
 
@@ -1128,6 +1135,7 @@ window.addEventListener('pagehide', saveCalmBest);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveCalmBest();
   // Suspend audio while hidden; on return it resumes only once a game is in play again
+  if (document.hidden) audio.setPlaying(false);
   audio.setHidden(document.hidden);
 });
 if (typeof ResizeObserver !== 'undefined' && els.playArea) {
@@ -1287,6 +1295,7 @@ if (nativeApp && typeof nativeApp.addListener === 'function') {
   nativeApp.addListener('pause', () => {
     saveCalmBest();
     if (screen === 'game' && game && game.phase !== 'gameover' && !activeModal) openModal('pause');
+    audio.setPlaying(false);
     audio.setHidden(true);
   });
   nativeApp.addListener('resume', () => {

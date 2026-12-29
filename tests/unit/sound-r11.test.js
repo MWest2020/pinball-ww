@@ -10,6 +10,7 @@ import {
   MUSIC_LEVEL,
   FX_LEVEL,
   MAX_VOICES,
+  MECH_VOICES,
 } from '../../web/js/audio.js';
 import { loadSettings, saveSettings } from '../../web/js/storage.js';
 
@@ -551,6 +552,103 @@ test('rolling rumble follows ball speed and goes quiet when not playing', () => 
   const b = { vx: 0, vy: 0 };
   for (let i = 0; i < 4; i++) audio.updateRolling({ balls: [b], plungerBall: b });
   assert.equal(g.gain.target, 0);
+});
+
+test('older fake AudioContexts without createBufferSource / suspend / setTargetAtTime are tolerated', () => {
+  let oscStarts = 0;
+  class MinimalAC {
+    constructor() {
+      this.currentTime = 0;
+      this.sampleRate = 44100;
+      this.state = 'running';
+      this.destination = {};
+    }
+    createGain() {
+      return {
+        gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+      };
+    }
+    createBiquadFilter() {
+      return {
+        type: 'lowpass',
+        frequency: { value: 1000, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} },
+        Q: { value: 1 },
+        connect() {},
+      };
+    }
+    createBuffer(ch, len) {
+      return { getChannelData: () => new Float32Array(len) };
+    }
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: { value: 440, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        start() {
+          oscStarts++;
+        },
+        stop() {},
+      };
+    }
+  }
+  const timers = makeTimers();
+  withWindow(MinimalAC, () => {
+    const a = createAudio(true, { nav: null, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout });
+    a.unlock();
+    a.handleEvents([...MECH_EVENTS, ...FX_ONLY_EVENTS]);
+    assert.ok(oscStarts > 0);
+    a.setPlaying(true);
+    timers.runPending();
+    for (let i = 0; i < 8; i++) a.updateRolling({ balls: [{ vx: 800, vy: 0 }] });
+    a.setEnabled(false);
+    a.setEnabled(true);
+    a.setHidden(true);
+    a.setHidden(false);
+    a.setPlaying(false);
+  });
+});
+
+test('busy multiball: mechanical voices cannot take the slots reserved for jackpots and fanfares', () => {
+  const { audio, ac, FakeAC } = setup({ music: false });
+  const buses = busesOf(ac);
+  const burst = [];
+  for (let i = 0; i < 80; i++) burst.push({ kind: 'wall', v: 1500 }, { kind: 'flip' }, { kind: 'clack' });
+  withWindow(FakeAC, () => {
+    for (let i = 0; i < 10; i++) audio.handleEvents(burst.slice(i * 24, i * 24 + 24));
+  });
+  assert.ok(audio.getStats().mech <= MECH_VOICES, 'mechanical voices stay inside their share');
+  const from = ac.sources.length;
+  withWindow(FakeAC, () => audio.handleEvents([{ kind: 'jackpot' }, { kind: 'multiballStart' }]));
+  const fx = newSources(ac, from);
+  assert.ok(fx.length >= MAX_VOICES - MECH_VOICES, `jackpot + fanfare still play (${fx.length} voices)`);
+  assert.ok(fx.every((s) => busOf(s, buses) !== busOf(ac.nodes.find((n) => n.kind === 'noise' && n.loop), buses)));
+});
+
+test('master Sound off suspends the AudioContext; on again resumes only while a game is in play', () => {
+  const { audio, ac, FakeAC } = setup({ music: true });
+  withWindow(FakeAC, () => audio.setEnabled(false));
+  assert.equal(ac.state, 'suspended', 'sound off suspends the context (echo loop + rolling stop)');
+  const r0 = ac.resumeCalls;
+  withWindow(FakeAC, () => audio.setEnabled(true));
+  assert.equal(ac.resumeCalls, r0, 'no resume in the menu');
+  assert.equal(ac.state, 'suspended');
+  withWindow(FakeAC, () => audio.setPlaying(true));
+  assert.equal(ac.state, 'running', 'a game in play resumes it');
+  withWindow(FakeAC, () => audio.setEnabled(false));
+  withWindow(FakeAC, () => audio.setEnabled(true));
+  assert.equal(ac.state, 'running');
+  assert.equal(audio.isMusicRunning(), true);
+});
+
+test('main.js: any card (pause, settings, game over) and going to the background stop play audio at once', () => {
+  const src = readFileSync(new URL('../../web/js/main.js', import.meta.url), 'utf8');
+  assert.match(src, /function openModal\([^)]*\) \{[\s\S]*?audio\.setPlaying\(false\)[\s\S]*?\n\}/);
+  assert.match(src, /if \(document\.hidden\) audio\.setPlaying\(false\);\s*audio\.setHidden\(document\.hidden\)/);
+  assert.match(src, /addListener\('pause'[\s\S]*?audio\.setPlaying\(false\);\s*audio\.setHidden\(true\)/);
+  // Sound off disables the three sub-rows
+  assert.match(src, /btn\.disabled = mech \|\| soundOff/);
+  assert.match(src, /els\.btnMechOn\.disabled = soundOff/);
 });
 
 // ---------- settings ----------
