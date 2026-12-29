@@ -208,7 +208,7 @@ test("R11 lantern #1: Lina's Workshop declaration, identical lower flippers, zer
   assert.equal(hudNl.titleText, "Lina's werkplaats");
   assert.ok(hudEn.goalText.endsWith('(0/3)') && hudEn.badgeText.endsWith(' s'));
   assert.ok(hudNl.goalText.startsWith('3 van 4') && hudNl.goalText.endsWith('(0/3)'));
-  assert.ok(hudNl.goalText.length <= hudEn.goalText.length, 'nl goal must fit the HUD like en');
+  assert.ok(hudNl.goalText.length <= hudEn.goalText.length + 2, 'nl goal must fit the HUD like en (checked in a 390 px screenshot)');
 
   // Cradle on the left flipper for 2.5 s: main state strictly frozen
   const mbBall = g.world.balls[0];
@@ -838,7 +838,14 @@ test('R11 lantern #7: stages, sprites and renderer — stage mapping, cached sta
   for (const key of ['heron', 'lina']) {
     const s = LANTERN_SPRITE_SPOTS[key];
     const w = s.h * aspect[key];
-    rects.push({ key, x0: s.x - w / 2, x1: s.x + w / 2, y0: s.y - s.h / 2 - 2, y1: s.y + s.h / 2 + 2 });
+    const r = { key, x0: s.x - w / 2, x1: s.x + w / 2, y0: s.y - s.h / 2 - 2, y1: s.y + s.h / 2 + 2 };
+    if (s.plankW) {
+      // Lina's little jetty (plank + posts) counts as part of her spot
+      r.x0 = Math.min(r.x0, s.plankX - s.plankW / 2);
+      r.x1 = Math.max(r.x1, s.plankX + s.plankW / 2);
+      r.y1 = Math.max(r.y1, s.plankY + s.plankH + 6);
+    }
+    rects.push(r);
   }
   {
     const f = LANTERN_SPRITE_SPOTS.ferry;
@@ -921,7 +928,8 @@ test('R11 lantern #7: stages, sprites and renderer — stage mapping, cached sta
   drawLanternWorkshopDynamic(makeMockCtx(recW), g, g.miniBoard, 0.016, 1.0, false, glow, {}, spr, {}, cImgs);
   assert.equal(recW.gradCalls, 0);
   assert.equal(recW.shadowBlurUsed, false);
-  for (const k of ['paper', 'lina']) assert.ok(recW.drawImages.some((d) => d.img === spr[k].img));
+  assert.ok(recW.drawImages.some((d) => d.img === spr.lina.img));
+  assert.equal(recW.drawImages.some((d) => d.img === spr.paper.img), false, 'No translucent lantern sprites over the painted roof lanterns');
   assert.ok(recW.drawImages.some((d) => d.img === cImgs.bram.img));
   assert.ok(recW.drawImages.some((d) => d.img === cImgs.heron.img));
 

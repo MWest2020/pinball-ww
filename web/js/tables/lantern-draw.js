@@ -19,10 +19,11 @@ const SPR = { flipX: false, scaleY: 1, alpha: 1, rot: 0, shadow: true };
 // On-board story sprite spots (table units). Each spot is checked in tests to stay clear of every target,
 // saucer, bumper, ramp entrance and top lane.
 export const LANTERN_SPRITE_SPOTS = Object.freeze({
-  // The grey heron stands in the reeds just below the river targets (L1/L2 at x 32..40, y 392..486)
-  heron: Object.freeze({ x: 86, y: 530, h: 66 }),
-  // Lina holds up a lantern just above-left of the Lantern Saucer, below the Bridge Ramp crest rails
-  lina: Object.freeze({ x: 364, y: 405, h: 50 }),
+  // The grey heron stands in the reeds just below the river targets (L1/L2 at x 32..40, y 392..486), close to the bank
+  heron: Object.freeze({ x: 74, y: 530, h: 66 }),
+  // Lina holds up a lantern on a little mooring jetty above-left of the Lantern Saucer, below the Bridge Ramp
+  // crest rails; the jetty (plankW x plankH, top at plankY) is part of her spot for the clearance test
+  lina: Object.freeze({ x: 350, y: 401, h: 50, plankX: 350, plankY: 419, plankW: 34, plankH: 8 }),
   // Bram's ferry drifts along the very top of the river, above the lantern line
   ferry: Object.freeze({ y: 60, h: 32, xMin: 218, xMax: 292 }),
 });
@@ -32,16 +33,22 @@ const LINE_ROPE = Object.freeze({ x0: 140, y0: 86, x1: 368, y1: 86 });
 const PAPER_H = 38;
 
 const WORKSHOP_LAMPS = Object.freeze([
-  Object.freeze({ x: 186, y: 560, field: 'foldDone', sym: '◇' }),
-  Object.freeze({ x: 231, y: 552, field: 'paintDone', sym: '●' }),
-  Object.freeze({ x: 277, y: 552, field: 'candleDone', sym: '★' }),
-  Object.freeze({ x: 322, y: 560, field: 'hangDone', sym: '◎' }),
+  Object.freeze({ x: 186, y: 560, field: 'foldDone', icon: 'fold' }),
+  Object.freeze({ x: 231, y: 552, field: 'paintDone', icon: 'brush' }),
+  Object.freeze({ x: 277, y: 552, field: 'candleDone', icon: 'flame' }),
+  Object.freeze({ x: 322, y: 560, field: 'hangDone', icon: 'lantern' }),
 ]);
-const WORKSHOP_PAPERS = Object.freeze([
-  Object.freeze({ x: XC - 92, y: 132 }),
-  Object.freeze({ x: XC, y: 122 }),
-  Object.freeze({ x: XC + 92, y: 132 }),
+// Painted roof lanterns in mini-lantern-workshop.webp that glow as the lanterns are hung (no sprite on top)
+const WORKSHOP_ROOF_GLOWS = Object.freeze([
+  Object.freeze({ x: 147, y: 132 }),
+  Object.freeze({ x: 371, y: 132 }),
+  Object.freeze({ x: 434, y: 168 }),
 ]);
+// Per-integer label caches (zero per-frame string building)
+const SEC_LABELS = Object.freeze(Array.from({ length: 100 }, (_, i) => `${i}s`));
+const LINE_COUNTER_LABELS = Object.freeze(
+  Array.from({ length: 10 }, (_, need) => Object.freeze(Array.from({ length: need + 1 }, (_, have) => `${have}/${need}`))),
+);
 const PAINT_COLOURS = Object.freeze({ WP1: '#5f9fd8', WP2: '#e0745a' });
 const WORKSHOP_PORTRAIT_STYLE = Object.freeze({
   plateFill: '#1f2f4a',
@@ -252,7 +259,8 @@ function drawLanternLine(g, game, time, reducedMotion, pal, glow, sprites) {
     g.font = '800 10px system-ui, -apple-system, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(`${have}/${need}`, cx, cy + 0.5);
+    const row = LINE_COUNTER_LABELS[Math.min(9, need)];
+    g.fillText(row[Math.min(row.length - 1, have)], cx, cy + 0.5);
   }
 }
 
@@ -398,6 +406,25 @@ export function drawLanternDynamic(
     const lx = spots.lina.x - 6;
     const ly = spots.lina.y - spots.lina.h * 0.36 + bob;
     const lockGlow = ts.multiball ? 1 : Math.min(1, 0.3 + 0.22 * (ts.lanternsLit || 0));
+    // Little painted mooring jetty under Lina's feet (two posts and a plank) so she never stands on open water
+    const pk = spots.lina;
+    g.fillStyle = '#3a2618';
+    g.fillRect(pk.plankX - pk.plankW * 0.5 + 3, pk.plankY + pk.plankH - 1, 3, 6);
+    g.fillRect(pk.plankX + pk.plankW * 0.5 - 6, pk.plankY + pk.plankH - 1, 3, 6);
+    roundRect(g, pk.plankX - pk.plankW * 0.5, pk.plankY, pk.plankW, pk.plankH, 2);
+    g.fillStyle = pal.wood;
+    g.fill();
+    g.strokeStyle = pal.woodEdge;
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(pk.plankX - 5, pk.plankY + 1);
+    g.lineTo(pk.plankX - 5, pk.plankY + pk.plankH - 1);
+    g.moveTo(pk.plankX + 6, pk.plankY + 1);
+    g.lineTo(pk.plankX + 6, pk.plankY + pk.plankH - 1);
+    g.strokeStyle = 'rgba(20, 12, 8, 0.5)';
+    g.lineWidth = 0.9;
+    g.stroke();
     g.globalAlpha = lockGlow * 0.75;
     g.drawImage(glow.lantern, lx - 16, ly - 16, 32, 32);
     g.globalAlpha = 1;
@@ -435,31 +462,74 @@ export function drawLanternWorkshopBackdrop(g, def, fromImg, toImg, fadeAlpha = 
   g.fillRect(0, 0, W, H);
 }
 
-/** Static workshop accents: workbench edges behind the paper and paint targets, candle tray under the beam. */
+/** Static workshop accent: a soft candle tray under the roof beam (the painted benches stay uncovered). */
 export function drawLanternWorkshopStatic(g, def) {
   const pal = def.palette;
   g.save();
-  // Paper bench behind the fold targets (left)
-  roundRect(g, 28, 346, 40, 156, 8);
-  g.fillStyle = 'rgba(48, 32, 22, 0.62)';
-  g.fill();
-  g.strokeStyle = 'rgba(244, 181, 88, 0.5)';
-  g.lineWidth = 2;
-  g.stroke();
-  // Lantern-frame bench under the two bumpers (right)
-  roundRect(g, 352, 366, 76, 158, 10);
-  g.fillStyle = 'rgba(48, 32, 22, 0.62)';
-  g.fill();
-  g.stroke();
   // Candle tray under the roof beam
   g.beginPath();
-  g.arc(XC, 210, 36, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(38, 26, 18, 0.66)';
+  g.arc(XC, 210, 34, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(38, 26, 18, 0.32)';
   g.fill();
-  g.strokeStyle = pal.woodEdge;
-  g.lineWidth = 2;
+  g.strokeStyle = 'rgba(158, 107, 67, 0.6)';
+  g.lineWidth = 1.6;
   g.stroke();
   g.restore();
+}
+
+/** Small drawn task icons for the workshop lamps: folded paper, brush, flame, lantern (no glyph fonts). */
+function drawTaskIcon(g, icon, x, y, col) {
+  g.fillStyle = col;
+  g.strokeStyle = col;
+  g.lineWidth = 1.4;
+  if (icon === 'fold') {
+    // Paper sheet with a folded corner
+    g.beginPath();
+    g.moveTo(x - 6, y - 7);
+    g.lineTo(x + 2, y - 7);
+    g.lineTo(x + 6, y - 3);
+    g.lineTo(x + 6, y + 7);
+    g.lineTo(x - 6, y + 7);
+    g.closePath();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x + 2, y - 7);
+    g.lineTo(x + 2, y - 3);
+    g.lineTo(x + 6, y - 3);
+    g.stroke();
+  } else if (icon === 'brush') {
+    // Brush: handle and bristles
+    g.beginPath();
+    g.moveTo(x + 6, y - 7);
+    g.lineTo(x - 1, y + 1);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - 1, y + 1);
+    g.quadraticCurveTo(x - 7, y + 3, x - 6, y + 8);
+    g.quadraticCurveTo(x - 1, y + 7, x + 1, y + 3);
+    g.closePath();
+    g.fill();
+  } else if (icon === 'flame') {
+    // Candle flame (teardrop) over a short wick
+    g.beginPath();
+    g.moveTo(x, y - 8);
+    g.quadraticCurveTo(x + 6, y - 1, x + 3.5, y + 3);
+    g.quadraticCurveTo(x, y + 6, x - 3.5, y + 3);
+    g.quadraticCurveTo(x - 6, y - 1, x, y - 8);
+    g.fill();
+    g.fillRect(x - 0.7, y + 4, 1.4, 4);
+  } else {
+    // Paper lantern: round body with caps
+    g.beginPath();
+    g.ellipse(x, y + 1, 5.5, 6.2, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.fillRect(x - 3, y - 7, 6, 2);
+    g.fillRect(x - 3, y + 7, 6, 2);
+    g.beginPath();
+    g.moveTo(x, y - 7);
+    g.lineTo(x, y - 9.5);
+    g.stroke();
+  }
 }
 
 /** Per-frame workshop renderer: task lamps, countdown, hung lanterns, candle, paper and paint targets, cast. */
@@ -481,24 +551,14 @@ export function drawLanternWorkshopDynamic(
   const st = mini.state || {};
   const pulse = reducedMotion ? 0.8 : 0.52 + 0.4 * Math.sin(time * 5.0);
 
-  // 1. Three lanterns waiting under the roof beam: each lantern-frame bumper hit hangs one
-  for (let i = 0; i < WORKSHOP_PAPERS.length; i++) {
-    const p = WORKSHOP_PAPERS[i];
-    const lit = st.hangDone || i < (st.hangHits || 0);
-    if (lit) {
-      g.globalAlpha = 0.78;
-      g.drawImage(glow.lantern, p.x - 30, p.y - 30, 60, 60);
-      g.globalAlpha = 1;
-    }
-    SPR.flipX = false;
-    SPR.scaleY = 1;
-    SPR.rot = reducedMotion ? 0 : Math.sin(time * 1.1 + i * 2.1) * 0.05;
-    SPR.alpha = lit ? 1 : 0.4;
-    SPR.shadow = false;
-    drawSprite(g, sprites && sprites.paper, p.x, p.y, 30, SPR);
+  // 1. The painted roof lanterns light up one by one as the lantern frames are hit (Hang the lanterns)
+  for (let i = 0; i < WORKSHOP_ROOF_GLOWS.length; i++) {
+    const p = WORKSHOP_ROOF_GLOWS[i];
+    if (!(st.hangDone || i < (st.hangHits || 0))) continue;
+    g.globalAlpha = reducedMotion ? 0.85 : 0.7 + 0.15 * Math.sin(time * 2.2 + i);
+    g.drawImage(glow.lantern, p.x - 34, p.y - 34, 68, 68);
+    g.globalAlpha = 1;
   }
-  SPR.alpha = 1;
-  SPR.rot = 0;
 
   // 2. Four task lamps [Fold | Paint | Candle | Hang] (3 of 4 completes the workshop)
   for (let i = 0; i < WORKSHOP_LAMPS.length; i++) {
@@ -516,11 +576,7 @@ export function drawLanternWorkshopDynamic(
     g.strokeStyle = done ? pal.accent : 'rgba(244, 181, 88, 0.55)';
     g.lineWidth = 2;
     g.stroke();
-    g.fillStyle = done ? '#2a1a10' : 'rgba(253, 243, 220, 0.82)';
-    g.font = '800 12px system-ui, -apple-system, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(lm.sym, lm.x, lm.y + 0.5);
+    drawTaskIcon(g, lm.icon, lm.x, lm.y, done ? '#2a1a10' : 'rgba(253, 243, 220, 0.88)');
   }
 
   // 3. Countdown dial on the floorboards
@@ -545,7 +601,7 @@ export function drawLanternWorkshopDynamic(
     g.font = '800 16px system-ui, -apple-system, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(`${sec}s`, XC, 471);
+    g.fillText(SEC_LABELS[Math.min(99, sec)], XC, 471);
   }
 
   // 4. The candle saucer: a white candle that lights on capture
@@ -566,25 +622,41 @@ export function drawLanternWorkshopDynamic(
     g.strokeStyle = st.candleDone ? pal.warmGlow : pal.wallHighlight;
     g.lineWidth = 2.4;
     g.stroke();
-    // Candle stub drawn beside the cup so the opening stays visible
-    const cx = sc.x + sc.r + 14;
-    const cy = sc.y - 4;
-    roundRect(g, cx - 4, cy - 6, 8, 18, 2);
+    // Candle in a brass holder beside the cup (the opening stays visible), wick always shown
+    const cx = sc.x + sc.r + 15;
+    const cy = sc.y + 2;
+    g.beginPath();
+    g.ellipse(cx, cy + 8, 9, 3.6, 0, 0, Math.PI * 2);
+    g.fillStyle = '#b98a3e';
+    g.fill();
+    g.strokeStyle = '#6e4c22';
+    g.lineWidth = 1;
+    g.stroke();
+    roundRect(g, cx - 3.6, cy - 8, 7.2, 16, 1.8);
     g.fillStyle = '#f6ecd6';
     g.fill();
+    g.strokeStyle = 'rgba(120, 96, 64, 0.8)';
+    g.lineWidth = 0.9;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(cx, cy - 8);
+    g.lineTo(cx, cy - 12);
+    g.strokeStyle = '#2a1a10';
+    g.lineWidth = 1.2;
+    g.stroke();
     if (st.candleDone) {
       const flick = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(time * 11);
       g.globalAlpha = 0.9 * flick;
-      g.drawImage(glow.lantern, cx - 16, cy - 28, 32, 32);
+      g.drawImage(glow.lantern, cx - 16, cy - 32, 32, 32);
       g.globalAlpha = 1;
       g.beginPath();
-      g.ellipse(cx, cy - 11, 2.6, 4.6 * flick, 0, 0, Math.PI * 2);
+      g.ellipse(cx, cy - 16, 2.6, 4.6 * flick, 0, 0, Math.PI * 2);
       g.fillStyle = '#ffd37c';
       g.fill();
     }
   }
 
-  // 5. Fold the paper: three paper drop targets on the right bench
+  // 5. Fold the paper: three paper drop targets on the left bench
   for (let i = 0; i < geo.dropTargets.length; i++) {
     const dtg = geo.dropTargets[i];
     if (dtg.bank !== 'wsFold') continue;
@@ -632,42 +704,62 @@ export function drawLanternWorkshopDynamic(
     g.restore();
   }
 
-  // 6. Paint the panes: two paint-pot stand-ups on the left bench (colour fills in once painted)
+  // 6. Paint the panes: two angled stand-up window panes either side of the candle lane, each with its own
+  //    paint pot and brush; the pane fills with colour once painted
   for (let i = 0; i < geo.standTargets.length; i++) {
     const tg = geo.standTargets[i];
     if (tg.bank !== 'wsPaint') continue;
     const painted = tg.id === 'WP1' ? !!st.paintWP1 : !!st.paintWP2;
+    const colour = PAINT_COLOURS[tg.id] || pal.accent;
     const fl = (targetFlash && targetFlash[tg.id]) || 0;
     const mx = (tg.a[0] + tg.b[0]) * 0.5;
     const my = (tg.a[1] + tg.b[1]) * 0.5;
     const len = Math.hypot(tg.b[0] - tg.a[0], tg.b[1] - tg.a[1]);
     const ang = Math.atan2(tg.b[1] - tg.a[1], tg.b[0] - tg.a[0]);
     if (!painted || fl > 0.05) {
-      g.globalAlpha = Math.max(!painted ? pulse * 0.6 : 0.2, fl * 0.9);
+      g.globalAlpha = Math.max(!painted ? pulse * 0.55 : 0.2, fl * 0.9);
       g.drawImage(glow.warm, mx - 26, my - 26, 52, 52);
       g.globalAlpha = 1;
     }
+    // The pane: wooden frame, two glass halves (pale glass, or the paint colour once painted)
     g.save();
     g.translate(mx, my);
     g.rotate(ang);
-    roundRect(g, -len * 0.5, -8, len, 16, 4);
+    roundRect(g, -len * 0.5, -8, len, 16, 2.5);
     g.fillStyle = pal.wood;
     g.fill();
-    g.strokeStyle = painted || fl > 0.1 ? '#fff4dc' : pal.accent;
-    g.lineWidth = 1.8;
+    g.strokeStyle = painted || fl > 0.1 ? '#fff4dc' : pal.woodEdge;
+    g.lineWidth = 1.6;
     g.stroke();
-    roundRect(g, -len * 0.5 + 2.5, -5.5, len - 5, 11, 3);
-    g.fillStyle = 'rgba(253, 243, 220, 0.85)';
-    g.fill();
-    // Paint fills the pane once hit; before that only a stripe of the colour waits in the pot
-    g.fillStyle = PAINT_COLOURS[tg.id] || pal.accent;
-    if (painted) {
-      g.fill();
-    } else {
-      roundRect(g, -len * 0.5 + 2.5, -5.5, (len - 5) * 0.3, 11, 3);
-      g.fill();
-    }
+    g.fillStyle = painted ? colour : 'rgba(196, 222, 236, 0.75)';
+    g.fillRect(-len * 0.5 + 3, -5.5, len * 0.5 - 4.5, 11);
+    g.fillRect(1.5, -5.5, len * 0.5 - 4.5, 11);
     g.restore();
+    // Paint pot (round, filled with its colour) with a brush, just outside the pane toward the bench
+    const side = mx < XC ? -1 : 1;
+    const px = mx + side * 22;
+    const py = my - 14;
+    g.beginPath();
+    g.arc(px, py, 7, 0, Math.PI * 2);
+    g.fillStyle = '#5a4634';
+    g.fill();
+    g.strokeStyle = '#2a1a10';
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.beginPath();
+    g.arc(px, py, 4.8, 0, Math.PI * 2);
+    g.fillStyle = colour;
+    g.fill();
+    g.beginPath();
+    g.moveTo(px - side * 1, py);
+    g.lineTo(px + side * 9, py - 12);
+    g.strokeStyle = '#c89a5a';
+    g.lineWidth = 2;
+    g.stroke();
+    g.beginPath();
+    g.arc(px, py, 1.8, 0, Math.PI * 2);
+    g.fillStyle = '#2a1a10';
+    g.fill();
   }
 
   // 7. Lina at her workbench and Bram & the heron looking in

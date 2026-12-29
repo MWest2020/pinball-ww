@@ -510,7 +510,7 @@ function trackStoryProgress(game, ts) {
   } else if (ts.seenPhase === 'finale' && ms.phase !== 'finale') {
     const won = !!(ms.lastFinaleSummary && ms.lastFinaleSummary.jackpots > 0);
     enqueueLanternCameo(ts, {
-      char: 'lina',
+      char: won ? 'lina' : 'bram',
       chars: won ? ['lina', 'bram', 'heron'] : null,
       textKey: won ? 'cameo.lantern.finaleWon' : 'cameo.lantern.finaleEnd',
     });
