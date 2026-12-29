@@ -3,19 +3,37 @@
 // rose red, hedge green, soft gold. Zero film references; no letters or numbers on cards.
 
 import { W, H, XL, LANE_X, XC } from '../physics.js';
-import { drawApronCameo, drawSprite } from './common.js';
+import { drawApronCameo, drawOvalPortrait, drawSprite } from './common.js';
 import {
   LITTLE_DOOR,
   WHITE_RABBIT_IDS,
   CARD_GUARD_IDS,
+  HALL_CHASE_REQUIRED,
+  HALL_REPEAT_CHASE_REQUIRED,
+  HALL_DURATION_S,
+  R_SHRUNK,
+  R_NORMAL,
   isLittleDoorLit,
   getCheshireCatTreeAlpha,
 } from './alice.js';
 
-// Pre-allocated sprite option objects (zero per-frame allocations)
+// Pre-allocated sprite option objects & Hall of Doors lamp/portrait specs (zero per-frame allocations)
 const SPR_OPTS = { flipX: false, alpha: 1, rot: 0, shadow: true };
 const SPR_NO_SHADOW = Object.freeze({ shadow: false });
 const SPR_GUARD_OPTS = Object.freeze({ flipX: false, shadow: true });
+const HALL_LAMPS = Object.freeze([
+  Object.freeze({ x: 186, y: 546, field: 'keyDone', sym: '★' }),
+  Object.freeze({ x: 231, y: 540, field: 'doorsDone', sym: '◈' }),
+  Object.freeze({ x: 277, y: 540, field: 'sizeDone', sym: '◎' }),
+  Object.freeze({ x: 322, y: 546, field: 'doorDone', sym: '⊕' }),
+]);
+const HALL_PORTRAIT_STYLE = Object.freeze({
+  plateFill: '#f1e9d2',
+  outerStroke: '#242923',
+  bezelStroke: '#c89b44',
+  innerStroke: 'rgba(255, 252, 240, 0.72)',
+  monoFill: '#3f5f3e',
+});
 
 /** Pure arc-length helper for the pocket-watch size ring: Calm shows a full steady ring (no countdown sweep). */
 export function getAliceSizeRingArc(mode, frac) {
@@ -732,6 +750,56 @@ export function drawAliceBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
   g.stroke();
 }
 
+/** Draw top-side Rabbit Chase progress pips & "HALL OF DOORS" plaque above the top lanes (zero per-frame gradients/allocs). */
+export function drawAliceTopChaseCue(g, game, time, reducedMotion, pal, sprites, lang = 'en', translateFn = null) {
+  const ts = game.tableState;
+  if (!ts) return;
+  const pulse = reducedMotion ? 0.78 : 0.54 + 0.38 * Math.sin(time * 5.2);
+  const py = 114;
+
+  if (ts.hallLit) {
+    const plaqueText = translateFn ? translateFn(lang, 'hud.rabbitHoleOpen') : 'HALL OF DOORS';
+    const pw = 136;
+    const ph = 18;
+    g.globalAlpha = pulse * 0.86;
+    g.drawImage(sprites.warm, XC - 80, py - 18, 160, 36);
+    g.globalAlpha = 1;
+
+    roundRect(g, XC - pw * 0.5, py - ph * 0.5, pw, ph, 8);
+    g.fillStyle = '#2e442c';
+    g.fill();
+    g.strokeStyle = pal.accent;
+    g.lineWidth = 2.0;
+    g.stroke();
+
+    g.fillStyle = '#fff8e2';
+    g.font = '800 9.5px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(plaqueText, XC, py + 0.5);
+  } else {
+    const needed = (ts.hallEntries || 0) > 0 ? HALL_REPEAT_CHASE_REQUIRED : HALL_CHASE_REQUIRED;
+    const hits = ts.rabbitChase || 0;
+    const xStart = XC - (needed - 1) * 9.5;
+    for (let i = 0; i < needed; i++) {
+      const px = xStart + i * 19;
+      const lit = i < hits;
+      if (lit) {
+        g.globalAlpha = 0.74;
+        g.drawImage(sprites.warm, px - 12, py - 12, 24, 24);
+        g.globalAlpha = 1;
+      }
+      g.beginPath();
+      g.arc(px, py, 4.6, 0, Math.PI * 2);
+      g.fillStyle = lit ? pal.warmGlow : 'rgba(36, 41, 35, 0.42)';
+      g.fill();
+      g.strokeStyle = lit ? pal.accent : pal.ink;
+      g.lineWidth = 1.4;
+      g.stroke();
+    }
+  }
+}
+
 /** Draw all Alice-specific dynamic elements per frame (zero per-frame gradients or shadowBlur). */
 export function drawAliceDynamic(
   g,
@@ -743,6 +811,8 @@ export function drawAliceDynamic(
   targetFlash,
   tableSprites = null,
   visState = null,
+  lang = 'en',
+  translateFn = null,
 ) {
   const def = game.tableDef;
   const pal = def.palette;
@@ -750,6 +820,9 @@ export function drawAliceDynamic(
   const geo = game.world.geo;
   const ms = game.missions;
   const pulse = reducedMotion ? 0.72 : 0.52 + 0.38 * Math.sin(time * 4.5);
+
+  // 0a. Top-side Rabbit Chase progress pips / "HALL OF DOORS" plaque above the top lanes
+  drawAliceTopChaseCue(g, game, time, reducedMotion, pal, sprites, lang, translateFn);
 
   // 0. Illustrated Caterpillar on the mushroom crest (playfield art layer, under balls & ramps; physics unchanged!)
   drawSprite(g, tableSprites && tableSprites.caterpillar, def.mushroomCrest.x, def.mushroomCrest.y + 4, 98, null);
@@ -877,21 +950,27 @@ export function drawAliceDynamic(
     g.globalAlpha = 1;
   }
 
-  // Glowing lock / Super Jackpot ring on the Rabbit Hole
-  if (ts.lockLit || ts.superJackpotLit) {
+  // Glowing lock / Hall of Doors / Super Jackpot ring on the Rabbit Hole
+  if (ts.lockLit || ts.superJackpotLit || ts.hallLit) {
     g.globalAlpha = pulse;
     g.drawImage(sprites.warm, 158 - 34, 398 - 34, 68, 68);
     g.beginPath();
     g.arc(158, 398, 26 + (reducedMotion ? 0 : Math.sin(time * 6) * 2.5), 0, Math.PI * 2);
-    g.strokeStyle = ts.superJackpotLit ? pal.roseRed : pal.accent;
-    g.lineWidth = 3.2;
+    g.strokeStyle = ts.superJackpotLit ? pal.roseRed : ts.hallLit ? '#fff4d4' : pal.accent;
+    g.lineWidth = ts.hallLit ? 3.8 : 3.2;
     g.stroke();
     g.globalAlpha = 1;
   }
 
   // 4. Hopping White Rabbit stand-up target: rabbit-watch standing, rabbit-hop while moving between 3 positions
   const activeRabbitId = WHITE_RABBIT_IDS[ts.rabbitPos];
-  const rabbitTg = geo.standTargets.find((tg) => tg.id === activeRabbitId);
+  let rabbitTg = null;
+  for (let i = 0; i < geo.standTargets.length; i++) {
+    if (geo.standTargets[i].id === activeRabbitId) {
+      rabbitTg = geo.standTargets[i];
+      break;
+    }
+  }
   if (rabbitTg) {
     const mx = (rabbitTg.a[0] + rabbitTg.b[0]) * 0.5;
     const my = (rabbitTg.a[1] + rabbitTg.b[1]) * 0.5;
@@ -1114,6 +1193,364 @@ export function drawAliceCameo(g, game, lang, reducedMotion, charImages, transla
     innerStroke: 'rgba(255, 252, 240, 0.72)',
     monoFill: '#3f5f3e',
   });
+}
+
+/**
+ * Mini-board "The Hall of Doors" backdrop (drawn through the shared cached stageBgCanvas path!).
+ * Aligns mini-alice-hall.webp (756x1344) horizontally on XC = 254 and vertically at y0 = 56, dh = 948
+ * so the painted three-legged glass table sits directly under the Golden Key saucer (254, 196) and
+ * the painted side doors align cleanly with the left/right wall stand-up targets!
+ */
+export function drawAliceHallBackdrop(g, def, fromImg, toImg, fadeAlpha = 1) {
+  const alpha = Math.max(0, Math.min(1, fadeAlpha));
+  g.fillStyle = '#c8c5b2';
+  g.fillRect(0, 0, W, H);
+
+  const drawHallCover = (img, a) => {
+    if (!img) return;
+    const iw = img.naturalWidth || 756;
+    const ih = img.naturalHeight || 1344;
+    const scale = 948 / ih;
+    const dw = iw * scale;
+    const dh = ih * scale;
+    g.save();
+    g.globalAlpha = a;
+    g.drawImage(img, XC - dw * 0.5, 56, dw, dh);
+    g.restore();
+  };
+
+  if (fromImg && alpha < 0.999) {
+    drawHallCover(fromImg, 1);
+  }
+  if (toImg) {
+    drawHallCover(toImg, fromImg && alpha < 0.999 ? alpha : 1);
+  }
+
+  // Gentle parchment daylight veil so silver steel ball (r=10/14/17), sprites & lamps read crisply
+  g.fillStyle = 'rgba(220, 214, 192, 0.12)';
+  g.fillRect(0, 0, W, H);
+}
+
+/**
+ * Pre-rendered static storybook accents for "The Hall of Doors" layered over mini-alice-hall.webp
+ * (glass-table bezel, DRINK ME & EAT ME floor medallions, Little Door archway mat, top arch gold trim).
+ */
+export function drawAliceHallStatic(g, def) {
+  const pal = def.palette;
+  g.save();
+
+  // Glass-table antique gold halo around the top Golden Key saucer (254, 196)
+  g.beginPath();
+  g.arc(XC, 196, 36, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(245, 240, 224, 0.28)';
+  g.fill();
+  g.strokeStyle = 'rgba(184, 146, 70, 0.62)';
+  g.lineWidth = 2.0;
+  g.stroke();
+
+  // Floor medallion bezel for DRINK ME bottle rollover (144, 472)
+  g.beginPath();
+  g.arc(144, 472, 24, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(243, 236, 216, 0.76)';
+  g.fill();
+  g.strokeStyle = '#3f6a46';
+  g.lineWidth = 2.4;
+  g.stroke();
+
+  // Floor medallion bezel for EAT ME cake rollover (364, 472)
+  g.beginPath();
+  g.arc(364, 472, 24, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(248, 236, 224, 0.78)';
+  g.fill();
+  g.strokeStyle = pal.roseRed;
+  g.lineWidth = 2.4;
+  g.stroke();
+
+  // Little Door floor threshold mat at lower-centre (254, 618)
+  g.beginPath();
+  g.arc(XC, 618, 28, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(63, 95, 62, 0.28)';
+  g.fill();
+  g.strokeStyle = pal.accent;
+  g.lineWidth = 2.0;
+  g.stroke();
+
+  // Fine antique-gold hall roof trim curving inside the upper arch
+  g.beginPath();
+  g.arc(XC, 320, 214, Math.PI * 1.08, Math.PI * 1.92);
+  g.strokeStyle = 'rgba(184, 146, 70, 0.36)';
+  g.lineWidth = 2.8;
+  g.stroke();
+
+  g.restore();
+}
+
+/**
+ * Victorian brass-and-glass hall-lantern pop bumper for "The Hall of Doors" (zero gradients, zero shadowBlur).
+ */
+export function drawAliceHallBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
+  g.beginPath();
+  g.arc(cx, cy, rr, 0, Math.PI * 2);
+  g.fillStyle = fl > 0.2 ? pal.warmGlow : '#f5ecd4';
+  g.fill();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 2.0;
+  g.stroke();
+
+  g.beginPath();
+  g.arc(cx, cy, rr * 0.72, 0, Math.PI * 2);
+  g.fillStyle = fl > 0.22 ? '#fff8df' : '#d2a64c';
+  g.fill();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.2;
+  g.stroke();
+
+  g.beginPath();
+  g.arc(cx, cy, rr * 0.34, 0, Math.PI * 2);
+  g.fillStyle = fl > 0.15 ? '#ffffff' : '#fff4d4';
+  g.fill();
+  g.strokeStyle = pal.ink;
+  g.lineWidth = 1.0;
+  g.stroke();
+}
+
+/**
+ * Dynamic per-frame renderer for "The Hall of Doors" mini-board (zero per-frame allocations, zero gradients, zero shadowBlur).
+ */
+export function drawAliceHallDynamic(
+  g,
+  game,
+  mini,
+  dt,
+  time,
+  reducedMotion,
+  sprites,
+  targetFlash,
+  tableSprites = null,
+  visState = null,
+  charImages = null,
+) {
+  const pal = game.tableDef.palette;
+  const geo = game.world.geo;
+  const st = mini.state || {};
+  const pulse = reducedMotion ? 0.78 : 0.52 + 0.40 * Math.sin(time * 5.0);
+  const b0 = game.world.balls && game.world.balls[0];
+  const ballShrunk = !!(b0 && (b0.r || R_NORMAL) <= R_SHRUNK + 1.5);
+
+  // 1. Four central Hall objective lamps: [Key | Doors | Bottle & Cake | Little Door] (3 of 4 completes!)
+  for (let i = 0; i < HALL_LAMPS.length; i++) {
+    const lm = HALL_LAMPS[i];
+    const done = !!st[lm.field];
+    if (done) {
+      g.globalAlpha = 0.76;
+      g.drawImage(sprites.warm, lm.x - 22, lm.y - 22, 44, 44);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(lm.x, lm.y, 13.5, 0, Math.PI * 2);
+    g.fillStyle = done ? pal.warmGlow : 'rgba(36, 41, 35, 0.76)';
+    g.fill();
+    g.strokeStyle = done ? pal.accent : 'rgba(243, 232, 198, 0.60)';
+    g.lineWidth = 2.0;
+    g.stroke();
+
+    g.fillStyle = done ? '#242923' : '#f4ecd6';
+    g.font = '800 12px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(lm.sym, lm.x, lm.y + 0.5);
+  }
+
+  // 2. Compact pocket-watch countdown dial on the checkered hall floor (y = 386)
+  {
+    const frac = Math.max(0, Math.min(1, (mini.timeLeft || 0) / Math.max(1, mini.duration || HALL_DURATION_S)));
+    const sec = Math.max(1, Math.ceil(mini.timeLeft || 0));
+    const low = (mini.timeLeft || 0) <= 5;
+    g.beginPath();
+    g.arc(XC, 386, 29, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(36, 46, 34, 0.84)';
+    g.fill();
+    g.strokeStyle = 'rgba(200, 155, 68, 0.56)';
+    g.lineWidth = 4.0;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(XC, 386, 29, -Math.PI * 0.5, -Math.PI * 0.5 + frac * Math.PI * 2);
+    g.strokeStyle = low ? '#df5858' : '#f6d88c';
+    g.lineWidth = 4.0;
+    g.lineCap = 'round';
+    g.stroke();
+
+    g.fillStyle = low ? '#ffd0cc' : '#fff8e4';
+    g.font = '800 16px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(`${sec}s`, XC, 387);
+  }
+
+  // 3. Alice portrait & hurrying White Rabbit sprite along the hall margins (clear of shots & targets)
+  if (charImages) {
+    drawOvalPortrait(g, 'alice', 96, 614, 16, 20, charImages, HALL_PORTRAIT_STYLE);
+  }
+  {
+    const bob = reducedMotion ? 0 : Math.sin(time * 4.2) * 3.0;
+    SPR_OPTS.flipX = true;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = true;
+    drawSprite(
+      g,
+      tableSprites && (reducedMotion ? tableSprites.rabbitWatch : tableSprites.rabbitHop),
+      400,
+      246 + bob,
+      54,
+      SPR_OPTS,
+    );
+  }
+
+  // 4. Tiny Golden Key saucer on the three-legged glass table at top centre (254, 196)
+  const keyScoop = geo.scoops && geo.scoops[0];
+  if (keyScoop) {
+    if (!st.keyDone) {
+      g.globalAlpha = pulse * 0.86;
+      g.drawImage(sprites.warm, keyScoop.x - 40, keyScoop.y - 40, 80, 80);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(keyScoop.x, keyScoop.y, keyScoop.r + 3.5, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(244, 248, 246, 0.45)';
+    g.fill();
+    g.strokeStyle = st.keyDone ? pal.warmGlow : pal.accent;
+    g.lineWidth = 2.4;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(keyScoop.x, keyScoop.y, keyScoop.r, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(32, 46, 34, 0.72)';
+    g.fill();
+    g.strokeStyle = st.keyDone ? pal.warmGlow : '#fff5d4';
+    g.lineWidth = 1.8;
+    g.stroke();
+
+    SPR_OPTS.flipX = false;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = reducedMotion ? 0 : Math.sin(time * 2.2) * 0.08;
+    SPR_OPTS.shadow = true;
+    const drewKey = drawSprite(g, tableSprites && tableSprites.key, keyScoop.x, keyScoop.y, 44, SPR_OPTS);
+    if (!drewKey) {
+      g.strokeStyle = pal.accent;
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.arc(keyScoop.x, keyScoop.y, 10, 0, Math.PI * 2);
+      g.stroke();
+    }
+  }
+
+  // 5. DRINK ME bottle rollover (144, 472) & EAT ME cake rollover (364, 472)
+  if (!st.drinkHit || st.sizeMode === 'shrunk') {
+    g.globalAlpha = st.sizeMode === 'shrunk' ? 0.82 : pulse * 0.62;
+    g.drawImage(sprites.warm, 144 - 28, 472 - 28, 56, 56);
+    g.globalAlpha = 1;
+  }
+  drawSprite(g, tableSprites && tableSprites.bottle, 144, 472, 40, SPR_NO_SHADOW);
+  if (st.drinkHit) {
+    g.beginPath();
+    g.arc(144, 472, 24, 0, Math.PI * 2);
+    g.strokeStyle = '#3f6a46';
+    g.lineWidth = 3.0;
+    g.stroke();
+  }
+
+  if (!st.eatHit || st.sizeMode === 'grown') {
+    g.globalAlpha = st.sizeMode === 'grown' ? 0.82 : pulse * 0.62;
+    g.drawImage(sprites.warm, 364 - 28, 472 - 28, 56, 56);
+    g.globalAlpha = 1;
+  }
+  drawSprite(g, tableSprites && tableSprites.cake, 364, 472, 32, SPR_NO_SHADOW);
+  if (st.eatHit) {
+    g.beginPath();
+    g.arc(364, 472, 24, 0, Math.PI * 2);
+    g.strokeStyle = pal.roseRed;
+    g.lineWidth = 3.0;
+    g.stroke();
+  }
+
+  // 6. The Little Door archway rollover at lower-centre (254, 618)
+  {
+    const doorHot = !st.doorDone || ballShrunk;
+    if (doorHot) {
+      g.globalAlpha = (ballShrunk ? 0.90 : 0.66) * pulse;
+      g.drawImage(sprites.warm, XC - 38, 618 - 38, 76, 76);
+      g.globalAlpha = 1;
+    }
+    SPR_OPTS.flipX = false;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = true;
+    const drewDoor = drawSprite(g, tableSprites && tableSprites.door, XC, 618, 56, SPR_OPTS);
+    if (!drewDoor) {
+      g.beginPath();
+      g.arc(XC, 618, 18, 0, Math.PI * 2);
+      g.fillStyle = pal.accent;
+      g.fill();
+      g.strokeStyle = pal.ink;
+      g.lineWidth = 1.6;
+      g.stroke();
+    }
+    if (st.doorDone) {
+      g.beginPath();
+      g.arc(XC, 618, 28, 0, Math.PI * 2);
+      g.strokeStyle = pal.warmGlow;
+      g.lineWidth = 2.8;
+      g.stroke();
+    }
+  }
+
+  // 7. Four locked Hall doors along the left & right walls (stand-up targets)
+  const hitMap = st.doorTargetsHit || {};
+  for (let i = 0; i < geo.standTargets.length; i++) {
+    const tg = geo.standTargets[i];
+    if (tg.bank !== 'hallDoors') continue;
+    const hit = !!hitMap[tg.id];
+    const fl = (targetFlash && targetFlash[tg.id]) || 0;
+    const mx = (tg.a[0] + tg.b[0]) * 0.5;
+    const my = (tg.a[1] + tg.b[1]) * 0.5;
+    const dx = tg.b[0] - tg.a[0];
+    const dy = tg.b[1] - tg.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    const inward = mx < XC ? 1 : -1;
+
+    // Brass keyhole indicator insert beside each side door
+    const ix = mx + inward * 20;
+    if (hit || fl > 0.05) {
+      g.globalAlpha = Math.max(hit ? 0.72 : 0, fl * 0.90);
+      g.drawImage(sprites.warm, ix - 16, my - 16, 32, 32);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(ix, my, 6.8, 0, Math.PI * 2);
+    g.fillStyle = hit ? pal.warmGlow : 'rgba(36, 41, 35, 0.72)';
+    g.fill();
+    g.strokeStyle = pal.accent;
+    g.lineWidth = 1.4;
+    g.stroke();
+
+    // Door-panel stand-up target pad flush against the hall wall
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    roundRect(g, -len * 0.5, -7, len, 14, 3.5);
+    g.fillStyle = pal.wood;
+    g.fill();
+    g.strokeStyle = fl > 0.1 || hit ? '#fff7d4' : pal.accent;
+    g.lineWidth = 1.6;
+    g.stroke();
+    roundRect(g, -len * 0.5 + 2.5, -4.5, len - 5, 9, 2.2);
+    g.fillStyle = fl > 0.15 ? '#fff8df' : hit ? '#e8c470' : '#a87d48';
+    g.fill();
+    g.restore();
+  }
 }
 
 export { CARD_GUARD_IDS };

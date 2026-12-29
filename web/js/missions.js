@@ -15,7 +15,7 @@ function getAliceUpperPassSource(ev) {
 }
 
 function isAliceOrbitOrUpperShot(ev) {
-  return !!ev && (ev.kind === 'orbit' || getAliceUpperPassSource(ev) !== null);
+  return !!ev && (ev.kind === 'orbit' || ev.kind === 'lanesComplete' || getAliceUpperPassSource(ev) !== null);
 }
 
 export function cycleMultiplier(cycle = 1) {
@@ -283,6 +283,7 @@ export const TABLE_MISSIONS = Object.freeze({
             goalShots: Object.freeze(['rabbitHole', 'cheshireBranch']),
             match: (ev) =>
               (ev.kind === 'scoop' && ev.id === 'rabbitHole') ||
+              ev.kind === 'lanesComplete' ||
               getAliceUpperPassSource(ev) === 'cheshireBranch',
           }),
         ]),
@@ -387,6 +388,7 @@ export const TABLE_MISSIONS = Object.freeze({
       goalShots: Object.freeze(['mushroomShrink', 'mushroomGrow', 'cheshireBranch']),
       match: (ev) =>
         (ev.kind === 'ramp' && (ev.id === 'mushroomShrink' || ev.id === 'mushroomGrow')) ||
+        ev.kind === 'lanesComplete' ||
         getAliceUpperPassSource(ev) === 'cheshireBranch',
     }),
   }),
