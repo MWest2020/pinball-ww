@@ -1182,6 +1182,28 @@ if (params.has('test')) {
       if (res) updateHud();
       return res;
     },
+    // Test-only story jump for screenshots: rank 1..5 starts that rank, 6 starts the finale
+    setRank(n) {
+      if (!game || !game.missions) return null;
+      const ms = game.missions;
+      const def = getMissionDef(ms.tableId);
+      const k = Math.max(1, Math.min(def.ranks.length + 1, n | 0));
+      ms.progress = 0;
+      ms.hitKeys = [];
+      ms.comboTimer = null;
+      if (k > def.ranks.length) {
+        ms.phase = 'finale';
+        ms.rankIndex = def.ranks.length - 1;
+        ms.completedRanks = def.ranks.length;
+      } else {
+        ms.phase = 'active';
+        ms.rankIndex = k - 1;
+        ms.completedRanks = k - 1;
+        ms.target = def.ranks[k - 1].target;
+      }
+      updateHud();
+      return { phase: ms.phase, rankIndex: ms.rankIndex };
+    },
     stats() {
       const frames = [];
       const start = frameRingCount < FRAME_CAP ? 0 : frameRingWrite;

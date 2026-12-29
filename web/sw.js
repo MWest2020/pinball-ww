@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v23a';
+const CACHE_NAME = 'pinball-ww-v23-atlas';
 
 const CORE_ASSETS = [
   './',
@@ -25,6 +25,7 @@ const CORE_ASSETS = [
   './js/tables/lantern.js',
   './js/tables/tide.js',
   './js/tables/atlas.js',
+  './js/tables/atlas-draw.js',
   './js/tables/alice.js',
   './js/tables/alice-draw.js',
   './js/tables/moby.js',
@@ -111,6 +112,20 @@ const OPTIONAL_ART = [
   './img/eighty/mini-eighty-carriage.webp',
   './img/eighty/sprite-eighty-conductor.webp',
   './img/eighty/sprite-eighty-train-side.webp',
+  './img/atlas/bg-atlas-1-dusk.webp',
+  './img/atlas/bg-atlas-2-instruments.webp',
+  './img/atlas/bg-atlas-3-firststars.webp',
+  './img/atlas/bg-atlas-4-milkyway.webp',
+  './img/atlas/bg-atlas-5-comet.webp',
+  './img/atlas/bg-atlas-6-solstice.webp',
+  './img/atlas/char-elin.webp',
+  './img/atlas/char-joris.webp',
+  './img/atlas/char-nox.webp',
+  './img/atlas/sprite-atlas-owl.webp',
+  './img/atlas/sprite-atlas-comet.webp',
+  './img/atlas/sprite-atlas-planet.webp',
+  './img/atlas/sprite-atlas-elin.webp',
+  './img/atlas/mini-atlas-orrery.webp',
 ];
 
 self.addEventListener('install', (event) => {

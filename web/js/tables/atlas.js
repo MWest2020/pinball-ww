@@ -5,9 +5,96 @@
 // Constellation chart (5 orbits complete a Constellation for the growing Star Jackpot).
 // Unique layout: Upper-right top-lane block, ONE left hairpin Orrery Ramp + ONE short steep right
 // Comet Ramp, r~200 long orbit with brass spinner, and staggered side target banks.
+//
+// Story (round 11, our own characters): in an old hilltop observatory Professor Elin and her apprentice
+// Joris chart the stars through one long night, from dusk to the dawn of the Grand Solstice, while Nox the
+// little owl keeps watch from the dome. Ranks 1-5 + finale each show their own stage background.
+// Top side "Open the dome": lit top lanes and orbits wind the brass dome shutter (3 steps); a fully open dome
+// lights "Enter the Great Orrery" on the Orrery Ramp -> second board "The Great Orrery" (3 of 4 tasks).
 
-import { buildTableGeo, sampleCubic, sampleArc } from './common.js';
-import { STEP, ARCH } from '../physics.js';
+import {
+  buildTableGeo,
+  buildMiniBoardGeo,
+  sampleCubic,
+  sampleArc,
+  CAMEO_DURATION,
+  createCameoState,
+  enqueueCameo,
+  stepCameo,
+} from './common.js';
+import { STEP, ARCH, XC } from '../physics.js';
+
+export { CAMEO_DURATION };
+
+// 6 watercolour stage backgrounds: rank 1..5 -> stage 1..5, Grand Solstice finale -> stage 6
+export const ATLAS_STAGE_BGS = Object.freeze([
+  'img/atlas/bg-atlas-1-dusk.webp',
+  'img/atlas/bg-atlas-2-instruments.webp',
+  'img/atlas/bg-atlas-3-firststars.webp',
+  'img/atlas/bg-atlas-4-milkyway.webp',
+  'img/atlas/bg-atlas-5-comet.webp',
+  'img/atlas/bg-atlas-6-solstice.webp',
+]);
+
+// 3 story character oval portraits (transparent corners)
+export const ATLAS_CHAR_PORTRAITS = Object.freeze({
+  elin: 'img/atlas/char-elin.webp',
+  joris: 'img/atlas/char-joris.webp',
+  nox: 'img/atlas/char-nox.webp',
+});
+
+// 4 on-board sprites (all non-collidable, drawn under the ball)
+export const ATLAS_SPRITES = Object.freeze({
+  owl: 'img/atlas/sprite-atlas-owl.webp',
+  comet: 'img/atlas/sprite-atlas-comet.webp',
+  planet: 'img/atlas/sprite-atlas-planet.webp',
+  elin: 'img/atlas/sprite-atlas-elin.webp',
+});
+
+/** Map Star Atlas mission progression to one of the 6 stage backgrounds (0..5). */
+export function getAtlasBackgroundStage(missions) {
+  if (!missions) return 0;
+  if (missions.phase === 'finale') return 5;
+  return Math.max(0, Math.min(4, missions.rankIndex | 0));
+}
+
+// Top-side "Open the dome" -> "Enter the Great Orrery" constants
+export const DOME_WINDS_REQUIRED = 3; // 3 winds (lit top lanes / orbits) open the dome shutter
+export const DOME_WINDS_STEP = 2; // every later visit needs 2 more winds ...
+export const DOME_WINDS_MAX = 7; // ... up to 7
+export const ORRERY_REENTRY_COOL_S = 30; // real-play seconds after a visit before the shutter winds again
+export const ORRERY_HOLD = Object.freeze({ x: 120, y: 150 }); // top of the Orrery Ramp hairpin
+export const ORRERY_EXIT_KICK = Object.freeze({ x: 92, y: 690, vx: 0, vy: 320 }); // back down the Orrery Ramp into the left inlane
+
+// "The Great Orrery" second board
+export const ORRERY_DURATION_S = 36; // seconds to complete 3 of 4 tasks
+export const ORRERY_TASKS_REQUIRED = 3; // Planets, Clockwork, Sun, Comet
+export const ORRERY_PLANET_IDS = Object.freeze(['PL1', 'PL2', 'PL3']);
+export const ORRERY_PLANETS_TASK_HITS = 2; // 2 of the 3 planet drop targets set the planets
+export const ORRERY_CLOCKWORK_WINDS = 3; // 3 cog hits / upward spinner passes wind the clockwork
+export const ORRERY_COMET_ID = 'orreryComet';
+export const ORRERY_COMPLETE_BONUS = 4000;
+export const ORRERY_FEED = Object.freeze({ x: 118, y: 170, vx: 230, vy: 0 }); // clears the left sun post, rolls in over the top
+export const OCCASIONAL_CAMEO_COOL_S = 25; // rate limit for the occasional signature-moment lines
+
+/** Queue a Star Atlas story character cameo (one at a time, deduplicated & bounded). */
+export function enqueueAtlasCameo(ts, spec) {
+  if (!ts || !ts.cameo) return;
+  enqueueCameo(ts.cameo, { char: 'elin', ...spec });
+}
+
+/** Queue an occasional (rate-limited) signature-moment cameo; returns true when queued. */
+export function enqueueAtlasOccasional(ts, spec) {
+  if (!ts || !ts.cameo || ts.cameoCool > 0) return false;
+  ts.cameoCool = OCCASIONAL_CAMEO_COOL_S;
+  enqueueAtlasCameo(ts, spec);
+  return true;
+}
+
+/** Winds needed to open the dome on the next visit (3, then 5, then 7). */
+export function getDomeWindsNeeded(ts) {
+  return Math.min(DOME_WINDS_MAX, DOME_WINDS_REQUIRED + DOME_WINDS_STEP * ((ts && ts.orreryEntries) || 0));
+}
 
 function makeOrreryRampPts() {
   // Left-center hairpin Orrery Ramp (kept as Star Atlas's single hairpin):
@@ -222,6 +309,274 @@ export const ATLAS_TABLE = {
   },
 };
 
+// --- "THE GREAT ORRERY" MINI-BOARD SPEC & RULES (reuses the exact Atlas lower flippers, zero outlanes) ---
+// Viewed from above inside the brass orrery: the brass sun saucer sits top centre on the painted sun, two cog
+// bumpers turn on the left, the clockwork spinner winds in the left-centre lane, three planet drop targets ride the
+// right-hand gear arm and the comet stand-up hangs right of centre.
+export const ORRERY_SPEC = Object.freeze({
+  arch: Object.freeze({ cx: XC, cy: 320, r: 232 }),
+  funnel: Object.freeze({ startY: 756, guideT: 3.2 }),
+  // Brass posts framing the sun saucer (>= 55 u clear of the saucer rim, >= 79 u clear of the arch)
+  posts: Object.freeze([
+    Object.freeze([166, 226, 7.0, 0.42, 'orrery-sun-l']),
+    Object.freeze([342, 226, 7.0, 0.42, 'orrery-sun-r']),
+  ]),
+  // Two brass cog bumpers on the left (wind the clockwork)
+  bumpers: Object.freeze([
+    Object.freeze({ x: 118, y: 404, r: 19.0, kick: 660 }),
+    Object.freeze({ x: 118, y: 486, r: 19.0, kick: 660 }),
+  ]),
+  // Set the planets: 3 drop targets flush along the right-hand gear arm (zero trap gap behind)
+  dropTargets: Object.freeze([
+    Object.freeze({ id: 'PL1', bank: 'orreryPlanets', a: Object.freeze([466, 356]), b: Object.freeze([469, 396]) }),
+    Object.freeze({ id: 'PL2', bank: 'orreryPlanets', a: Object.freeze([469, 404]), b: Object.freeze([472, 444]) }),
+    Object.freeze({ id: 'PL3', bank: 'orreryPlanets', a: Object.freeze([472, 452]), b: Object.freeze([475, 492]) }),
+  ]),
+  // Catch the comet: one steep angled stand-up right of centre (no horizontal balance point)
+  standTargets: Object.freeze([
+    Object.freeze({ id: ORRERY_COMET_ID, bank: 'orreryComet', a: Object.freeze([296, 314]), b: Object.freeze([328, 340]) }),
+  ]),
+  // Light the brass sun: saucer on the painted sun, top centre
+  scoops: Object.freeze([
+    Object.freeze({ id: 'brassSun', x: XC, y: 226, r: 26, holdTime: 0.5, ejectVx: 130, ejectVy: 340 }),
+  ]),
+  // Wind the clockwork: brass spinner across the open left-centre lane (sensor only, no collision)
+  spinners: Object.freeze([Object.freeze({ id: 'clockwork', x0: 168, x1: 232, y: 470 })]),
+});
+
+let cachedOrreryGeo = null;
+let cachedOrreryFlippers = null;
+export function buildAtlasOrreryGeo(mainFlippers = ATLAS_TABLE.spec.flippers) {
+  if (cachedOrreryGeo && cachedOrreryFlippers === mainFlippers) return cachedOrreryGeo;
+  cachedOrreryFlippers = mainFlippers;
+  cachedOrreryGeo = buildMiniBoardGeo(ORRERY_SPEC, mainFlippers);
+  return cachedOrreryGeo;
+}
+
+export function countOrreryTasksDone(st) {
+  if (!st) return 0;
+  return (st.planetsDone ? 1 : 0) + (st.clockworkDone ? 1 : 0) + (st.sunDone ? 1 : 0) + (st.cometDone ? 1 : 0);
+}
+
+function checkOrreryCompletion(game, mb, addScore, emitLabel) {
+  const st = mb.state;
+  if (st.completed || countOrreryTasksDone(st) < ORRERY_TASKS_REQUIRED) return false;
+  st.completed = true;
+  addScore(ORRERY_COMPLETE_BONUS);
+  emitLabel('label.orreryComplete', ORRERY_COMPLETE_BONUS, XC, 330, true);
+  game.frameEvents.push({ kind: 'jackpot' });
+  game.exitMiniBoard('complete');
+  return true;
+}
+
+function windOrreryClockwork(game, mb, addScore, emitLabel) {
+  const st = mb.state;
+  st.clockworkWinds++;
+  st.gearVel = Math.min(9, st.gearVel + 3.2);
+  if (!st.clockworkDone && st.clockworkWinds >= ORRERY_CLOCKWORK_WINDS) {
+    st.clockworkDone = true;
+    addScore(900);
+    emitLabel('label.orreryClockwork', 900, 170, 430, true);
+    game.frameEvents.push({ kind: 'chime', step: 3 });
+    checkOrreryCompletion(game, mb, addScore, emitLabel);
+  }
+}
+
+/** One synthetic mission event per rank so a completed Orrery visit counts one step of the active rank. */
+function orreryRankEvent(ms) {
+  switch (ms.rankIndex) {
+    case 0:
+      return { kind: 'orbit', side: 'left' }; // Brass Calibration
+    case 1:
+      return { kind: 'target', id: 'A1', bank: 'lens' }; // Align the Lenses
+    case 2:
+      return { kind: 'ramp', id: (ms.hitKeys || []).includes('orreryRamp') ? 'cometRamp' : 'orreryRamp' }; // Twin Lenses
+    case 3:
+      return { kind: 'telescopeFire', angle: -Math.PI * 0.5 }; // Telescope Sighting
+    case 4:
+      return { kind: 'orbit', side: 'left' }; // Star Chart
+    default:
+      return null;
+  }
+}
+
+ATLAS_TABLE.miniBoards = Object.freeze({
+  orrery: Object.freeze({
+    id: 'orrery',
+    spec: ORRERY_SPEC,
+    bg: 'img/atlas/mini-atlas-orrery.webp',
+    durationS: ORRERY_DURATION_S,
+    titleKey: 'mini.atlas.orrery.title',
+    goalKey: 'mini.atlas.orrery.goal',
+    holdDuration: 0.65,
+    exitHoldDuration: 0.6,
+    returnBallSaveS: 2.5,
+    feed: ORRERY_FEED,
+    exitKick: ORRERY_EXIT_KICK,
+    buildGeo: (mainFlippers) => buildAtlasOrreryGeo(mainFlippers || ATLAS_TABLE.spec.flippers),
+    createState: () => ({
+      planetsDone: false,
+      planetHits: 0,
+      planetsCompleted: 0,
+      planetsResetTimer: 0,
+      clockworkDone: false,
+      clockworkWinds: 0,
+      gearAngle: 0,
+      gearVel: 0,
+      spinnerAngle: 0,
+      spinnerVel: 0,
+      sunDone: false,
+      sunHolds: 0,
+      sunGlow: 0,
+      sunEjectSign: 1,
+      cometDone: false,
+      cometHits: 0,
+      completed: false,
+    }),
+    formatGoal: (mb, lang, translateFn) => {
+      const done = Math.min(ORRERY_TASKS_REQUIRED, countOrreryTasksDone(mb.state));
+      return `${translateFn(lang, 'mini.atlas.orrery.goal')} (${done}/${ORRERY_TASKS_REQUIRED})`;
+    },
+    onEnter: (game) => {
+      const ts = game.tableState;
+      ts.orreryEntries = (ts.orreryEntries || 0) + 1;
+      // A ball taken into the Orrery while the Telescope held it must not be fired again on return
+      if (ts.telescopeActive) {
+        ts.telescopeActive = false;
+        ts.telescopeBallId = null;
+        ts.telescopeAutoTimer = 0;
+      }
+      game.frameEvents.push({ kind: 'chime', step: 4 });
+      enqueueAtlasCameo(ts, { char: 'elin', textKey: 'cameo.atlas.orreryEnter' });
+    },
+    step: (game, mb, events) => {
+      const st = mb.state;
+      // 1. Visual gear & spinner spin-down (drawn in atlas-draw.js; respects reduced motion there)
+      if (st.gearVel > 0.04) {
+        st.gearAngle += st.gearVel * STEP;
+        st.gearVel *= Math.exp(-1.6 * STEP);
+        if (st.gearVel < 0.04) st.gearVel = 0;
+      }
+      if (Math.abs(st.spinnerVel) > 0.2) {
+        st.spinnerAngle += st.spinnerVel * STEP;
+        st.spinnerVel *= Math.exp(-2.3 * STEP);
+        if (Math.abs(st.spinnerVel) < 0.35) st.spinnerVel = 0;
+      }
+      if (st.sunGlow > 0) st.sunGlow = Math.max(0, st.sunGlow - STEP * 0.6);
+      // 2. Planets reset gently after a full bank
+      if (st.planetsResetTimer > 0) {
+        st.planetsResetTimer = Math.max(0, st.planetsResetTimer - STEP);
+        if (st.planetsResetTimer === 0) {
+          for (const id of ORRERY_PLANET_IDS) game.world.dropTargets[id] = false;
+        }
+      }
+      // 3. Eject the ball from the brass sun saucer, alternating down-left / down-right
+      for (let i = 0; i < game.world.balls.length; i++) {
+        const b = game.world.balls[i];
+        if (b.scoopId !== 'brassSun') continue;
+        const sc = game.world.geo.scoops[0];
+        b.scoopTimer -= STEP;
+        if (b.scoopTimer <= 0) {
+          const sign = st.sunEjectSign || 1;
+          st.sunEjectSign = -sign;
+          const vx = sc.ejectVx * sign + (game.rand() - 0.5) * 32;
+          const vy = sc.ejectVy + (game.rand() - 0.5) * 24;
+          const mag = Math.hypot(vx, vy) || 1;
+          b.scoopId = null;
+          b.scoopCool = game.world.time + 1.1;
+          delete game.world.scoopBusy[sc.id];
+          b.x = sc.x + (vx / mag) * (sc.r + 6);
+          b.y = sc.y + (vy / mag) * (sc.r + 6);
+          b.vx = vx;
+          b.vy = vy;
+          events.push({ kind: 'scoopEject', id: sc.id, x: sc.x, y: sc.y });
+        }
+      }
+    },
+    onEvent: (game, mb, ev, addScore, emitLabel) => {
+      const st = mb.state;
+      if (ev.kind === 'bumper') {
+        addScore(220);
+        windOrreryClockwork(game, mb, addScore, emitLabel);
+      } else if (ev.kind === 'spinner' && ev.id === 'clockwork') {
+        st.spinnerVel = (ev.dir || -1) * Math.min(40, Math.max(12, (ev.speed || 400) * 0.034));
+        if (ev.dir > 0) return; // falling back down flutters the blade but does not wind
+        addScore(240);
+        windOrreryClockwork(game, mb, addScore, emitLabel);
+      } else if (ev.kind === 'dropTarget' && ev.bank === 'orreryPlanets') {
+        addScore(320);
+        st.planetHits++;
+        const allSet = ORRERY_PLANET_IDS.every((id) => game.world.dropTargets[id]);
+        if (allSet) {
+          st.planetsCompleted++;
+          st.planetsResetTimer = 0.85;
+          addScore(1100);
+          emitLabel('label.orreryPlanets', 1100, 390, 424, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          if (!st.planetsDone) {
+            st.planetsDone = true;
+            checkOrreryCompletion(game, mb, addScore, emitLabel);
+          }
+        } else if (!st.planetsDone && st.planetHits >= ORRERY_PLANETS_TASK_HITS) {
+          st.planetsDone = true;
+          addScore(900);
+          emitLabel('label.orreryPlanets', 900, 390, 424, true);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+          checkOrreryCompletion(game, mb, addScore, emitLabel);
+        }
+      } else if (ev.kind === 'target' && ev.id === ORRERY_COMET_ID) {
+        st.cometHits++;
+        if (!st.cometDone) {
+          st.cometDone = true;
+          addScore(1000);
+          emitLabel('label.orreryComet', 1000, 312, 296, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          checkOrreryCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(450);
+          emitLabel('label.orreryComet', 450, 312, 296);
+        }
+      } else if (ev.kind === 'scoop' && ev.id === 'brassSun') {
+        st.sunHolds++;
+        st.sunGlow = 1;
+        st.gearVel = Math.min(9, st.gearVel + 2.0);
+        if (!st.sunDone) {
+          st.sunDone = true;
+          addScore(1100);
+          emitLabel('label.orrerySun', 1100, XC, 280, true);
+          game.frameEvents.push({ kind: 'chime', step: 5 });
+          checkOrreryCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(550);
+          emitLabel('label.orrerySun', 550, XC, 280);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+        }
+      }
+    },
+    onExit: (game, mb, reason, addScore, emitLabel) => {
+      const ts = game.tableState;
+      ts.orreryReentryCool = ORRERY_REENTRY_COOL_S;
+      ts.domeWinds = 0;
+      ts.orreryLit = false;
+      if (reason === 'complete') {
+        ts.orreryCompletions = (ts.orreryCompletions || 0) + 1;
+        ts.jackpotValue = Math.min(6600, ts.jackpotValue + 300);
+        enqueueAtlasCameo(ts, { char: 'elin', chars: ['elin', 'joris', 'nox'], textKey: 'cameo.atlas.orreryComplete' });
+        // Tie the completed Orrery into the story: it counts one step of whichever rank is active
+        const ms = game.missions;
+        if (ms && ms.phase === 'active') {
+          const rankEv = orreryRankEvent(ms);
+          if (rankEv) game.notifyMissionEvent(rankEv);
+        }
+      } else if (reason === 'timer') {
+        enqueueAtlasCameo(ts, { char: 'joris', textKey: 'cameo.atlas.orreryTimer' });
+      } else {
+        enqueueAtlasCameo(ts, { char: 'nox', textKey: 'cameo.atlas.orreryDrain' });
+      }
+    },
+  }),
+});
+
 export function buildAtlasGeo() {
   return buildTableGeo(ATLAS_TABLE.spec);
 }
@@ -247,8 +602,85 @@ export function createAtlasState() {
     dropResetTimer: 0,
     cometGateLit: false, // earned outlane "comet" gate lit by completing a constellation line
     cometGateTimer: 0,
+
+    // Story character cameo queue (Professor Elin opens the night at dusk)
+    cameo: createCameoState({ char: 'elin', textKey: 'cameo.atlas.start', duration: CAMEO_DURATION }),
+    cameoCool: 0, // real-play seconds until the next occasional signature-moment line may play
+    storyPhase: 'active', // last seen mission phase/rank/cycle (story cameos fire on changes)
+    storyRank: 0,
+    storyCycle: 1,
+
+    // Top-side "Open the dome" -> "Enter the Great Orrery"
+    domeWinds: 0, // 0..getDomeWindsNeeded(); each wind opens the shutter one step
+    orreryLit: false, // dome fully open: the Orrery Ramp enters the Great Orrery
+    orreryReentryCool: 0,
+    orreryEntries: 0,
+    orreryCompletions: 0,
   };
 }
+
+/** Wind the dome shutter one step (lit top lane or orbit); a fully open dome lights the Great Orrery. */
+function windDome(game, addScore, emitLabel) {
+  const ts = game.tableState;
+  if (ts.orreryLit || game.miniBoard || game.deferredMiniBoard || ts.orreryReentryCool > 0) return;
+  const needed = getDomeWindsNeeded(ts);
+  ts.domeWinds = Math.min(needed, ts.domeWinds + 1);
+  if (ts.domeWinds >= needed) {
+    ts.orreryLit = true;
+    addScore(250);
+    emitLabel('label.orreryLit', 250, 266, 150, true);
+    game.frameEvents.push({ kind: 'chime', step: 4 });
+    enqueueAtlasCameo(ts, { char: 'nox', textKey: 'cameo.atlas.domeOpen' });
+  } else {
+    game.frameEvents.push({ kind: 'chime', step: ts.domeWinds });
+  }
+}
+
+/** Shooting the Orrery Ramp with the dome open enters the Great Orrery (or defers it during the finale). */
+function tryEnterOrrery(game, ev, emitLabel) {
+  const ts = game.tableState;
+  if (!ts.orreryLit || game.miniBoard || game.deferredMiniBoard) return;
+  const res = game.enterMiniBoard('orrery', { holdPos: ORRERY_HOLD, ballId: ev.ballId, exitKick: ORRERY_EXIT_KICK });
+  if (res === 'entering' || res === 'deferred') {
+    ts.orreryLit = false;
+    ts.domeWinds = 0;
+    if (res === 'entering') emitLabel('label.orreryEnter', 0, 170, 214, true);
+  }
+}
+
+/** Story cameos on mission changes: rank starts, telescope ready, finale start, finale won / ended. */
+function stepAtlasStory(game, ts) {
+  const ms = game.missions;
+  if (!ms) return;
+  if (ms.phase === ts.storyPhase && ms.rankIndex === ts.storyRank && ms.cycle === ts.storyCycle) return;
+  const prevPhase = ts.storyPhase;
+  if (ms.phase === 'finale' && prevPhase !== 'finale') {
+    enqueueAtlasCameo(ts, { char: 'elin', textKey: 'cameo.atlas.finaleStart' });
+  } else if (prevPhase === 'finale' && ms.phase !== 'finale') {
+    if (ms.cycle > ts.storyCycle) {
+      enqueueAtlasCameo(ts, { char: 'nox', chars: ['nox', 'elin', 'joris'], textKey: 'cameo.atlas.finaleWon' });
+    } else {
+      enqueueAtlasCameo(ts, { char: 'elin', textKey: 'cameo.atlas.finaleEnd' });
+    }
+  } else if (ms.phase === 'readyStart' && prevPhase === 'active') {
+    enqueueAtlasCameo(ts, { char: 'joris', textKey: 'cameo.atlas.telescopeReady' });
+  } else if (ms.phase === 'active' && ms.rankIndex > 0 && ms.rankIndex !== ts.storyRank) {
+    const RANK_CAMEOS = ATLAS_RANK_CAMEOS[ms.rankIndex];
+    if (RANK_CAMEOS) enqueueAtlasCameo(ts, RANK_CAMEOS);
+  }
+  ts.storyPhase = ms.phase;
+  ts.storyRank = ms.rankIndex;
+  ts.storyCycle = ms.cycle;
+}
+
+// Rank-start story lines (rank 1 is told by the game-start cameo)
+export const ATLAS_RANK_CAMEOS = Object.freeze([
+  null,
+  Object.freeze({ char: 'joris', textKey: 'cameo.atlas.rank2' }),
+  Object.freeze({ char: 'joris', textKey: 'cameo.atlas.rank3' }),
+  Object.freeze({ char: 'elin', textKey: 'cameo.atlas.rank4' }),
+  Object.freeze({ char: 'joris', chars: ['joris', 'elin', 'nox'], textKey: 'cameo.atlas.rank5' }),
+]);
 
 function fireTelescope(game, events) {
   const ts = game.tableState;
@@ -278,6 +710,15 @@ function fireTelescope(game, events) {
 
 export function stepAtlasTable(game, events, input) {
   const ts = game.tableState;
+  const isRealPlay = game.phase === 'playing' && !game.tilted;
+
+  // Story: advance the cameo queue and react to rank / finale changes (paused at gameover)
+  if (game.phase !== 'gameover') {
+    stepCameo(ts.cameo, STEP);
+    stepAtlasStory(game, ts);
+  }
+  if (isRealPlay && ts.cameoCool > 0) ts.cameoCool = Math.max(0, ts.cameoCool - STEP);
+  if (isRealPlay && ts.orreryReentryCool > 0) ts.orreryReentryCool = Math.max(0, ts.orreryReentryCool - STEP);
 
   if (ts.telescopeJackpotTimer > 0) {
     ts.telescopeJackpotTimer = Math.max(0, ts.telescopeJackpotTimer - STEP);
@@ -369,6 +810,10 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
     game.world.outlaneSaveRight = false;
     addScore(100);
     emitLabel('label.cometGate', 100, ev.side === 'left' ? 110 : 398, 740);
+    enqueueAtlasOccasional(ts, { char: 'nox', textKey: 'cameo.atlas.cometGate' });
+  } else if (ev.kind === 'laneLit') {
+    // Upper-right top lanes wind the dome shutter
+    windDome(game, addScore, emitLabel);
   } else if (ev.kind === 'spinner') {
     // Launch spinner velocity proportional to ball speed through orbit entrance
     const impulse = Math.min(48, Math.max(12, ev.speed * 0.036));
@@ -383,6 +828,8 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
     addScore(150);
     emitLabel('label.telescopeReady', 150, ev.x - 20, ev.y - 28);
   } else if (ev.kind === 'orbit') {
+    // The long spinner orbit winds the dome shutter too
+    windDome(game, addScore, emitLabel);
     ts.constellationLines++;
     ts.cometGateLit = true; // completing a constellation line lights the outlane comet gate briefly (one use)
     ts.cometGateTimer = 3.2;
@@ -398,6 +845,7 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.starJackpot', jackpot, 254, 280, true);
       game.frameEvents.push({ kind: 'jackpot' });
       game.awardExtraBallEligible();
+      enqueueAtlasOccasional(ts, { char: 'elin', textKey: 'cameo.atlas.starJackpot' });
     } else {
       addScore(230);
       emitLabel('label.starLine', 230, 254, 175);
@@ -411,6 +859,7 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
       addScore(pts);
       emitLabel('label.telescopeJackpot', pts, 254, 290, true);
       game.frameEvents.push({ kind: 'jackpot' });
+      enqueueAtlasOccasional(ts, { char: 'joris', textKey: 'cameo.atlas.telescopeJackpot' });
     } else if (ev.id === 'orreryRamp') {
       addScore(320);
       emitLabel('label.orreryRamp', 320, 170, 290);
@@ -420,6 +869,8 @@ export function onAtlasEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.cometRamp', 355, 350, 290);
       game.frameEvents.push({ kind: 'chime', step: 3 });
     }
+    // Dome open: the Orrery Ramp carries the ball up into the Great Orrery
+    if (ev.id === 'orreryRamp') tryEnterOrrery(game, ev, emitLabel);
   } else if (ev.kind === 'target' && ev.bank === 'lens') {
     addScore(84);
     ts.lensLit[ev.id] = true;
