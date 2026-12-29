@@ -11,6 +11,7 @@
 
 import {
   buildTableGeo,
+  buildMiniBoardGeo,
   sampleCubic,
   sampleArc,
   CAMEO_DURATION,
@@ -31,6 +32,19 @@ export const WHALE_RADIUS = 18.0; // capsule radius (thickness 36 u -> ~122x36 u
 export const CHASE_COMBO_WINDOW = 8.0; // seconds per step in Gam -> Masthead/Lookout -> Whale combo
 export const CHASE_COMBO_BONUS = 1400; // big bonus for completing the 3-shot upper sea chase combo
 
+// Top-side "Climb the masthead" -> "On the Pequod's deck" mini-board constants
+export const DECK_CLIMBS_REQUIRED = 3; // 3 Masthead Ramp / Lookout climbs light "Go on deck"
+export const DECK_REENTRY_COOL_S = 20; // brief deck cooldown after returning aloft before next climbs charge
+export const DECK_DURATION_S = 40; // seconds to complete 3 of 4 deck tasks
+export const DECK_TASKS_REQUIRED = 3; // complete any 3 of 4 tasks (Wheel, Ropes, Try-Works, Doubloon)
+export const DECK_ROPES_TASK_HITS = 2; // 2 rope drop targets complete the Ropes task (3rd clears bank for extra bonus)
+export const DECK_TRYWORKS_HITS = 3; // 3 cold try-works bumper hits complete the Try-Works task
+export const DECK_COMPLETE_BONUS = 1800; // big award on completing 3 of 4 deck tasks
+export const DECK_ROPE_IDS = Object.freeze(['RP1', 'RP2', 'RP3']);
+export const DECK_DOUBLOON_ID = 'deckDoubloon';
+export const DECK_FEED = Object.freeze({ x: 118, y: 178, vx: 165, vy: 95 });
+export const DECK_EXIT_KICK = Object.freeze({ x: 414, y: 668, vx: 0, vy: 320 }); // deterministic return into right inlane
+
 // 6 whaling-era marine oil stage backgrounds (one per story rank + calm sea Finale)
 export const MOBY_STAGE_BGS = Object.freeze([
   'img/moby/bg-moby-1-nantucket.webp',
@@ -48,7 +62,7 @@ export const MOBY_CHAR_PORTRAITS = Object.freeze({
   ahab: 'img/moby/char-ahab.webp',
 });
 
-// 8 on-board transparent marine-oil & whaling-engraving sprites
+// 10 on-board transparent marine-oil & whaling-engraving sprites (8 main board + 2 Pequod deck)
 export const MOBY_SPRITES = Object.freeze({
   whaleSurface: 'img/moby/sprite-whale-surface.webp',
   whaleRoll: 'img/moby/sprite-whale-roll.webp',
@@ -58,6 +72,8 @@ export const MOBY_SPRITES = Object.freeze({
   whaleboat: 'img/moby/sprite-whaleboat.webp',
   doubloon: 'img/moby/sprite-doubloon.webp',
   spout: 'img/moby/sprite-spout.webp',
+  wheel: 'img/moby/sprite-moby-wheel.webp',
+  starbuck: 'img/moby/sprite-moby-starbuck.webp',
 });
 
 /** Map Moby-Dick's mission progression to one of the 6 marine-oil stage backgrounds (0..5). */
@@ -70,7 +86,7 @@ export function getMobyBackgroundStage(missions) {
 /** Shared helper for whether Moby-Dick's Masthead Lookout lane insert & arrow are lit. */
 export function isMobyLookoutLit(ts, ms) {
   if (!ts) return false;
-  if (ts.chaseComboStep === 1) return true;
+  if (ts.goOnDeckLit || ts.chaseComboStep === 1) return true;
   return !!(ms && ms.phase === 'active' && (ms.rankIndex === 1 || ms.rankIndex === 2));
 }
 
@@ -376,6 +392,243 @@ export const MOBY_TABLE = {
   ),
 };
 
+// --- "ON THE PEQUOD'S DECK" MINI-BOARD SPEC & RULES (reuses exact main lower flippers, zero outlanes) ---
+export const DECK_SPEC = Object.freeze({
+  arch: Object.freeze({ cx: XC, cy: 320, r: 232 }),
+  funnel: Object.freeze({ startY: 756, endX: 129, endY: 854, guideT: 3.2 }),
+  apron: Object.freeze({ leftPts: Object.freeze([[22, 756], [108, 902], [170, 980]]) }),
+  // Pair of brass-capped fife-rail posts framing the upper ship's wheel saucer (>= 55 u clear of saucer & >= 79 u clear of arch)
+  posts: Object.freeze([
+    Object.freeze([166, 204, 7.0, 0.42, 'deck-helm-l']),
+    Object.freeze([342, 204, 7.0, 0.42, 'deck-helm-r']),
+  ]),
+  // The Try-Works (cold cast-iron pot bumper pair on the port deck, NO fire; >= 44 u between pots, >= 71 u to port wall)
+  bumpers: Object.freeze([
+    Object.freeze({ x: 118, y: 404, r: 19.0, kick: 660 }),
+    Object.freeze({ x: 118, y: 486, r: 19.0, kick: 660 }),
+  ]),
+  // Coil the Ropes: 3 drop targets flush along the starboard gunwale (zero trap gap behind)
+  dropTargets: Object.freeze([
+    Object.freeze({ id: 'RP1', bank: 'deckRopes', a: Object.freeze([466, 356]), b: Object.freeze([469, 396]) }),
+    Object.freeze({ id: 'RP2', bank: 'deckRopes', a: Object.freeze([469, 404]), b: Object.freeze([472, 444]) }),
+    Object.freeze({ id: 'RP3', bank: 'deckRopes', a: Object.freeze([472, 452]), b: Object.freeze([475, 492]) }),
+  ]),
+  // The Doubloon nailed to the mainmast (steep 39 deg angled stand-up target -> zero horizontal balance point / zero traps)
+  standTargets: Object.freeze([
+    Object.freeze({ id: DECK_DOUBLOON_ID, bank: 'deckDoubloon', a: Object.freeze([296, 314]), b: Object.freeze([328, 340]) }),
+  ]),
+  // The Ship's Wheel saucer at the stern top centre ("Hold her steady")
+  scoops: Object.freeze([
+    Object.freeze({ id: 'helmWheel', x: XC, y: 204, r: 26, holdTime: 0.50, ejectVx: 130, ejectVy: 340 }),
+  ]),
+});
+
+let cachedDeckGeo = null;
+let cachedDeckFlippers = null;
+export function buildMobyDeckGeo(mainFlippers = MOBY_TABLE.spec.flippers) {
+  if (cachedDeckGeo && cachedDeckFlippers === mainFlippers) {
+    return cachedDeckGeo;
+  }
+  cachedDeckFlippers = mainFlippers;
+  cachedDeckGeo = buildMiniBoardGeo(DECK_SPEC, mainFlippers);
+  return cachedDeckGeo;
+}
+
+function countDeckTasksDone(st) {
+  if (!st) return 0;
+  return (
+    (st.wheelDone ? 1 : 0) +
+    (st.ropesDone ? 1 : 0) +
+    (st.tryWorksDone ? 1 : 0) +
+    (st.doubloonDone ? 1 : 0)
+  );
+}
+
+function checkDeckCompletion(game, mb, addScore, emitLabel) {
+  const st = mb.state;
+  if (st.completed || countDeckTasksDone(st) < DECK_TASKS_REQUIRED) return false;
+  st.completed = true;
+  addScore(DECK_COMPLETE_BONUS);
+  emitLabel('label.deckComplete', DECK_COMPLETE_BONUS, XC, 320, true);
+  game.frameEvents.push({ kind: 'jackpot' });
+  game.frameEvents.push({ kind: 'shipBell' });
+  game.exitMiniBoard('complete');
+  return true;
+}
+
+MOBY_TABLE.miniBoards = Object.freeze({
+  deck: Object.freeze({
+    id: 'deck',
+    spec: DECK_SPEC,
+    bg: 'img/moby/mini-moby-deck.webp',
+    durationS: DECK_DURATION_S,
+    titleKey: 'mini.moby.deck.title',
+    goalKey: 'mini.moby.deck.goal',
+    holdDuration: 0.65,
+    exitHoldDuration: 0.60,
+    returnBallSaveS: 2.5,
+    feed: DECK_FEED,
+    exitKick: DECK_EXIT_KICK,
+    buildGeo: (mainFlippers) => buildMobyDeckGeo(mainFlippers || MOBY_TABLE.spec.flippers),
+    createState: () => ({
+      wheelDone: false,
+      wheelHolds: 0,
+      wheelAngle: 0,
+      wheelVel: 0,
+      wheelEjectSign: 1,
+      ropesDone: false,
+      ropesHits: 0,
+      ropesCompleted: 0,
+      ropesResetTimer: 0,
+      tryWorksDone: false,
+      tryWorksHits: 0,
+      doubloonDone: false,
+      doubloonHits: 0,
+      completed: false,
+    }),
+    formatGoal: (mb, lang, translateFn) => {
+      const doneCount = Math.min(DECK_TASKS_REQUIRED, countDeckTasksDone(mb.state));
+      return `${translateFn(lang, 'mini.moby.deck.goal')} (${doneCount}/${DECK_TASKS_REQUIRED})`;
+    },
+    onEnter: (game) => {
+      const ts = game.tableState;
+      ts.deckEntries = (ts.deckEntries || 0) + 1;
+      game.frameEvents.push({ kind: 'shipBell' });
+      enqueueMobyCameo(ts, { char: 'ishmael', textKey: 'cameo.moby.deckEnter' });
+    },
+    step: (game, mb, events) => {
+      const st = mb.state;
+      // 1. Gently rotate ship's wheel visual after helm captures (respects reducedMotion in draw layer)
+      if (Math.abs(st.wheelVel) > 0.04) {
+        st.wheelAngle += st.wheelVel * STEP;
+        st.wheelVel *= Math.exp(-3.0 * STEP);
+        if (Math.abs(st.wheelVel) < 0.04) st.wheelVel = 0;
+      }
+      // 2. Reset coiled rope drop targets gently after full bank clear
+      if (st.ropesResetTimer > 0) {
+        st.ropesResetTimer = Math.max(0, st.ropesResetTimer - STEP);
+        if (st.ropesResetTimer === 0) {
+          for (const id of DECK_ROPE_IDS) game.world.dropTargets[id] = false;
+        }
+      }
+      // 3. Eject ball cleanly from the Ship's Wheel saucer downward-left/right
+      for (let i = 0; i < game.world.balls.length; i++) {
+        const b = game.world.balls[i];
+        if (b.scoopId === 'helmWheel') {
+          const sc = game.world.geo.scoops.find((s) => s.id === 'helmWheel');
+          if (!sc) continue;
+          b.scoopTimer -= STEP;
+          if (b.scoopTimer <= 0) {
+            const sign = st.wheelEjectSign || 1;
+            st.wheelEjectSign = -sign;
+            const vx = sc.ejectVx * sign + (game.rand() - 0.5) * 32;
+            const vy = sc.ejectVy + (game.rand() - 0.5) * 24;
+            const mag = Math.hypot(vx, vy) || 1;
+            b.scoopId = null;
+            b.scoopCool = game.world.time + 1.1;
+            delete game.world.scoopBusy[sc.id];
+            b.x = sc.x + (vx / mag) * (sc.r + 6);
+            b.y = sc.y + (vy / mag) * (sc.r + 6);
+            b.vx = vx;
+            b.vy = vy;
+            events.push({ kind: 'scoopEject', id: sc.id, x: sc.x, y: sc.y });
+          }
+        }
+      }
+    },
+    onEvent: (game, mb, ev, addScore, emitLabel) => {
+      const st = mb.state;
+      if (ev.kind === 'bumper') {
+        addScore(90);
+        st.tryWorksHits++;
+        if (!st.tryWorksDone && st.tryWorksHits >= DECK_TRYWORKS_HITS) {
+          st.tryWorksDone = true;
+          addScore(450);
+          emitLabel('label.deckTryWorks', 450, 152, 444, true);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+          checkDeckCompletion(game, mb, addScore, emitLabel);
+        }
+      } else if (ev.kind === 'dropTarget' && ev.bank === 'deckRopes') {
+        addScore(180);
+        st.ropesHits++;
+        const allDropped = DECK_ROPE_IDS.every((id) => game.world.dropTargets[id]);
+        if (allDropped) {
+          st.ropesCompleted++;
+          st.ropesResetTimer = 0.85;
+          addScore(650);
+          emitLabel('label.deckRopes', 650, 384, 424, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          if (!st.ropesDone) {
+            st.ropesDone = true;
+            checkDeckCompletion(game, mb, addScore, emitLabel);
+          }
+        } else if (!st.ropesDone && st.ropesHits >= DECK_ROPES_TASK_HITS) {
+          st.ropesDone = true;
+          addScore(420);
+          emitLabel('label.deckRopes', 420, 384, 424, true);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+          checkDeckCompletion(game, mb, addScore, emitLabel);
+        }
+      } else if (ev.kind === 'target' && ev.id === DECK_DOUBLOON_ID) {
+        st.doubloonHits++;
+        game.frameEvents.push({ kind: 'shipBell' });
+        if (!st.doubloonDone) {
+          st.doubloonDone = true;
+          addScore(500);
+          emitLabel('label.deckDoubloon', 500, 312, 300, true);
+          game.frameEvents.push({ kind: 'chime', step: 4 });
+          checkDeckCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(240);
+          emitLabel('label.deckDoubloon', 240, 312, 300);
+        }
+      } else if (ev.kind === 'scoop' && ev.id === 'helmWheel') {
+        st.wheelHolds++;
+        st.wheelVel = 6.5 * (st.wheelEjectSign || 1);
+        game.frameEvents.push({ kind: 'woodCreak' });
+        if (!st.wheelDone) {
+          st.wheelDone = true;
+          addScore(550);
+          emitLabel('label.deckWheel', 550, XC, 250, true);
+          game.frameEvents.push({ kind: 'chime', step: 5 });
+          checkDeckCompletion(game, mb, addScore, emitLabel);
+        } else {
+          addScore(280);
+          emitLabel('label.deckWheel', 280, XC, 250);
+          game.frameEvents.push({ kind: 'chime', step: 3 });
+        }
+      }
+    },
+    onExit: (game, mb, reason, addScore, emitLabel) => {
+      const ts = game.tableState;
+      ts.deckReentryCool = DECK_REENTRY_COOL_S;
+      if (reason === 'complete') {
+        ts.deckCompletions = (ts.deckCompletions || 0) + 1;
+        ts.doubloonJackpot = Math.min(2750, ts.doubloonJackpot + 250);
+        if (!ts.whaleSurfaced) ts.whaleWantSurface = true;
+        enqueueMobyCameo(ts, {
+          char: 'ishmael',
+          chars: ['ishmael', 'queequeg', 'ahab'],
+          textKey: 'cameo.moby.deckComplete',
+        });
+        // Tie deck completion into the Gam fleet & Quarter-Deck / Gam ranks (while keeping every rank completable directly!)
+        advanceGamShip(game, addScore, emitLabel, 180);
+        if (game.missions && game.missions.phase === 'active') {
+          if (game.missions.rankIndex === 1) {
+            game.notifyMissionEvent({ kind: 'ramp', id: 'mastheadRamp' });
+          } else if (game.missions.rankIndex === 2) {
+            game.notifyMissionEvent({ kind: 'orbit', side: 'left' });
+          }
+        }
+      } else if (reason === 'timer') {
+        enqueueMobyCameo(ts, { char: 'queequeg', textKey: 'cameo.moby.deckTimer' });
+      } else {
+        enqueueMobyCameo(ts, { char: 'ahab', textKey: 'cameo.moby.deckDrain' });
+      }
+    },
+  }),
+});
+
 export function buildMobyGeo() {
   return buildTableGeo(MOBY_TABLE.spec);
 }
@@ -428,6 +681,13 @@ export function createMobyState() {
     doubloonLit: false,
     doubloonJackpot: 850, // grows with every whale hit & wind spin!
     doubloonJackpotsScored: 0,
+
+    // Top-side "Climb the masthead" -> "Go on deck" -> "On the Pequod's deck" mini-board
+    mastheadClimbs: 0, // 0..3 (subsequent entries scale up to 5)
+    goOnDeckLit: false,
+    deckReentryCool: 0,
+    deckEntries: 0,
+    deckCompletions: 0,
 
     // Gam Orbit (8 ships from the book) & earned outlane save
     gamFlags: GAM_SHIPS.map(() => false),
@@ -540,12 +800,15 @@ export function stepMobyTable(game, events) {
     stepMobyCameo(ts, STEP);
   }
 
-  // 0b. Decay "Gam -> Masthead -> Whale" upper orbit combo window (real play only)
+  // 0b. Decay "Gam -> Masthead/Lookout -> Whale" upper orbit combo window & deck re-entry cooldown (real play only)
   if (isRealPlay && ts.chaseComboTimer > 0) {
     ts.chaseComboTimer = Math.max(0, ts.chaseComboTimer - STEP);
     if (ts.chaseComboTimer === 0) {
       ts.chaseComboStep = 0;
     }
+  }
+  if (isRealPlay && ts.deckReentryCool > 0) {
+    ts.deckReentryCool = Math.max(0, ts.deckReentryCool - STEP);
   }
 
   // 1. Earned outlane save timer & physics sync (Classic mode, earned by completing the Gam flags)
@@ -797,6 +1060,38 @@ function advanceGamShip(game, addScore, emitLabel, points = 250) {
   }
 }
 
+/** Advance top-side "Climb the masthead" meter (N=3 -> light "Go on deck") or enter the Pequod's deck mini-board. */
+function handleMastheadClimbOrDeck(game, holdPos, ballId, addScore, emitLabel) {
+  const ts = game.tableState;
+  if (game.miniBoard || game.deferredMiniBoard) return;
+  if (ts.goOnDeckLit) {
+    const res = game.enterMiniBoard('deck', {
+      holdPos,
+      ballId,
+      exitKick: DECK_EXIT_KICK,
+    });
+    if (res === 'entering' || res === 'deferred') {
+      ts.goOnDeckLit = false;
+      ts.mastheadClimbs = 0;
+      if (res === 'entering') {
+        emitLabel('label.goingOnDeck', 0, holdPos.x, Math.max(150, holdPos.y + 24), true);
+        game.frameEvents.push({ kind: 'shipBell' });
+      }
+    }
+    return;
+  }
+  if (ts.deckReentryCool > 0) return;
+  const climbsNeeded = Math.min(5, DECK_CLIMBS_REQUIRED + (ts.deckEntries || 0));
+  ts.mastheadClimbs = Math.min(climbsNeeded, (ts.mastheadClimbs || 0) + 1);
+  if (ts.mastheadClimbs >= climbsNeeded) {
+    ts.goOnDeckLit = true;
+    addScore(200);
+    emitLabel('label.goOnDeckLit', 200, XC, 148, true);
+    game.frameEvents.push({ kind: 'chime', step: 4 });
+    game.frameEvents.push({ kind: 'shipBell' });
+  }
+}
+
 export function onMobyEvent(game, ev, addScore, emitLabel) {
   const ts = game.tableState;
 
@@ -953,6 +1248,7 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       emitLabel('label.lookoutLane', 280, 168, 322);
       enqueueMobyCameo(ts, { char: 'ishmael', textKey: 'cameo.moby.lookout' });
     }
+    handleMastheadClimbOrDeck(game, { x: 132, y: 332 }, ev.ballId, addScore, emitLabel);
   } else if (ev.kind === 'ramp' && ev.id === 'mastheadRamp') {
     game.frameEvents.push({ kind: 'sighting' });
     // Advance sightings toward lighting the Doubloon (3 sightings light the Doubloon!)
@@ -992,6 +1288,7 @@ export function onMobyEvent(game, ev, addScore, emitLabel) {
       addScore(310);
       emitLabel('label.thereSheBlows', 310, 340, 250);
     }
+    handleMastheadClimbOrDeck(game, { x: 375, y: 174 }, ev.ballId, addScore, emitLabel);
   } else if (ev.kind === 'spinner' && ev.id === 'windSpinner') {
     ts.spinnerVel = Math.max(ts.spinnerVel, Math.min(44, 14 + (ev.speed || 400) * 0.032));
     // Only UPWARD passes (dir < 0, or synthetic events with dir omitted) count for wind pips, score & missions.

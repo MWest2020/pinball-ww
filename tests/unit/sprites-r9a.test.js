@@ -164,7 +164,7 @@ test('R9a #1: every sprite URL resolves to a WebP file in web/img and is precach
   assert.notEqual(cacheMatch[1], 'pinball-ww-v20a', 'CACHE_NAME must be bumped past v20a');
 
   // All 3 classics tables declare spriteUrls in STAGE_TABLE_CONFIG
-  const expectedCounts = { alice: 8, moby: 8, eighty: 11 };
+  const expectedCounts = { alice: 8, moby: 10, eighty: 11 };
   let totalSprites = 0;
   for (const [tid, count] of Object.entries(expectedCounts)) {
     const cfg = STAGE_TABLE_CONFIG[tid];
@@ -181,7 +181,7 @@ test('R9a #1: every sprite URL resolves to a WebP file in web/img and is precach
       totalSprites++;
     }
   }
-  assert.equal(totalSprites, 27);
+  assert.equal(totalSprites, 29);
   assert.deepEqual(STAGE_TABLE_CONFIG.alice.spriteUrls, ALICE_SPRITES);
   assert.deepEqual(STAGE_TABLE_CONFIG.moby.spriteUrls, MOBY_SPRITES);
   assert.deepEqual(STAGE_TABLE_CONFIG.eighty.spriteUrls, EIGHTY_SPRITES);

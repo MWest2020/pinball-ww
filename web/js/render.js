@@ -68,6 +68,10 @@ import {
   drawMobySpouterSign,
   drawMobyDynamic,
   drawMobyCameo,
+  drawMobyDeckBackdrop,
+  drawMobyDeckStatic,
+  drawMobyDeckBumperBody,
+  drawMobyDeckDynamic,
 } from './tables/moby-draw.js';
 import {
   EIGHTY_STAGE_BGS,
@@ -101,6 +105,12 @@ export const MINI_BOARD_RENDERERS = Object.freeze({
     drawBackdrop: drawEightyCarriageBackdrop,
     drawStatic: drawEightyCarriageStatic,
     drawDynamic: drawEightyCarriageDynamic,
+  }),
+  'moby:deck': Object.freeze({
+    drawBackdrop: drawMobyDeckBackdrop,
+    drawStatic: drawMobyDeckStatic,
+    drawBumperBody: drawMobyDeckBumperBody,
+    drawDynamic: drawMobyDeckDynamic,
   }),
 });
 
@@ -1842,7 +1852,7 @@ export function createRenderer(canvas) {
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
-        (def.id === 'moby' && (ts.whaleMultiball || ts.chaseComboStep === 1)) ||
+        (def.id === 'moby' && (ts.whaleMultiball || ts.chaseComboStep === 1 || ts.goOnDeckLit)) ||
         (def.id === 'eighty' && ts.fullSteamMultiball);
       if (rampActive) {
         const p0 = ramp.pts[0];
@@ -2165,7 +2175,11 @@ export function createRenderer(canvas) {
   }
 
   /** Draw one themed bumper body at (cx, cy) with radius rr and flash intensity fl [0..1]. */
-  function drawBumperBody(g, defId, pal, baseCol, index, cx, cy, rr, fl, lit = false) {
+  function drawBumperBody(g, defId, pal, baseCol, index, cx, cy, rr, fl, lit = false, customFn = null) {
+    if (customFn) {
+      customFn(g, pal, baseCol, index, cx, cy, rr, fl, lit);
+      return;
+    }
     if (defId === 'alice') {
       drawAliceBumperBody(g, pal, baseCol, index, cx, cy, rr, fl);
       return;
@@ -2295,7 +2309,7 @@ export function createRenderer(canvas) {
   }
 
   /** Pre-render idle bumper sprites once per board (avoids per-frame static bumper vector work). */
-  function ensureBumperSprites(game, boardKey = game.tableDef.id) {
+  function ensureBumperSprites(game, boardKey = game.tableDef.id, customFn = null) {
     const def = game.tableDef;
     if (bumperSpriteTable === boardKey) return;
     bumperSpriteTable = boardKey;
@@ -2313,17 +2327,18 @@ export function createRenderer(canvas) {
       c.height = size;
       const bg = c.getContext('2d');
       bg.scale(scale, scale);
-      drawBumperBody(bg, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, half, half, o.r, 0);
+      drawBumperBody(bg, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, half, half, o.r, 0, false, customFn);
       bumperSprites[o.index] = { canvas: c, half };
     }
   }
 
   /** Draw table-themed pop bumpers using cached idle sprites (vector redraw only during active hit flash). */
-  function drawThemedBumpers(g, game, boardKey = game.tableDef.id) {
-    ensureBumperSprites(game, boardKey);
+  function drawThemedBumpers(g, game, boardKey = game.tableDef.id, customFn = null) {
+    ensureBumperSprites(game, boardKey, customFn);
     const def = game.tableDef;
     const pal = def.palette;
     const geo = game.world.geo;
+    const isMini = !!geo.isMiniBoard;
     const bumperCols = [pal.bumperA, pal.bumperB, pal.bumperC];
     const glowSpr =
       def.id === 'lantern' ? lanternGlowSprite : def.id === 'tide' ? tideGlowSprite : warmGlowSprite;
@@ -2331,7 +2346,8 @@ export function createRenderer(canvas) {
     for (const o of geo.circles) {
       if (o.kind !== 'bumper') continue;
       const fl = bumperFlash[o.index] || 0;
-      const isCorposantLit = def.id === 'moby' && game.tableState.corposantsLit && game.tableState.corposantsLit[o.index];
+      const isCorposantLit =
+        !isMini && def.id === 'moby' && game.tableState.corposantsLit && game.tableState.corposantsLit[o.index];
       const spr = bumperSprites[o.index];
       if (fl <= 0.02 && !isCorposantLit && spr) {
         g.drawImage(spr.canvas, o.x - spr.half, o.y - spr.half, spr.half * 2, spr.half * 2);
@@ -2348,10 +2364,16 @@ export function createRenderer(canvas) {
       if (fl > 0.02) {
         const haloR = rr + 18 * fl + 8;
         g.globalAlpha = fl * (reducedMotion ? 0.38 : 0.72);
-        g.drawImage(def.id === 'moby' ? corposantGlowSprite : glowSpr, o.x - haloR, o.y - haloR, haloR * 2, haloR * 2);
+        g.drawImage(
+          !isMini && def.id === 'moby' ? corposantGlowSprite : glowSpr,
+          o.x - haloR,
+          o.y - haloR,
+          haloR * 2,
+          haloR * 2,
+        );
         g.globalAlpha = 1;
       }
-      drawBumperBody(g, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, o.x, o.y, rr, fl, isCorposantLit);
+      drawBumperBody(g, def.id, pal, bumperCols[o.index % bumperCols.length], o.index, o.x, o.y, rr, fl, isCorposantLit, customFn);
     }
   }
 
@@ -2389,7 +2411,7 @@ export function createRenderer(canvas) {
         (def.id === 'tide' && ts.highTide) ||
         (def.id === 'atlas' && ts.telescopeJackpotTimer > 0) ||
         (def.id === 'alice' && ts.rabbitMultiball) ||
-        (def.id === 'moby' && (ts.whaleMultiball || ts.chaseComboStep === 1)) ||
+        (def.id === 'moby' && (ts.whaleMultiball || ts.chaseComboStep === 1 || ts.goOnDeckLit)) ||
         (def.id === 'eighty' && ts.fullSteamMultiball);
       if (!rampLit) continue;
       const p0 = ramp.pts[0];
@@ -2523,7 +2545,7 @@ export function createRenderer(canvas) {
     }
     if (def.id === 'moby') {
       const tableSprites = ensureTableSprites('moby');
-      drawMobyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis);
+      drawMobyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis, lang, t);
       return;
     }
     if (def.id === 'eighty') {
@@ -2959,6 +2981,9 @@ export function createRenderer(canvas) {
 
     if (isMiniActive) {
       // --- MINI-BOARD DYNAMIC LAYER (whole playfield belongs to the mini-board!) ---
+      if (stageCfg && stageCfg.charUrls) {
+        for (const ck in stageCfg.charUrls) ensureCharImage(def.id, ck);
+      }
       if (miniRend && typeof miniRend.drawDynamic === 'function') {
         miniRend.drawDynamic(
           ctx,
@@ -2971,6 +2996,7 @@ export function createRenderer(canvas) {
           targetFlash,
           spriteImgPools[def.id] || null,
           spriteVis,
+          charImgPools[def.id] || null,
         );
       }
       // Mini-board slingshots (if declared)
@@ -2987,7 +3013,7 @@ export function createRenderer(canvas) {
         }
       }
       // Mini-board pop bumpers
-      drawThemedBumpers(ctx, game, boardCacheKey);
+      drawThemedBumpers(ctx, game, boardCacheKey, miniRend && miniRend.drawBumperBody ? miniRend.drawBumperBody : null);
     } else {
       // --- MAIN-BOARD DYNAMIC LAYER ---
       // 3. Calm warm Finale ambient light show (when Finale celebration mode is running)

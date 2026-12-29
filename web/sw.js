@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v21c';
+const CACHE_NAME = 'pinball-ww-v22a';
 
 const CORE_ASSETS = [
   './',
@@ -93,6 +93,9 @@ const OPTIONAL_ART = [
   './img/moby/sprite-whaleboat.webp',
   './img/moby/sprite-doubloon.webp',
   './img/moby/sprite-spout.webp',
+  './img/moby/mini-moby-deck.webp',
+  './img/moby/sprite-moby-wheel.webp',
+  './img/moby/sprite-moby-starbuck.webp',
   './img/eighty/sprite-fogg.webp',
   './img/eighty/sprite-passepartout.webp',
   './img/eighty/sprite-fix.webp',
