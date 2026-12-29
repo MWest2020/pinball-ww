@@ -671,7 +671,7 @@ test('R11 Atlas #4: top side "Open the dome" (3 winds from lit top lanes / orbit
   const recW = newRec();
   drawAtlasDomeCue(makeMockCtx(recW), gc, 1.0, false, gc.tableDef.palette, glow, 'en', t);
   assert.equal(recW.gradCalls, 0);
-  assert.equal(recW.texts.length, 0);
+  assert.ok(recW.texts.some((x) => x.text === 'OPEN THE DOME'), 'caption while winding');
   assert.equal(recW.drawImages.filter((d) => d.img === glow.warm).length, 1, 'one lit wind pip');
   gc.tableState.orreryLit = true;
   for (const [lang, txt] of [

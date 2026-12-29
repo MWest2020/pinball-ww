@@ -315,8 +315,15 @@ export function drawAtlasDomeCue(g, game, time, reducedMotion, pal, sprites, lan
       g.lineWidth = 1.1;
       g.stroke();
     }
-    // Soft up-chevrons under the three top lanes: the top side is where the dome winds
+    // Small caption under the drum and soft up-chevrons under the three top lanes: the top side winds the dome
     if (!(ts.orreryReentryCool > 0) && !game.miniBoard) {
+      g.globalAlpha = 0.8;
+      g.fillStyle = '#efe5cc';
+      g.font = '700 8px system-ui, -apple-system, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(translateFn ? translateFn(lang, 'hud.openDome') : 'OPEN THE DOME', d.x, d.y + 17, 120);
+      g.globalAlpha = 1;
       g.globalAlpha = reducedMotion ? 0.42 : 0.26 + 0.2 * Math.sin(time * 3.4);
       g.fillStyle = pal.warmGlow;
       for (let i = 0; i < LANE_CUE_XS.length; i++) drawChevron(g, LANE_CUE_XS[i], 216, 6.5, -Math.PI * 0.5);
