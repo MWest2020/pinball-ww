@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v23a';
+const CACHE_NAME = 'pinball-ww-v23a-snd';
 
 const CORE_ASSETS = [
   './',
