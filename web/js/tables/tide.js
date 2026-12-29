@@ -51,15 +51,23 @@ export const TIDE_SPRITES = Object.freeze({
 // orbit), >= 70 u clear of the kelp-arch posts and clear of the right-orbit ball path. "Knock" on it to light the grotto.
 // (Retune after the first multibot run: moved up out of the main upper-right flow, r 15 -> 13.)
 export const OKTO_CLAM = Object.freeze({ id: 'oktoClam', bank: 'oktoClam', x: 404, y: 192, r: 13, e: 0.5 });
-export const GROTTO_KNOCKS_REQUIRED = 3; // clam hits or Current flips ("the current knocks too"); +1 per later visit
-export const GROTTO_KNOCKS_MAX = 5;
+// Knocks: a direct clam hit knocks twice, a Current flip once ("the current knocks too").
+// 4 knocks light the first visit, +2 per later visit up to 8 (fix pass after the independent check: the grotto took
+// 15-33% of play time; the classics' second boards take 10-12%).
+export const GROTTO_KNOCKS_REQUIRED = 4;
+export const GROTTO_KNOCKS_STEP = 2;
+export const GROTTO_KNOCKS_MAX = 8;
+export const CLAM_HIT_KNOCKS = 2;
 const LANE_POCKET = Object.freeze({ x: 326, y: 214.6 });
-export const GROTTO_REENTRY_COOL_S = 20; // seconds of real main-board play after a visit before knocks count again
+export const GROTTO_REENTRY_COOL_S = 60; // seconds of real main-board play after a visit before knocks count again
 export const TIDE_CHATTER_COOL_S = 14; // occasional signature-moment lines: at most one per 14 s of real play
 
 // "Okto's Pearl Grotto" mini-board rules
 export const GROTTO_DURATION_S = 38;
-export const GROTTO_TASKS_REQUIRED = 3; // any 3 of 4: Pearls, Anemones, Shoal, Pim's shell
+export const GROTTO_TASKS_REQUIRED = 3; // any 3 of 4: Pearls, Anemones, Shoal, Pim's shell (later visits)
+export const GROTTO_FIRST_TASKS_REQUIRED = 2; // the first visit asks for any 2 of 4
+export const GROTTO_SAVE_S = 10; // Okto catches a draining ball during the first 10 s of a visit (re-fed from the top)
+export const GROTTO_SAVE_Y = 930; // below the flipper tips: a ball here cannot be flipped any more
 export const GROTTO_ANEMONE_HITS = 3;
 export const GROTTO_SHOAL_TASK_HITS = 2; // 2 fish drop targets guide the shoal (all 3 clears the bank for a bonus)
 export const GROTTO_COMPLETE_BONUS = 3000;
@@ -258,7 +266,7 @@ export function countGrottoTasksDone(st) {
 
 function checkGrottoCompletion(game, mb, addScore, emitLabel) {
   const st = mb.state;
-  if (st.completed || countGrottoTasksDone(st) < GROTTO_TASKS_REQUIRED) return false;
+  if (st.completed || countGrottoTasksDone(st) < (st.tasksRequired || GROTTO_TASKS_REQUIRED)) return false;
   st.completed = true;
   addScore(GROTTO_COMPLETE_BONUS);
   emitLabel('label.grottoComplete', GROTTO_COMPLETE_BONUS, XC, 320, true);
@@ -300,7 +308,13 @@ TIDE_TABLE.miniBoards = Object.freeze({
     feed: GROTTO_FEED,
     exitKick: GROTTO_EXIT_KICK,
     buildGeo: (mainFlippers) => buildTideGrottoGeo(mainFlippers || TIDE_TABLE.spec.flippers),
-    createState: () => ({
+    createState: (game) => ({
+      tasksRequired:
+        game && game.tableState && (game.tableState.grottoEntries || 0) > 0
+          ? GROTTO_TASKS_REQUIRED
+          : GROTTO_FIRST_TASKS_REQUIRED,
+      saveLeft: GROTTO_SAVE_S,
+      saves: 0,
       pearlsDone: false,
       pearlHolds: 0,
       pearlEjectSign: 1,
@@ -317,8 +331,10 @@ TIDE_TABLE.miniBoards = Object.freeze({
       completed: false,
     }),
     formatGoal: (mb, lang, translateFn) => {
-      const done = Math.min(GROTTO_TASKS_REQUIRED, countGrottoTasksDone(mb.state));
-      return `${translateFn(lang, 'mini.tide.grotto.goal')} (${done}/${GROTTO_TASKS_REQUIRED})`;
+      const need = (mb.state && mb.state.tasksRequired) || GROTTO_TASKS_REQUIRED;
+      const done = Math.min(need, countGrottoTasksDone(mb.state));
+      const key = need === 2 ? 'mini.tide.grotto.goal2' : 'mini.tide.grotto.goal';
+      return `${translateFn(lang, key)} (${done}/${need})`;
     },
     onEnter: (game) => {
       const ts = game.tableState;
@@ -326,10 +342,25 @@ TIDE_TABLE.miniBoards = Object.freeze({
       ts.grottoLit = false;
       ts.clamKnocks = 0;
       game.frameEvents.push({ kind: 'chime', step: 4 });
-      enqueueTideCameo(ts, { char: 'okto', textKey: 'cameo.tide.grottoEnter' });
+      storyOrChatter(ts, 'toldGrottoEnter', { char: 'okto', textKey: 'cameo.tide.grottoEnter' });
     },
     step: (game, mb, events) => {
       const st = mb.state;
+      // Okto catches a draining ball early in the visit and sends it back in from the top
+      if (st.saveLeft > 0 && game.phase === 'playing') {
+        st.saveLeft = Math.max(0, st.saveLeft - STEP);
+        const b0 = game.world.balls[0];
+        if (b0 && b0.layer === 0 && !b0.scoopId && b0.y > GROTTO_SAVE_Y && b0.vy > 0) {
+          b0.x = GROTTO_FEED.x;
+          b0.y = GROTTO_FEED.y;
+          b0.vx = GROTTO_FEED.vx;
+          b0.vy = GROTTO_FEED.vy;
+          b0.rampId = null;
+          b0.gate = true;
+          st.saves++;
+          events.push({ kind: 'label', key: 'label.grottoSave', points: 0, x: XC, y: 700, important: false });
+        }
+      }
       if (st.pearlGlow > 0) st.pearlGlow = Math.max(0, st.pearlGlow - STEP);
       if (st.anemoneWake > 0) st.anemoneWake = Math.max(0, st.anemoneWake - STEP);
       if (st.shoalResetTimer > 0) {
@@ -468,7 +499,18 @@ function chatterTideCameo(ts, spec) {
 
 /** Knocks needed to light the grotto: 3 for the first visit, one more per later visit (max 5). */
 export function getGrottoKnocksNeeded(ts) {
-  return Math.min(GROTTO_KNOCKS_MAX, GROTTO_KNOCKS_REQUIRED + ((ts && ts.grottoEntries) || 0));
+  return Math.min(GROTTO_KNOCKS_MAX, GROTTO_KNOCKS_REQUIRED + GROTTO_KNOCKS_STEP * ((ts && ts.grottoEntries) || 0));
+}
+
+/** A story line the first time (flag), afterwards only as a rate-limited occasional line. */
+function storyOrChatter(ts, flag, spec) {
+  if (!ts) return;
+  if (!ts[flag]) {
+    ts[flag] = true;
+    enqueueTideCameo(ts, spec);
+  } else {
+    chatterTideCameo(ts, spec);
+  }
 }
 
 /** Whether the "Enter the grotto" insert at the Tide Pool is lit. */
@@ -508,6 +550,9 @@ export function createTideState() {
     clamFlash: 0,
     clamRestTimer: 0,
     pocketRestTimer: 0,
+    toldHighTide: false,
+    toldGrottoLit: false,
+    toldGrottoEnter: false,
     grottoCool: 0, // re-entry cooldown after a visit (real main-board play)
     grottoLit: false,
     grottoEntries: 0,
@@ -560,13 +605,15 @@ function addClamKnock(game, ts, addScore, emitLabel, fromClam) {
     return;
   }
   const needed = getGrottoKnocksNeeded(ts);
-  ts.clamKnocks = Math.min(needed, ts.clamKnocks + 1);
+  ts.clamKnocks = Math.min(needed, ts.clamKnocks + (fromClam ? CLAM_HIT_KNOCKS : 1));
+  // A direct knock is worth more than the passive current: it also grows the Tide Jackpot
+  if (fromClam) ts.jackpotValue = Math.min(6200, ts.jackpotValue + 100);
   if (ts.clamKnocks >= needed) {
     ts.grottoLit = true;
     addScore(300);
     emitLabel('label.grottoLit', 300, OKTO_CLAM.x - 40, OKTO_CLAM.y + 34, true);
     game.frameEvents.push({ kind: 'chime', step: 4 });
-    enqueueTideCameo(ts, { char: 'okto', textKey: 'cameo.tide.grottoLit' });
+    storyOrChatter(ts, 'toldGrottoLit', { char: 'okto', textKey: 'cameo.tide.grottoLit' });
   } else if (fromClam) {
     addScore(650);
     emitLabel('label.clamKnock', 650, OKTO_CLAM.x - 40, OKTO_CLAM.y + 34);
@@ -715,7 +762,7 @@ function flipTideCurrent(game, ts, addScore, emitLabel, bonusPts) {
 /** High Tide rising edge (the table's mode start): Tamar's cameo, except during the finale. */
 function onHighTideRise(game, ts) {
   if (game.missions && game.missions.phase === 'finale') return;
-  enqueueTideCameo(ts, { char: 'tamar', textKey: 'cameo.tide.highTide' });
+  storyOrChatter(ts, 'toldHighTide', { char: 'tamar', textKey: 'cameo.tide.highTide' });
 }
 
 export function onTideEvent(game, ev, addScore, emitLabel) {

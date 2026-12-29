@@ -37,7 +37,12 @@ import {
   GROTTO_EXIT_KICK,
   TIDE_CHATTER_COOL_S,
   GROTTO_KNOCKS_MAX,
+  GROTTO_KNOCKS_STEP,
   GROTTO_REENTRY_COOL_S,
+  GROTTO_FIRST_TASKS_REQUIRED,
+  GROTTO_SAVE_S,
+  GROTTO_FEED,
+  CLAM_HIT_KNOCKS,
   getGrottoKnocksNeeded,
   getTideBackgroundStage,
   countGrottoTasksDone,
@@ -47,6 +52,7 @@ import {
   drawTideGrottoDynamic,
   drawTideGrottoBumperBody,
   drawTideStageBackdrop,
+  getShoalFishSprites,
   getTamarPose,
   getTideGlazeFor,
   TIDE_STAGE_GLAZE,
@@ -380,11 +386,13 @@ test('R11 tide #4: top side: 3 knocks on Okto\'s clam (or Current flips) light t
   const clam = g.world.geo.circles.find((c) => c.kind === 'targetCircle' && c.targetId === OKTO_CLAM.id);
   assert.ok(clam && clam.y < 333, 'the clam must sit in the upper third');
 
+  const jp0 = ts.jackpotValue;
   g.tableEntry.onEvent(g, { kind: 'target', id: OKTO_CLAM.id, bank: OKTO_CLAM.bank, ballId: b.id }, add, emit);
-  assert.equal(ts.clamKnocks, 1);
+  assert.equal(ts.clamKnocks, CLAM_HIT_KNOCKS, 'a direct clam hit knocks twice');
+  assert.ok(ts.jackpotValue > jp0, 'a direct knock also grows the Tide Jackpot');
   assert.ok(labels.includes('label.clamKnock'));
   g.tableEntry.onEvent(g, { kind: 'lanesComplete' }, add, emit);
-  assert.equal(ts.clamKnocks, 2);
+  assert.equal(ts.clamKnocks, CLAM_HIT_KNOCKS + 1, 'a Current flip knocks once');
   assert.equal(ts.grottoLit, false);
   g.tableEntry.onEvent(g, { kind: 'target', id: OKTO_CLAM.id, bank: OKTO_CLAM.bank, ballId: b.id }, add, emit);
   assert.equal(ts.clamKnocks, GROTTO_KNOCKS_REQUIRED);
@@ -401,7 +409,7 @@ test('R11 tide #4: top side: 3 knocks on Okto\'s clam (or Current flips) light t
   bp.vy = -900;
   const evs = runSteps(gp, 40, {});
   assert.ok(evs.some((e) => e.kind === 'target' && e.id === OKTO_CLAM.id));
-  assert.equal(gp.tableState.clamKnocks, 1);
+  assert.equal(gp.tableState.clamKnocks, CLAM_HIT_KNOCKS);
 
   // Rank tie-in: Rank 2 (Shifting Current, 0/1) -> enter via the lit Tide Pool -> complete -> rank completes
   g.missions.phase = 'active';
@@ -438,8 +446,8 @@ test('R11 tide #4: top side: 3 knocks on Okto\'s clam (or Current flips) light t
   g.tableEntry.onEvent(g, { kind: 'target', id: OKTO_CLAM.id, bank: OKTO_CLAM.bank, ballId: b.id }, add, emit);
   assert.equal(ts.clamKnocks, 0, 'no knocks during the cooldown');
   ts.grottoCool = 0;
-  assert.equal(getGrottoKnocksNeeded(ts), GROTTO_KNOCKS_REQUIRED + 1);
-  for (let k = 0; k < GROTTO_KNOCKS_REQUIRED; k++) {
+  assert.equal(getGrottoKnocksNeeded(ts), GROTTO_KNOCKS_REQUIRED + GROTTO_KNOCKS_STEP);
+  for (let k = 0; k < 2; k++) {
     g.tableEntry.onEvent(g, { kind: 'target', id: OKTO_CLAM.id, bank: OKTO_CLAM.bank, ballId: b.id }, add, emit);
   }
   assert.equal(ts.grottoLit, false);
@@ -503,7 +511,7 @@ test('R11 tide #5: grotto declaration, identical lower flippers, exact freeze/re
   g.missions.playTime = 21.0;
   g.missions.timer = 33.3;
   ts.seenRankIndex = 2;
-  const frozenTs = () => JSON.stringify({ ...ts, cameo: null, grottoEntries: 0, grottoLit: false, clamKnocks: 0 });
+  const frozenTs = () => JSON.stringify({ ...ts, cameo: null, grottoEntries: 0, grottoLit: false, clamKnocks: 0, toldGrottoEnter: false });
   const before = frozenTs();
   const msBefore = JSON.stringify(g.missions);
 
@@ -516,8 +524,9 @@ test('R11 tide #5: grotto declaration, identical lower flippers, exact freeze/re
 
   const hudEn = formatMiniBoardHud(g, 'en', t);
   const hudNl = formatMiniBoardHud(g, 'nl', t);
-  assert.ok(hudEn.titleText.includes('Grotto') && hudEn.goalText.includes('(0/3)') && hudEn.badgeText.endsWith(' s'));
-  assert.ok(hudNl.titleText.includes('parelgrot') && hudNl.goalText.includes('(0/3)'));
+  assert.ok(hudEn.titleText.includes('Grotto') && hudEn.goalText.includes('2 of 4') && hudEn.goalText.includes('(0/2)') && hudEn.badgeText.endsWith(' s'));
+  assert.ok(hudNl.titleText.includes('parelgrot') && hudNl.goalText.includes('2 van 4') && hudNl.goalText.includes('(0/2)'));
+  assert.equal(g.miniBoard.state.tasksRequired, GROTTO_FIRST_TASKS_REQUIRED);
 
   const mbBall = g.world.balls[0];
   g.world.flippers.left.a = miniGeo.flippers.up;
@@ -616,7 +625,45 @@ test('R11 tide #6: ball conservation on timer, drain and complete exits with the
     if (gc.miniBoard && gc.miniBoard.phase === 'active') mb.def.onEvent(gc, mb, { kind: 'dropTarget', id, bank: 'grottoShoal' }, add, () => {});
   }
   assert.ok(gc.score >= s0 + GROTTO_COMPLETE_BONUS);
-  assert.equal(countGrottoTasksDone(mb.state), 3);
+  assert.equal(countGrottoTasksDone(mb.state), GROTTO_FIRST_TASKS_REQUIRED, 'the first visit completes at 2 of 4');
+
+  // Later visits ask for 3 of 4
+  const g2 = makePlayingTide(4058);
+  g2.tableState.grottoEntries = 1;
+  enterGrotto(g2);
+  assert.equal(g2.miniBoard.state.tasksRequired, GROTTO_TASKS_REQUIRED);
+  const mb2 = g2.miniBoard;
+  const add2 = (p) => g2.addScore(p);
+  mb2.def.onEvent(g2, mb2, { kind: 'scoop', id: 'pearlClam' }, add2, () => {});
+  mb2.def.onEvent(g2, mb2, { kind: 'target', id: GROTTO_SHELL_ID, bank: 'grottoShell' }, add2, () => {});
+  assert.equal(g2.miniBoard.phase, 'active', 'two tasks are not enough on a later visit');
+  for (let h = 0; h < GROTTO_ANEMONE_HITS; h++) mb2.def.onEvent(g2, mb2, { kind: 'bumper', index: 0 }, add2, () => {});
+  assert.equal(g2.miniBoard.exitReason, 'complete');
+
+  // Okto catches a draining ball during the first GROTTO_SAVE_S seconds (re-fed from the top), not after
+  const gs = makePlayingTide(4057);
+  enterGrotto(gs);
+  const bs = gs.world.balls[0];
+  bs.x = XC;
+  bs.y = 900;
+  bs.vx = 0;
+  bs.vy = 600;
+  const evs = runSteps(gs, Math.round(0.3 / STEP), {});
+  assert.equal(gs.miniBoard && gs.miniBoard.phase, 'active', 'early drain is caught');
+  assert.equal(evs.some((e) => e.kind === 'miniBoardExit'), false);
+  assert.ok(evs.some((e) => e.kind === 'label' && e.key === 'label.grottoSave'));
+  assert.equal(gs.miniBoard.state.saves, 1);
+  assert.equal(gs.world.balls.length, 1);
+  gs.miniBoard.state.saveLeft = 0;
+  const b2 = gs.world.balls[0];
+  b2.x = XC;
+  b2.y = 900;
+  b2.vx = 0;
+  b2.vy = 600;
+  const evs2 = runSteps(gs, Math.round(1.0 / STEP), {});
+  assert.ok(evs2.some((e) => e.kind === 'miniBoardExit' && e.reason === 'drain'), 'after the save window a drain ends the visit');
+  assert.ok(GROTTO_SAVE_S >= 8 && GROTTO_SAVE_S <= 12);
+  assert.ok(GROTTO_FEED.y < 300);
 });
 
 test('R11 tide #7: deferral during the finale (consumed on the next scoop, cleared at ball end), multiball blocked inside, nudge/tilt decay', () => {
@@ -882,48 +929,56 @@ test('R11 tide #9: main-board clam physics: VMAX from every side without tunnell
   }
 });
 
-test('R11 tide #10: draw layer: sprites wired (Tamar, Pim, clam, Okto), fish read as fish, no gradients, no shadowBlur, reduced motion stops the idle motion, cues in en + nl', () => {
-  const g = makePlayingTide(4900);
-  const glow = { warm: { id: 'warm' }, sea: { id: 'sea' }, tide: { id: 'tide' }, lantern: {} };
-  const spr = {
-    turtle: { ready: true, img: { id: 'turtle', naturalWidth: 300, naturalHeight: 320 } },
-    clam: { ready: true, img: { id: 'clam', naturalWidth: 320, naturalHeight: 260 } },
-    seahorse: { ready: true, img: { id: 'seahorse', naturalWidth: 180, naturalHeight: 320 } },
-    octopus: { ready: true, img: { id: 'octopus', naturalWidth: 320, naturalHeight: 320 } },
-  };
-  g.tableState.grottoLit = true;
-  for (const lang of ['en', 'nl']) {
-    const rec = { gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [] };
-    drawTideDynamic(makeMockCtx(rec), g, 0.016, 3.0, false, glow, {}, spr, {}, lang, t);
-    assert.equal(rec.gradCalls, 0);
-    assert.equal(rec.shadowBlurUsed, false);
-    for (const k of ['turtle', 'clam', 'seahorse', 'octopus']) {
-      assert.ok(rec.drawImages.some((d) => d.img === spr[k].img), `main board must draw ${k}`);
+test('R11 tide #10: draw layer: real sprites wired (Tamar, clam), Pim and Okto as portraits until their art lands, shoal fish are fish sprites, no gradients, no shadowBlur, reduced motion stops idle motion, cues in en + nl', () => {
+  withFakeDom(() => {
+    const g = makePlayingTide(4900);
+    const glow = { warm: { id: 'warm' }, sea: { id: 'sea' }, tide: { id: 'tide' }, lantern: {} };
+    const spr = {};
+    for (const k of Object.keys(TIDE_SPRITES)) spr[k] = { ready: true, img: { id: k, naturalWidth: 300, naturalHeight: 300 } };
+    assert.deepEqual(Object.keys(TIDE_SPRITES).sort(), ['clam', 'turtle']);
+    const chars = {};
+    for (const k of Object.keys(TIDE_CHAR_PORTRAITS)) chars[k] = { ready: true, img: { id: `char-${k}`, naturalWidth: 300, naturalHeight: 300 } };
+    g.tableState.grottoLit = true;
+    for (const lang of ['en', 'nl']) {
+      const rec = { gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [] };
+      drawTideDynamic(makeMockCtx(rec), g, 0.016, 3.0, false, glow, {}, spr, {}, lang, t, chars);
+      assert.equal(rec.gradCalls, 0);
+      assert.equal(rec.shadowBlurUsed, false);
+      assert.ok(rec.drawImages.some((d) => d.img === spr.turtle.img), 'Tamar glides on the main board');
+      assert.ok(rec.drawImages.some((d) => d.img === spr.clam.img), 'the clam sprite is drawn');
+      assert.ok(rec.drawImages.some((d) => d.img === chars.pim.img), 'Pim rides the current (portrait until his sprite lands)');
+      assert.ok(rec.drawImages.some((d) => d.img === chars.okto.img), 'Okto peeks when the grotto is lit');
+      assert.ok(rec.texts.some((x) => x.text === t(lang, 'hud.enterGrotto')));
     }
-    assert.ok(rec.texts.some((x) => x.text === t(lang, 'hud.enterGrotto')));
-  }
-  // Without the optional sprites nothing breaks and the clam still shows (vector fallback)
-  const recNo = { gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [], ellipses: 0 };
-  drawTideDynamic(makeMockCtx(recNo), g, 0.016, 3.0, false, glow, {}, {}, {}, 'en', t);
-  assert.ok(recNo.ellipses >= 2, 'vector clam fallback');
-  assert.ok(TAMAR_GLIDE.y + TAMAR_GLIDE.h * 0.5 <= 146, 'Tamar stays above the top lane guides');
-  assert.ok(Math.hypot(PIM_RIDE.x - OKTO_CLAM.x, PIM_RIDE.y - OKTO_CLAM.y) >= OKTO_CLAM.r + PIM_RIDE.h * 0.5 + 12, 'Pim never covers the clam');
-  assert.deepEqual(getTamarPose(1.0, true), getTamarPose(9.0, true));
-  assert.notEqual(getTamarPose(1.0, false).x, getTamarPose(9.0, false).x);
+    // Without any sprites nothing breaks and the clam still shows (vector fallback)
+    const recNo = { gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [], ellipses: 0 };
+    drawTideDynamic(makeMockCtx(recNo), g, 0.016, 3.0, false, glow, {}, {}, {}, 'en', t, null);
+    assert.ok(recNo.ellipses >= 2, 'vector clam fallback');
+    assert.ok(TAMAR_GLIDE.y + TAMAR_GLIDE.h * 0.5 <= 146, 'Tamar stays above the top lane guides');
+    assert.ok(Math.hypot(PIM_RIDE.x - OKTO_CLAM.x, PIM_RIDE.y - OKTO_CLAM.y) >= OKTO_CLAM.r + PIM_RIDE.h * 0.5 + 12, 'Pim never covers the clam');
+    assert.deepEqual(getTamarPose(1.0, true), getTamarPose(9.0, true));
+    assert.notEqual(getTamarPose(1.0, false).x, getTamarPose(9.0, false).x);
 
-  enterGrotto(g);
-  const recG = { gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [], ellipses: 0 };
-  drawTideGrottoDynamic(makeMockCtx(recG), g, g.miniBoard, 0.016, 2.0, false, glow, {}, spr, {}, null);
-  assert.equal(recG.gradCalls, 0);
-  assert.equal(recG.shadowBlurUsed, false);
-  for (const k of ['clam', 'seahorse', 'octopus']) {
-    assert.ok(recG.drawImages.some((d) => d.img === spr[k].img), `grotto must draw ${k}`);
-  }
-  assert.ok(recG.ellipses >= 4, 'three fish bodies and the shell are drawn');
-  assert.ok(recG.texts.some((x) => /^\d+s$/.test(x.text)), 'grotto shows its countdown');
-  const recB = { gradCalls: 0, shadowBlurUsed: false, drawImages: [] };
-  drawTideGrottoBumperBody(makeMockCtx(recB), TIDE_TABLE.palette, '#e8847c', 0, 390, 404, 19, 0);
-  assert.equal(recB.gradCalls, 0);
+    g.tableState.grottoLit = false;
+    enterGrotto(g);
+    const recG = { gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [] };
+    drawTideGrottoDynamic(makeMockCtx(recG), g, g.miniBoard, 0.016, 2.0, false, glow, {}, spr, {}, chars);
+    assert.equal(recG.gradCalls, 0);
+    assert.equal(recG.shadowBlurUsed, false);
+    assert.ok(recG.drawImages.some((d) => d.img === spr.clam.img), 'grotto pearl clam');
+    assert.ok(recG.drawImages.some((d) => d.img === chars.okto.img), 'Okto by his pearls');
+    assert.ok(recG.drawImages.some((d) => d.img === chars.pim.img), 'Pim by his shell');
+    const fish = getShoalFishSprites();
+    assert.ok(fish && fish.normal);
+    const fishDraws = recG.drawImages.filter((d) => d.img === fish.normal);
+    assert.ok(fishDraws.length >= 3, 'three shoal fish (plus the task icon)');
+    for (const d of fishDraws.slice(0, 3)) assert.ok(d.w > d.h * 1.5, 'fish are drawn horizontally, swimming into the board');
+    assert.ok(recG.texts.some((x) => /^\d+s$/.test(x.text)), 'grotto shows its countdown');
+    assert.equal(recG.texts.some((x) => /[◉✿≋◎]/.test(x.text)), false, 'task lamps use drawn icons, not symbols');
+    const recB = { gradCalls: 0, shadowBlurUsed: false, drawImages: [] };
+    drawTideGrottoBumperBody(makeMockCtx(recB), TIDE_TABLE.palette, '#e8847c', 0, 390, 404, 19, 0);
+    assert.equal(recB.gradCalls, 0);
+  });
 });
 
 test('R11 tide #11: i18n en+nl complete and gentle, SW precache + bumped cache, ?test enterMini/jumpRank hooks, other tables untouched', () => {
@@ -931,6 +986,8 @@ test('R11 tide #11: i18n en+nl complete and gentle, SW precache + bumped cache, 
     'hud.enterGrotto',
     'mini.tide.grotto.title',
     'mini.tide.grotto.goal',
+    'mini.tide.grotto.goal2',
+    'label.grottoSave',
     'label.clamKnock',
     'label.grottoLit',
     'label.enterGrotto',

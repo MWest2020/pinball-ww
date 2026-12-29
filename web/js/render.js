@@ -102,7 +102,7 @@ import {
   drawEightyCarriageStatic,
   drawEightyCarriageDynamic,
 } from './tables/eighty-draw.js';
-import { TIDE_STAGE_BGS, TIDE_CHAR_PORTRAITS, TIDE_SPRITES, getTideBackgroundStage } from './tables/tide.js';
+import { TIDE_STAGE_BGS, TIDE_CHAR_PORTRAITS, TIDE_SPRITES, OKTO_CLAM, getTideBackgroundStage } from './tables/tide.js';
 import {
   drawTideStageBackdrop,
   drawTideDynamic,
@@ -2752,6 +2752,8 @@ export function createRenderer(canvas) {
             if (p.x > LANE_X - 20) p.x = 40;
             if (p.x < 40) p.x = LANE_X - 20;
           }
+          // Round 11: keep the fish clear of Okto's clam and its knock pips
+          if (Math.abs(p.x - OKTO_CLAM.x) < 42 && p.y > OKTO_CLAM.y - 36 && p.y < OKTO_CLAM.y + 62) continue;
           const spr = fishSprites[p.kind][dirIdx];
           const fw = p.r * 6.4;
           const fh = fw * (FISH_SPRITE_H / FISH_SPRITE_W);
@@ -2790,7 +2792,9 @@ export function createRenderer(canvas) {
       }
 
       // Round 11: Tamar, Pim, Okto's clam (top side) and the "Enter the grotto" cue
-      drawTideDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, ensureTableSprites('tide'), spriteVis, lang, t);
+      ensureCharImage('tide', 'pim');
+      ensureCharImage('tide', 'okto');
+      drawTideDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, ensureTableSprites('tide'), spriteVis, lang, t, charImgPools.tide || null);
     } else if (def.id === 'atlas') {
       // Live 5-line Constellation chart glowing right inside the centre astrolabe medallion!
       const chart = CONSTELLATIONS[ts.constellationIndex % CONSTELLATIONS.length];

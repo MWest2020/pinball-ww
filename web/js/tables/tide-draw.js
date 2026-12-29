@@ -20,6 +20,8 @@ import {
   TIDE_STAGE_BGS,
   getTideBackgroundStage,
 } from './tide.js';
+// The round-11a current fish look (cached sprites; render.js imports this module too, used at draw time only)
+import { createFishSprite, FISH_SPRITE_W, FISH_SPRITE_H } from '../render.js';
 
 // Calm per-stage glaze strength (stage 1 is pale sand, stage 5 is already a night scene)
 export const TIDE_STAGE_GLAZE = Object.freeze([0.62, 0.56, 0.44, 0.38, 0.24, 0.3]);
@@ -35,11 +37,26 @@ export const GROTTO_CUE = Object.freeze({ x: 166, y: 514, w: 104, h: 17 });
 // Pre-allocated sprite option objects (mutated in place, zero per-frame allocations)
 const SPR_OPTS = { flipX: false, scaleY: 1, alpha: 1, rot: 0, shadow: true };
 const GROTTO_LAMPS = Object.freeze([
-  Object.freeze({ x: 186, y: 552, field: 'pearlsDone', sym: '◉' }),
-  Object.freeze({ x: 231, y: 544, field: 'anemonesDone', sym: '✿' }),
-  Object.freeze({ x: 277, y: 544, field: 'shoalDone', sym: '≋' }),
-  Object.freeze({ x: 322, y: 552, field: 'shellDone', sym: '◎' }),
+  Object.freeze({ x: 186, y: 552, field: 'pearlsDone', icon: 'pearl' }),
+  Object.freeze({ x: 231, y: 544, field: 'anemonesDone', icon: 'anemone' }),
+  Object.freeze({ x: 277, y: 544, field: 'shoalDone', icon: 'fish' }),
+  Object.freeze({ x: 322, y: 552, field: 'shellDone', icon: 'shell' }),
 ]);
+const SEC_LABELS = Object.freeze(Array.from({ length: 61 }, (_, i) => `${i}s`));
+export const SHOAL_FISH_W = 44;
+
+let shoalFish = null;
+/** Lazily build the three cached shoal-fish sprites (the same fish look as the round-11a current fish). */
+export function getShoalFishSprites() {
+  if (shoalFish) return shoalFish;
+  if (typeof document === 'undefined' || !document.createElement) return null;
+  shoalFish = {
+    normal: createFishSprite('#f2a69c', '#ffe3da'),
+    flash: createFishSprite('#fff4ee', '#f2a69c'),
+    dropped: createFishSprite('#9fd9c8', '#6ec4b4'),
+  };
+  return shoalFish;
+}
 const PORTRAIT_STYLE = Object.freeze({
   plateFill: '#d9ece4',
   outerStroke: '#0c2a2e',
@@ -188,69 +205,122 @@ export function drawTideGrottoStatic(g) {
   g.restore();
 }
 
-/** Sleepy sea-anemone pop bumper for the grotto (cached on idle frames; tentacles brighten on a hit). */
+/** Sleepy sea-anemone pop bumper for the grotto: a soft fringe of curling tentacles round a plump body (cached). */
 export function drawTideGrottoBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
   const awake = fl > 0.2;
-  // Tentacle ring
-  g.fillStyle = awake ? '#f7c6bd' : '#d98a80';
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + index * 0.26;
-    const tx = cx + Math.cos(a) * rr * 0.86;
-    const ty = cy + Math.sin(a) * rr * 0.86;
+  g.save();
+  g.lineCap = 'round';
+  // Outer fringe: 18 soft tentacles, alternating long/short, each curling a little
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + index * 0.17;
+    const long = i % 2 === 0;
+    const r0 = rr * 0.55;
+    const r1 = rr * (long ? 1.12 : 0.94);
+    const bend = (long ? 0.32 : -0.26) + (awake ? 0.1 : 0);
+    const x0 = cx + Math.cos(a) * r0;
+    const y0 = cy + Math.sin(a) * r0;
+    const x1 = cx + Math.cos(a + bend) * r1;
+    const y1 = cy + Math.sin(a + bend) * r1;
+    const qx = cx + Math.cos(a + bend * 0.2) * rr * 0.95;
+    const qy = cy + Math.sin(a + bend * 0.2) * rr * 0.95;
     g.beginPath();
-    g.ellipse(tx, ty, rr * 0.3, rr * 0.15, a, 0, Math.PI * 2);
+    g.moveTo(x0, y0);
+    g.quadraticCurveTo(qx, qy, x1, y1);
+    g.strokeStyle = awake ? '#ffd2c8' : long ? '#d98378' : '#c76f66';
+    g.lineWidth = long ? 3.4 : 2.8;
+    g.stroke();
+    g.beginPath();
+    g.arc(x1, y1, long ? 1.9 : 1.5, 0, Math.PI * 2);
+    g.fillStyle = awake ? '#fff4ee' : '#f2b4aa';
     g.fill();
   }
-  // Body disc
+  // Plump body with a soft inner ring and the oral disc
   g.beginPath();
-  g.arc(cx, cy, rr * 0.7, 0, Math.PI * 2);
-  g.fillStyle = awake ? '#ffd9cf' : '#b8665e';
+  g.arc(cx, cy, rr * 0.6, 0, Math.PI * 2);
+  g.fillStyle = awake ? '#ffc9bd' : '#b9625a';
   g.fill();
-  g.strokeStyle = awake ? '#fff4ee' : '#f2a69c';
-  g.lineWidth = 2;
-  g.stroke();
-  // Mouth
   g.beginPath();
-  g.arc(cx, cy, rr * 0.24, 0, Math.PI * 2);
+  g.arc(cx, cy, rr * 0.42, 0, Math.PI * 2);
+  g.strokeStyle = awake ? '#fff4ee' : 'rgba(255, 214, 204, 0.55)';
+  g.lineWidth = 1.4;
+  g.stroke();
+  g.beginPath();
+  g.arc(cx, cy, rr * 0.2, 0, Math.PI * 2);
   g.fillStyle = awake ? '#e8847c' : '#6e2f2c';
   g.fill();
+  g.restore();
 }
 
 // --- Shared little drawings --------------------------------------------------------------------------------
 
-/** A small fish facing +x in local space: body, forked tail fin and an eye (clearly a fish). */
-function drawFishShape(g, len, ht, body, fin, eye) {
-  const hl = len * 0.5;
-  // Tail fin (forked)
+/** A clear spiral sea shell (whelk) centred at (x, y), scale s: shell body, spiral whorl and aperture lip. */
+export function drawSpiralShell(g, x, y, s, lit) {
+  g.save();
+  g.translate(x, y);
   g.beginPath();
-  g.moveTo(-hl * 0.62, 0);
-  g.lineTo(-hl - 2, -ht * 0.62);
-  g.lineTo(-hl + ht * 0.18, 0);
-  g.lineTo(-hl - 2, ht * 0.62);
+  g.moveTo(-11 * s, 7 * s);
+  g.quadraticCurveTo(-13 * s, -8 * s, 1 * s, -11 * s);
+  g.quadraticCurveTo(13 * s, -8 * s, 11 * s, 3 * s);
+  g.quadraticCurveTo(2 * s, 11 * s, -11 * s, 7 * s);
   g.closePath();
-  g.fillStyle = fin;
+  g.fillStyle = lit ? '#ffe6cc' : '#f0c39c';
   g.fill();
-  // Body
+  g.strokeStyle = '#7d4a30';
+  g.lineWidth = 1.3;
+  g.stroke();
+  // Spiral whorl
   g.beginPath();
-  g.ellipse(hl * 0.06, 0, hl * 0.74, ht * 0.5, 0, 0, Math.PI * 2);
-  g.fillStyle = body;
-  g.fill();
-  g.strokeStyle = 'rgba(12, 42, 46, 0.75)';
+  for (let k = 0; k <= 26; k++) {
+    const a = k * 0.48;
+    const r = 7.5 * s * (1 - k / 30);
+    const px = 1 * s + Math.cos(a) * r;
+    const py = -1 * s + Math.sin(a) * r;
+    if (k === 0) g.moveTo(px, py);
+    else g.lineTo(px, py);
+  }
+  g.strokeStyle = '#9a5c3a';
   g.lineWidth = 1.2;
   g.stroke();
-  // Dorsal fin
+  // Aperture lip
   g.beginPath();
-  g.moveTo(-hl * 0.18, -ht * 0.44);
-  g.lineTo(hl * 0.12, -ht * 0.74);
-  g.lineTo(hl * 0.3, -ht * 0.4);
-  g.closePath();
-  g.fillStyle = fin;
+  g.ellipse(-8 * s, 5 * s, 3.2 * s, 2.2 * s, -0.5, 0, Math.PI * 2);
+  g.fillStyle = '#f7a9a0';
   g.fill();
-  // Eye
-  g.beginPath();
-  g.arc(hl * 0.5, -ht * 0.08, Math.max(1.6, ht * 0.13), 0, Math.PI * 2);
-  g.fillStyle = eye;
-  g.fill();
+  g.restore();
+}
+
+/** Small drawn task icon for the grotto lamps (pearl, anemone, fish, shell). */
+function drawTaskIcon(g, icon, x, y, done) {
+  if (icon === 'pearl') {
+    g.beginPath();
+    g.arc(x, y, 5.2, 0, Math.PI * 2);
+    g.fillStyle = done ? '#ffffff' : '#e9e4d6';
+    g.fill();
+    g.beginPath();
+    g.arc(x - 1.6, y - 1.8, 1.5, 0, Math.PI * 2);
+    g.fillStyle = '#b9d6d0';
+    g.fill();
+  } else if (icon === 'anemone') {
+    g.lineCap = 'round';
+    g.strokeStyle = done ? '#7a2f2a' : '#f2a69c';
+    g.lineWidth = 1.6;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3);
+      g.lineTo(x + Math.cos(a + 0.25) * 7.5, y + Math.sin(a + 0.25) * 7.5);
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(x, y, 3, 0, Math.PI * 2);
+    g.fillStyle = done ? '#7a2f2a' : '#f2a69c';
+    g.fill();
+  } else if (icon === 'fish') {
+    const fish = getShoalFishSprites();
+    if (fish) g.drawImage(done ? fish.flash : fish.normal, x - 10, y - 5.6, 20, 11.25);
+  } else {
+    drawSpiralShell(g, x, y, 0.55, done);
+  }
 }
 
 /** Vector giant clam (fallback while the clam sprite loads): two ribbed shells and a soft pearl. */
@@ -299,7 +369,20 @@ export function getTamarPose(time, reducedMotion) {
 }
 
 /** Draw all Tide Garden round-11 story features on the main board (called from render's tide branch). */
-export function drawTideDynamic(g, game, dt, time, reducedMotion, sprites, targetFlash, tableSprites, visState, lang, translateFn) {
+export function drawTideDynamic(
+  g,
+  game,
+  dt,
+  time,
+  reducedMotion,
+  sprites,
+  targetFlash,
+  tableSprites,
+  visState,
+  lang,
+  translateFn,
+  charImages = null,
+) {
   const ts = game.tableState;
   if (!ts) return;
   const pal = game.tableDef.palette;
@@ -406,7 +489,11 @@ export function drawTideDynamic(g, game, dt, time, reducedMotion, sprites, targe
     SPR_OPTS.alpha = 1;
     SPR_OPTS.rot = 0;
     SPR_OPTS.shadow = 0.45;
-    drawSprite(g, tableSprites && tableSprites.seahorse, PIM_RIDE.x + dir * 6 + sway, PIM_RIDE.y + bob, PIM_RIDE.h, SPR_OPTS);
+    const px = PIM_RIDE.x + dir * 6 + sway;
+    const py = PIM_RIDE.y + bob;
+    if (!drawSprite(g, tableSprites && tableSprites.seahorse, px, py, PIM_RIDE.h, SPR_OPTS) && charImages) {
+      drawOvalPortrait(g, 'pim', px, py, 11, 14, charImages, PORTRAIT_STYLE);
+    }
     SPR_OPTS.flipX = false;
   }
 
@@ -417,7 +504,9 @@ export function drawTideDynamic(g, game, dt, time, reducedMotion, sprites, targe
     SPR_OPTS.alpha = 1;
     SPR_OPTS.rot = reducedMotion ? 0 : Math.sin(time * 1.6) * 0.08;
     SPR_OPTS.shadow = 0.5;
-    drawSprite(g, tableSprites && tableSprites.octopus, cx - 34, cy + 6, 30, SPR_OPTS);
+    if (!drawSprite(g, tableSprites && tableSprites.octopus, cx - 34, cy + 6, 30, SPR_OPTS) && charImages) {
+      drawOvalPortrait(g, 'okto', cx - 34, cy + 6, 10, 13, charImages, PORTRAIT_STYLE);
+    }
     SPR_OPTS.rot = 0;
 
     const pool = game.world.geo.scoops && game.world.geo.scoops[0];
@@ -519,11 +608,7 @@ export function drawTideGrottoDynamic(
     g.strokeStyle = done ? '#fff4ee' : pal.accent;
     g.lineWidth = 2;
     g.stroke();
-    g.fillStyle = done ? '#0c2a2e' : 'rgba(230, 250, 242, 0.85)';
-    g.font = '800 12px system-ui, -apple-system, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(lm.sym, lm.x, lm.y + 0.5);
+    drawTaskIcon(g, lm.icon, lm.x, lm.y, done);
   }
 
   // 2. Tide-clock countdown ring in the sand (y = 466)
@@ -548,7 +633,7 @@ export function drawTideGrottoDynamic(
     g.font = '800 16px system-ui, -apple-system, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(`${sec}s`, XC, 467);
+    g.fillText(SEC_LABELS[Math.min(60, sec)], XC, 467);
   }
 
   // 3. The pearl clam saucer at the top centre, with the clam shell above the opening and Okto beside it
@@ -640,27 +725,18 @@ export function drawTideGrottoDynamic(
       g.drawImage(sprites.warm, mx - 32, my - 32, 64, 64);
       g.globalAlpha = 1;
     }
+    // The target itself: a slim rock ledge (the hit line), with Pim's spiral shell resting on it
     g.save();
     g.translate(mx, my);
     g.rotate(ang);
-    roundRect(g, -len * 0.5, -8, len, 16, 5);
-    g.fillStyle = '#1d4a4f';
+    roundRect(g, -len * 0.5, -3.5, len, 7, 3.5);
+    g.fillStyle = '#2b5a5c';
     g.fill();
     g.strokeStyle = tfl > 0.1 || st.shellDone ? '#fff4ee' : pal.accent;
-    g.lineWidth = 2;
-    g.stroke();
-    // A little spiral shell on the pad
-    g.beginPath();
-    g.ellipse(0, 0, 9, 5.5, 0, 0, Math.PI * 2);
-    g.fillStyle = st.shellDone ? '#ffe2c4' : '#f2c9a8';
-    g.fill();
-    g.strokeStyle = '#8a5338';
-    g.lineWidth = 1.1;
-    g.stroke();
-    g.beginPath();
-    g.arc(1.5, 0, 3, 0, Math.PI * 1.6);
+    g.lineWidth = 1.6;
     g.stroke();
     g.restore();
+    drawSpiralShell(g, mx, my - 8, 1.15, st.shellDone || tfl > 0.1);
 
     SPR_OPTS.flipX = false;
     SPR_OPTS.scaleY = 1;
@@ -681,22 +757,19 @@ export function drawTideGrottoDynamic(
     const tfl = (targetFlash && targetFlash[dtg.id]) || 0;
     const mx = (dtg.a[0] + dtg.b[0]) * 0.5;
     const my = (dtg.a[1] + dtg.b[1]) * 0.5;
-    const ang = Math.atan2(dtg.a[1] - dtg.b[1], dtg.a[0] - dtg.b[0]); // head points up the wall
     if (tfl > 0.05) {
       g.globalAlpha = tfl * 0.85;
       g.drawImage(sprites.tide, mx - 22, my - 22, 44, 44);
       g.globalAlpha = 1;
     }
-    g.save();
-    g.translate(mx + 5, my);
-    g.rotate(ang);
-    if (dropped) {
-      g.globalAlpha = 0.32;
-      drawFishShape(g, 30, 12, '#9fd9c8', '#6ec4b4', '#0c2a2e');
+    // Horizontal fish swimming into the board, nose away from the rock wall (the round-11a fish look)
+    const fish = getShoalFishSprites();
+    const fw = dropped ? SHOAL_FISH_W * 0.8 : SHOAL_FISH_W;
+    const fh = fw * (FISH_SPRITE_H / FISH_SPRITE_W);
+    if (fish) {
+      g.globalAlpha = dropped ? 0.3 : 1;
+      g.drawImage(dropped ? fish.dropped : tfl > 0.15 ? fish.flash : fish.normal, mx + 1, my - fh * 0.5, fw, fh);
       g.globalAlpha = 1;
-    } else {
-      drawFishShape(g, 40, 18, tfl > 0.15 ? '#fff4ee' : '#f2a69c', '#e9f7f1', '#0c2a2e');
     }
-    g.restore();
   }
 }
