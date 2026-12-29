@@ -41,11 +41,11 @@ export const LANE_GUIDE_Y1 = 222;
 export const LANE_SENSOR_Y = 202;
 
 /** Arch polyline points from left wall (pi) over top (1.5*pi) to right wall (2*pi). */
-export function archPoints(steps = 32) {
+export function archPoints(steps = 32, arch = ARCH) {
   const pts = [];
   for (let i = 0; i <= steps; i++) {
     const a = Math.PI + (Math.PI * i) / steps;
-    pts.push([ARCH.cx + ARCH.r * Math.cos(a), ARCH.cy + ARCH.r * Math.sin(a)]);
+    pts.push([arch.cx + arch.r * Math.cos(a), arch.cy + arch.r * Math.sin(a)]);
   }
   return pts;
 }
@@ -553,6 +553,271 @@ export function buildTableGeo(spec) {
     outX: inlanesBySide.left.outX,
     outpostY: inlanesBySide.left.topY,
     outpostRightY: inlanesBySide.right.topY,
+  };
+}
+
+/**
+ * Resolve a frozen lower-flipper specification from either an already-built `geo.flippers`
+ * or a raw table `spec.flippers` object so mini-boards use IDENTICAL flipper pivots and physics.
+ */
+function resolveMainFlippers(mainFlippers) {
+  if (mainFlippers && mainFlippers.pivots) {
+    return mainFlippers;
+  }
+  const fSpecRaw = mainFlippers || {};
+  const flipPivotX = fSpecRaw.pivotX ?? PIVOTS.left.x;
+  const flipPivotY = fSpecRaw.pivotY ?? PIVOTS.left.y;
+  const flipOmegaUp = fSpecRaw.omegaUp ?? FLIP_OMEGA_UP;
+  const flipAlphaUp = fSpecRaw.alphaUp ?? Math.round(FLIP_ALPHA_UP * (flipOmegaUp / FLIP_OMEGA_UP));
+  const flipOmegaDown = fSpecRaw.omegaDown ?? FLIP_OMEGA_DOWN;
+  const flipAlphaDown = fSpecRaw.alphaDown ?? FLIP_ALPHA_DOWN;
+  const flipTransfer = fSpecRaw.transfer ?? FLIP_TRANSFER;
+  const flipStrength = Math.round(((flipOmegaUp * flipTransfer) / (FLIP_OMEGA_UP * FLIP_TRANSFER)) * 1000) / 1000;
+  return Object.freeze({
+    pivots: Object.freeze({
+      left: Object.freeze({ x: flipPivotX, y: flipPivotY }),
+      right: Object.freeze({ x: mirrorX(flipPivotX), y: flipPivotY }),
+    }),
+    len: fSpecRaw.len ?? FLIP_LEN,
+    rest: fSpecRaw.rest ?? FLIP_REST,
+    up: fSpecRaw.up ?? FLIP_UP,
+    omegaUp: flipOmegaUp,
+    alphaUp: flipAlphaUp,
+    omegaDown: flipOmegaDown,
+    alphaDown: flipAlphaDown,
+    transfer: flipTransfer,
+    strength: flipStrength,
+  });
+}
+
+/**
+ * Sibling geometry builder for compact temporary mini-boards ("second boards").
+ * - Reuses the main table's EXACT lower flipper spec, pivots, and physics (`mainFlippers`).
+ * - Has NO outlanes and NO shooter lane: outer walls funnel cleanly straight into the flippers.
+ * - Centre drain stays open (draining ends the mini-board without costing a ball).
+ * - Compact arched top strictly inside physics.js ARCH so isOutside() never false-triggers.
+ */
+export function buildMiniBoardGeo(spec, mainFlippers) {
+  const segs = [];
+  const circles = [];
+  const curves = [];
+
+  const addSeg = (a, b, kind = 'wall', extra = {}) => {
+    segs.push({
+      a,
+      b,
+      t: WALL_T,
+      e: 0.48,
+      mu: 0.02,
+      kind,
+      id: `${kind}-${segs.length}`,
+      ...extra,
+    });
+  };
+
+  const flippers = resolveMainFlippers(mainFlippers);
+
+  // Compact top arch centered on XC = 254, r = 232 (XL=22 .. LANE_X=486), strictly inside main ARCH!
+  const archSpec = spec.arch || {};
+  const miniArch = Object.freeze({
+    cx: archSpec.cx ?? XC,
+    cy: archSpec.cy ?? 320,
+    r: archSpec.r ?? (LANE_X - XL) * 0.5, // 232
+  });
+  const arch = archPoints(64, miniArch);
+  for (let i = 0; i < arch.length - 1; i++) {
+    addSeg(arch[i], arch[i + 1], 'arch', { e: 0.06, mu: 0.004 });
+  }
+
+  // Lower inlane funnel (NO outlanes!): outer walls sweep straight into flipper pivots with >= 4 u gap
+  const funnel = spec.funnel || {};
+  const startY = funnel.startY ?? 756;
+  const endX = funnel.endX ?? Math.round(flippers.pivots.left.x - 9);
+  const endY = funnel.endY ?? Math.round(flippers.pivots.left.y - 18);
+  const guideT = funnel.guideT ?? 3.2;
+
+  // Left & right vertical outer walls down to funnel start
+  addSeg([XL, miniArch.cy], [XL, startY], 'wall');
+  addSeg([LANE_X, miniArch.cy], [LANE_X, startY], 'wall');
+
+  // Diagonal no-outlane inlane rails feeding straight onto the two flippers
+  addSeg([XL, startY], [endX, endY], 'inlane', { t: guideT, e: 0.14, mu: 0.03 });
+  addSeg([LANE_X, startY], [mirrorX(endX), endY], 'inlane', { t: guideT, e: 0.14, mu: 0.03 });
+
+  // Lower apron drain funnel below the inlanes (seals outer lower corners cleanly into centre drain)
+  const apronLeft = spec.apron && spec.apron.leftPts
+    ? spec.apron.leftPts
+    : [[XL, startY], [118, 896], [182, 980]];
+  const apronRight = spec.apron && spec.apron.rightPts
+    ? spec.apron.rightPts
+    : apronLeft.map(mirrorPt);
+  for (let i = 0; i < apronLeft.length - 1; i++) {
+    addSeg(apronLeft[i], apronLeft[i + 1], 'apron', { e: 0.3, fromCurve: apronLeft.length > 3 });
+  }
+  addSeg(apronLeft[apronLeft.length - 1], [apronLeft[apronLeft.length - 1][0], H + 40], 'apron', { e: 0.25 });
+  for (let i = 0; i < apronRight.length - 1; i++) {
+    addSeg(apronRight[i], apronRight[i + 1], 'apron', { e: 0.3, fromCurve: apronRight.length > 3 });
+  }
+  addSeg(apronRight[apronRight.length - 1], [apronRight[apronRight.length - 1][0], H + 40], 'apron', { e: 0.25 });
+
+  // Optional slingshots
+  const slings = [];
+  if (spec.sling) {
+    const slBase = {
+      a: SLING_LEFT.a,
+      b: SLING_LEFT.b,
+      c: SLING_LEFT.c,
+      upTilt: SLING_UP_TILT,
+      rounded: false,
+      ...spec.sling,
+    };
+    for (const side of ['left', 'right']) {
+      const m = side === 'left' ? (p) => p : mirrorPt;
+      const slSpec = slBase[side] ? { ...slBase, ...slBase[side] } : slBase;
+      const sa = m(slSpec.a);
+      const sb = m(slSpec.b);
+      const sc = m(slSpec.c);
+      addSeg(sa, sb, 'slingWall', { t: 5, e: 0.50 });
+      addSeg(sb, sc, 'slingWall', { t: 5, e: 0.45 });
+      const len = Math.hypot(sc[0] - sa[0], sc[1] - sa[1]);
+      const dir = side === 'left' ? 1 : -1;
+      const baseNx = Math.abs(sc[1] - sa[1]) / len;
+      const baseNy = -Math.abs(sc[0] - sa[0]) / len;
+      const ang = Math.atan2(-baseNy, baseNx) + slSpec.upTilt;
+      const kick = [dir * Math.cos(ang), -Math.sin(ang)];
+      addSeg(sa, sc, 'kicker', { t: 5.5, e: 0.55, side, kick, id: `sling-${side}` });
+      circles.push({ x: sa[0], y: sa[1], r: 6.5, e: 0.34, kind: 'post', id: `sling-top-${side}` });
+      circles.push({ x: sc[0], y: sc[1], r: 6.5, e: 0.45, kind: 'post', id: `sling-bot-${side}` });
+      slings.push({ side, a: sa, b: sb, c: sc, rounded: !!slSpec.rounded });
+    }
+  }
+
+  // Mini-board walls, curves, posts, targetCircles, bumpers, standTargets, dropTargets, ramps, scoops, spinners, rollovers
+  for (const w of spec.walls || []) {
+    addSeg(w.a, w.b, w.kind || 'guide', { t: w.t ?? 5.5, e: w.e ?? 0.45, mu: w.mu ?? 0.02 });
+  }
+  for (const cv of spec.curves || []) {
+    const pts = cv.pts;
+    const t = cv.t ?? 5.5;
+    const e = cv.e ?? 0.42;
+    const mu = cv.mu ?? 0.015;
+    const kind = cv.kind || 'curvedWall';
+    for (let i = 0; i < pts.length - 1; i++) {
+      addSeg(pts[i], pts[i + 1], kind, { t, e, mu, fromCurve: true });
+    }
+    curves.push({ pts, t, kind });
+  }
+  for (const p of spec.posts || []) {
+    if (Array.isArray(p)) {
+      circles.push({
+        x: p[0],
+        y: p[1],
+        r: p[2] ?? 7,
+        e: p[3] ?? 0.55,
+        kind: 'post',
+        id: p[4] || `mpost-${circles.length}`,
+      });
+    } else {
+      circles.push({
+        x: p.x,
+        y: p.y,
+        r: p.r ?? 7,
+        e: p.e ?? 0.55,
+        kind: 'post',
+        dynamic: !!p.dynamic,
+        id: p.id || `mpost-${circles.length}`,
+      });
+    }
+  }
+  for (const tc of spec.targetCircles || []) {
+    circles.push({
+      x: tc.x,
+      y: tc.y,
+      r: tc.r ?? 14,
+      e: tc.e ?? 0.52,
+      kind: 'targetCircle',
+      targetId: tc.id,
+      bank: tc.bank,
+      id: `tc-${tc.id}`,
+    });
+  }
+  for (let i = 0; i < (spec.bumpers || []).length; i++) {
+    const bp = spec.bumpers[i];
+    circles.push({
+      x: bp.x,
+      y: bp.y,
+      r: bp.r,
+      e: bp.e ?? 0.65,
+      kick: bp.kick,
+      kind: 'bumper',
+      index: i,
+      id: `bumper-${i}`,
+    });
+  }
+  const standTargets = [];
+  for (const tg of spec.standTargets || []) {
+    addSeg(tg.a, tg.b, 'standTarget', {
+      t: 6,
+      e: 0.55,
+      targetId: tg.id,
+      bank: tg.bank,
+      id: `st-${tg.id}`,
+    });
+    standTargets.push(tg);
+  }
+  const dropTargets = [];
+  for (const dt of spec.dropTargets || []) {
+    addSeg(dt.a, dt.b, 'dropTarget', {
+      t: 6,
+      e: 0.5,
+      targetId: dt.id,
+      bank: dt.bank,
+      id: `dt-${dt.id}`,
+    });
+    dropTargets.push(dt);
+  }
+  const ramps = (spec.ramps || []).map(buildRamp);
+  const rampsById = Object.create(null);
+  for (const r of ramps) rampsById[r.id] = r;
+
+  const spinners = (spec.spinners || []).map((sp) => ({
+    ...sp,
+    coolId: `spinner-${sp.id}`,
+  }));
+  const rollovers = (spec.rollovers || []).map((rv) => ({
+    ...rv,
+    coolId: `rollover-${rv.id}`,
+  }));
+
+  return {
+    isMiniBoard: true,
+    hasOutlanes: false,
+    miniArch,
+    segs,
+    curves,
+    circles,
+    gate: null,
+    slings,
+    lanes: [],
+    standTargets,
+    dropTargets,
+    ramps,
+    rampsById,
+    scoops: spec.scoops || [],
+    spinners,
+    rollovers,
+    arch,
+    flippers,
+    extraFlippers: Object.freeze([]),
+    apronLeft,
+    apronRight,
+    inlaneLeft: Object.freeze({ topY: startY, midY: startY, endX, endY, curved: false, outX: XL }),
+    inlaneRight: Object.freeze({ topY: startY, midY: startY, endX, endY, curved: false, outX: XL }),
+    hasLeftKickbackLane: false,
+    hasCentrePost: false,
+    outX: XL,
+    outpostY: startY,
+    outpostRightY: startY,
   };
 }
 

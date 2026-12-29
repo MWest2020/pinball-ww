@@ -90,8 +90,19 @@ import {
   drawEightyLegCue,
   drawEightyDynamic,
   drawEightyCameo,
+  drawEightyCarriageBackdrop,
+  drawEightyCarriageStatic,
+  drawEightyCarriageDynamic,
 } from './tables/eighty-draw.js';
 import { t, formatScore } from './i18n.js';
+
+export const MINI_BOARD_RENDERERS = Object.freeze({
+  'eighty:carriage': Object.freeze({
+    drawBackdrop: drawEightyCarriageBackdrop,
+    drawStatic: drawEightyCarriageStatic,
+    drawDynamic: drawEightyCarriageDynamic,
+  }),
+});
 
 // Tight cabinet bounds inside W x H so phone viewports fill cleanly without large empty bands
 const CAB_X0 = 10;
@@ -284,8 +295,10 @@ export function createRenderer(canvas) {
   // Image cache for playfield background textures (fallback chain: -2.webp -> old .webp -> vector)
   const fieldImages = Object.create(null);
   // Shared bounded stage-background image pools (max STAGE_IMG_MAX_DECODED per active table),
-  // character portrait pools, and on-board illustrated sprite pools
+  // character portrait pools, on-board illustrated sprite pools, and mini-board backdrop pools
   const stageImgPools = Object.create(null);
+  const miniBgPools = Object.create(null);
+  const stageKeepSet = new Set(); // reused per frame to avoid Set allocations
   const charImgPools = Object.create(null);
   const spriteImgPools = Object.create(null);
   // Pre-allocated visual-only animation state for on-board sprites (zero physics mutation, zero per-frame alloc)
@@ -315,13 +328,19 @@ export function createRenderer(canvas) {
     eightyFoggTimer: 0,
     eightyFixPos: -1,
     eightyFixFaceRight: null,
+    eightyCarriageFixPos: -1,
+    eightyCarriageFixFaceRight: null,
   };
   let stageUseSeq = 0;
   const stageBgState = {
     tableId: null,
+    miniKey: null,
     fromStage: 0,
     toStage: 0,
+    fromImgRef: null,
+    lastToImgRef: null,
     fade: 1,
+    fadeDur: 0.85,
     scaleFrom: ALICE_BG_SCALE_NORMAL,
     scaleTo: ALICE_BG_SCALE_NORMAL,
     scaleT: 1,
@@ -330,6 +349,7 @@ export function createRenderer(canvas) {
   };
   const stageBgCache = {
     tableId: null,
+    boardKey: null,
     cw: 0,
     ch: 0,
     dpr: 0,
@@ -398,6 +418,7 @@ export function createRenderer(canvas) {
   let dpr = 1;
   let fit = fitTable(cw, ch);
   let cachedTableId = null;
+  let cachedBaseTableId = null;
   let cachedW = 0;
   let cachedH = 0;
   let reducedMotion = false;
@@ -589,6 +610,52 @@ export function createRenderer(canvas) {
     return spriteImgPools[tableId] || null;
   }
 
+  function ensureMiniBgImage(tableId, miniId, bgUrl) {
+    if (!bgUrl) return { img: null, ready: false, failed: false };
+    // Reuse existing stage pool entry when the mini-board shares a stage background URL
+    const cfg = STAGE_TABLE_CONFIG[tableId];
+    if (cfg && cfg.urls) {
+      const idx = cfg.urls.indexOf(bgUrl);
+      if (idx >= 0) {
+        stageKeepSet.clear();
+        stageKeepSet.add(idx);
+        return ensureStageImage(tableId, idx, stageKeepSet);
+      }
+    }
+    const pool = (miniBgPools[tableId] ||= Object.create(null));
+    const now = Date.now();
+    let rec = pool[miniId];
+    if (rec && rec.src === bgUrl) {
+      if (!rec.failed || now - rec.failedAt < STAGE_IMG_RETRY_MS) return rec;
+      releaseStageImageRecord(rec);
+    } else {
+      rec = { img: null, ready: false, failed: false, failedAt: 0, src: bgUrl };
+      pool[miniId] = rec;
+    }
+    if (typeof Image === 'undefined') return rec;
+    rec.failed = false;
+    rec.ready = false;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (pool[miniId] !== rec) return;
+      rec.img = img;
+      rec.ready = true;
+      rec.failed = false;
+      stageBgCache.dirty = true;
+    };
+    img.onerror = () => {
+      if (pool[miniId] !== rec) return;
+      rec.img = null;
+      rec.ready = false;
+      rec.failed = true;
+      rec.failedAt = Date.now();
+      stageBgCache.dirty = true;
+    };
+    img.src = bgUrl;
+    return rec;
+  }
+
   function resetSpriteVis() {
     spriteVis.tableId = null;
     spriteVis.rabbitPos = -1;
@@ -612,6 +679,8 @@ export function createRenderer(canvas) {
     spriteVis.eightyFoggTimer = 0;
     spriteVis.eightyFixPos = -1;
     spriteVis.eightyFixFaceRight = null;
+    spriteVis.eightyCarriageFixPos = -1;
+    spriteVis.eightyCarriageFixFaceRight = null;
   }
 
   function resetVisuals() {
@@ -622,9 +691,13 @@ export function createRenderer(canvas) {
     floatLabels.length = 0;
     shakeTimer = 0;
     stageBgState.tableId = null;
+    stageBgState.miniKey = null;
     stageBgState.fromStage = 0;
     stageBgState.toStage = 0;
+    stageBgState.fromImgRef = null;
+    stageBgState.lastToImgRef = null;
     stageBgState.fade = 1;
+    stageBgState.fadeDur = 0.85;
     stageBgState.scaleFrom = 1;
     stageBgState.scaleTo = 1;
     stageBgState.scaleT = 1;
@@ -962,10 +1035,13 @@ export function createRenderer(canvas) {
   }
 
   /** Draw soft painterly backdrop + beveled rails + static drop shadows onto staticCanvas & rampCanvas. */
-  function drawStaticPlayfield(game) {
+  function drawStaticPlayfield(game, boardCacheKey = game.tableId) {
     const def = game.tableDef;
     const pal = def.palette;
     const geo = game.world.geo;
+    const isMini = !!geo.isMiniBoard;
+    const miniId = isMini && game.miniBoard ? game.miniBoard.id : null;
+    const miniRend = miniId ? MINI_BOARD_RENDERERS[`${def.id}:${miniId}`] || null : null;
     const imgRec = loadFieldImage(def);
 
     staticCanvas.width = Math.round(cw * dpr);
@@ -991,11 +1067,21 @@ export function createRenderer(canvas) {
 
     // Clip to inner playfield contour (rounded top arch + straight sides)
     sctx.save();
-    playfieldClipPath(sctx);
+    playfieldClipPath(sctx, geo);
     sctx.clip();
 
     // Base painterly gradient undercoat + texture
-    if (def.id === 'alice') {
+    if (isMini) {
+      // Punch clean transparent window inside mini-board clip so cached stageBgCanvas composites underneath!
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
+      if (miniRend && typeof miniRend.drawStatic === 'function') {
+        miniRend.drawStatic(sctx, def, geo);
+      }
+    } else if (def.id === 'alice') {
       // Punch clean transparent window inside playfieldClipPath so offscreen-cached / cross-fading stage backgrounds composite underneath!
       sctx.save();
       sctx.globalCompositeOperation = 'destination-out';
@@ -1097,22 +1183,24 @@ export function createRenderer(canvas) {
       }
     }
 
-    // Subtle inlaid table floor guides + bespoke centre art medallion (NOT an empty circle!)
-    drawCentreArt(sctx, def);
-    drawTableInlays(sctx, def, geo);
-    if (def.id === 'alice') {
-      drawAliceStaticFeatures(sctx, def);
-    } else if (def.id === 'moby') {
-      drawMobyStaticFeatures(sctx, def, geo);
-    } else if (def.id === 'eighty') {
-      drawEightyStaticFeatures(sctx, def, geo);
-    }
+    // Subtle inlaid table floor guides + bespoke centre art medallion (main board only)
+    if (!isMini) {
+      drawCentreArt(sctx, def);
+      drawTableInlays(sctx, def, geo);
+      if (def.id === 'alice') {
+        drawAliceStaticFeatures(sctx, def);
+      } else if (def.id === 'moby') {
+        drawMobyStaticFeatures(sctx, def, geo);
+      } else if (def.id === 'eighty') {
+        drawEightyStaticFeatures(sctx, def, geo);
+      }
 
-    // Shooter lane recessed wooden/stone trough with inner bevel shadow
-    sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-    sctx.fillRect(LANE_X + 4, 236, XR - LANE_X - 8, H - 236);
-    sctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-    sctx.fillRect(LANE_X + 4, 236, 7, H - 236);
+      // Shooter lane recessed wooden/stone trough with inner bevel shadow
+      sctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      sctx.fillRect(LANE_X + 4, 236, XR - LANE_X - 8, H - 236);
+      sctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+      sctx.fillRect(LANE_X + 4, 236, 7, H - 236);
+    }
 
     // --- STATIC DROP SHADOWS UNDER ALL RAISED PARTS (zero per-frame blur!) ---
     sctx.save();
@@ -1527,11 +1615,12 @@ export function createRenderer(canvas) {
     }
 
     // Release decoded stage images from any previous table when switching tables
-    if (cachedTableId && cachedTableId !== def.id) {
-      releaseTableStageImages(cachedTableId);
+    if (cachedBaseTableId && cachedBaseTableId !== def.id) {
+      releaseTableStageImages(cachedBaseTableId);
       stageBgCache.dirty = true;
     }
-    cachedTableId = def.id;
+    cachedBaseTableId = def.id;
+    cachedTableId = boardCacheKey;
     cachedW = cw;
     cachedH = ch;
   }
@@ -1648,7 +1737,17 @@ export function createRenderer(canvas) {
     g.restore();
   }
 
-  function playfieldClipPath(g) {
+  function playfieldClipPath(g, geo = null) {
+    if (geo && geo.isMiniBoard && geo.miniArch) {
+      const a = geo.miniArch;
+      g.beginPath();
+      g.moveTo(XL, H);
+      g.lineTo(XL, a.cy);
+      g.arc(a.cx, a.cy, a.r, Math.PI, Math.PI * 2, false);
+      g.lineTo(LANE_X, H);
+      g.closePath();
+      return;
+    }
     g.beginPath();
     g.moveTo(XL, H);
     g.lineTo(XL, ARCH.cy);
@@ -2195,11 +2294,11 @@ export function createRenderer(canvas) {
     }
   }
 
-  /** Pre-render idle bumper sprites once per table (avoids per-frame static bumper vector work). */
-  function ensureBumperSprites(game) {
+  /** Pre-render idle bumper sprites once per board (avoids per-frame static bumper vector work). */
+  function ensureBumperSprites(game, boardKey = game.tableDef.id) {
     const def = game.tableDef;
-    if (bumperSpriteTable === def.id) return;
-    bumperSpriteTable = def.id;
+    if (bumperSpriteTable === boardKey) return;
+    bumperSpriteTable = boardKey;
     bumperSprites = [];
     const pal = def.palette;
     const bumperCols = [pal.bumperA, pal.bumperB, pal.bumperC];
@@ -2220,8 +2319,8 @@ export function createRenderer(canvas) {
   }
 
   /** Draw table-themed pop bumpers using cached idle sprites (vector redraw only during active hit flash). */
-  function drawThemedBumpers(g, game) {
-    ensureBumperSprites(game);
+  function drawThemedBumpers(g, game, boardKey = game.tableDef.id) {
+    ensureBumperSprites(game, boardKey);
     const def = game.tableDef;
     const pal = def.palette;
     const geo = game.world.geo;
@@ -2411,7 +2510,7 @@ export function createRenderer(canvas) {
     drawFlipperSegment(g, flipperLine(side, angle, flipperSpec), pal);
   }
 
-  function drawTableMechanics(g, game, dt) {
+  function drawTableMechanics(g, game, dt, lang = 'en') {
     const def = game.tableDef;
     const pal = def.palette;
     const ts = game.tableState;
@@ -2429,7 +2528,7 @@ export function createRenderer(canvas) {
     }
     if (def.id === 'eighty') {
       const tableSprites = ensureTableSprites('eighty');
-      drawEightyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis);
+      drawEightyDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, tableSprites, spriteVis, lang, t);
       return;
     }
 
@@ -2649,8 +2748,14 @@ export function createRenderer(canvas) {
 
   function render(game, dt, lang) {
     if (!game) return;
-    if (cachedTableId !== game.tableId || cachedW !== cw || cachedH !== ch) {
-      drawStaticPlayfield(game);
+    const mb = game.miniBoard;
+    const isMiniActive = !!(mb && (mb.phase === 'active' || mb.phase === 'exiting'));
+    const miniKey = isMiniActive ? mb.id : null;
+    const boardCacheKey = isMiniActive ? `${game.tableId}:mini:${mb.id}` : game.tableId;
+    const miniRend = isMiniActive ? MINI_BOARD_RENDERERS[`${game.tableId}:${mb.id}`] || null : null;
+
+    if (cachedTableId !== boardCacheKey || cachedW !== cw || cachedH !== ch) {
+      drawStaticPlayfield(game, boardCacheKey);
     }
 
     // Decay transient visual flashes
@@ -2681,22 +2786,27 @@ export function createRenderer(canvas) {
     const syPx = Math.round(sy * dpr);
 
     // 1. Blit pre-rendered static layer with matching nudge shake offset.
-    //    For stage-background tables (80 Days, Alice), use the shared offscreen stageBgCanvas cache during
-    //    steady frames (1 drawImage blit, zero full-image redraw!) and composite live ONLY during a cross-fade or scale ease.
+    //    For stage-background tables and mini-boards, use the shared offscreen stageBgCanvas cache during
+    //    steady frames (1 drawImage blit, zero full-image redraw!) and composite live ONLY during cross-fade/scale ease.
     const stageCfg = STAGE_TABLE_CONFIG[def.id] || null;
+    const useStageBgPath = !!(stageCfg || isMiniActive);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (sxPx !== 0 || syPx !== 0 || stageCfg) {
+    if (sxPx !== 0 || syPx !== 0 || useStageBgPath) {
       ctx.fillStyle = pal.bgBot;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
-    if (stageCfg) {
-      const targetStage = stageCfg.getStage(game);
-      const targetScale = stageCfg.getTargetScale(game);
+    if (useStageBgPath) {
+      const targetStage = isMiniActive ? -1 : stageCfg.getStage(game);
+      const targetScale = isMiniActive ? 1.0 : stageCfg.getTargetScale(game);
       if (!stageBgState.initialized || stageBgState.tableId !== def.id) {
         stageBgState.tableId = def.id;
-        stageBgState.fromStage = targetStage;
+        stageBgState.miniKey = miniKey;
+        stageBgState.fromStage = Math.max(0, targetStage);
         stageBgState.toStage = targetStage;
+        stageBgState.fromImgRef = null;
+        stageBgState.lastToImgRef = null;
         stageBgState.fade = 1;
+        stageBgState.fadeDur = 0.85;
         stageBgState.scaleFrom = targetScale;
         stageBgState.scaleTo = targetScale;
         stageBgState.scaleT = 1;
@@ -2704,13 +2814,25 @@ export function createRenderer(canvas) {
         stageBgState.initialized = true;
         stageBgCache.dirty = true;
       } else {
-        if (targetStage !== stageBgState.toStage) {
-          stageBgState.fromStage = stageBgState.toStage;
+        const miniChanged = stageBgState.miniKey !== miniKey;
+        if (miniChanged) {
+          stageBgState.miniKey = miniKey;
+          stageBgState.fromImgRef = stageBgState.lastToImgRef;
+          stageBgState.fromStage = Math.max(0, stageBgState.toStage);
           stageBgState.toStage = targetStage;
+          stageBgState.fadeDur = 0.35;
+          stageBgState.fade = reducedMotion ? 1 : 0;
+          stageBgCache.dirty = true;
+        } else if (!isMiniActive && targetStage !== stageBgState.toStage) {
+          stageBgState.fromImgRef = null;
+          stageBgState.fromStage = Math.max(0, stageBgState.toStage);
+          stageBgState.toStage = targetStage;
+          stageBgState.fadeDur = 0.85;
           stageBgState.fade = reducedMotion ? 1 : 0;
           stageBgCache.dirty = true;
         } else if (stageBgState.fade < 1) {
-          stageBgState.fade = reducedMotion ? 1 : Math.min(1, stageBgState.fade + dt / 0.85);
+          const dur = stageBgState.fadeDur || 0.85;
+          stageBgState.fade = reducedMotion ? 1 : Math.min(1, stageBgState.fade + dt / dur);
           if (stageBgState.fade >= 1) stageBgCache.dirty = true;
         }
         if (Math.abs(targetScale - stageBgState.scaleTo) > 1e-4) {
@@ -2720,7 +2842,7 @@ export function createRenderer(canvas) {
           if (reducedMotion) stageBgState.scale = targetScale;
           stageBgCache.dirty = true;
         } else if (stageBgState.scaleT < 1) {
-          const dur = stageCfg.scaleDuration || 0.4;
+          const dur = (stageCfg && stageCfg.scaleDuration) || 0.4;
           stageBgState.scaleT = reducedMotion ? 1 : Math.min(1, stageBgState.scaleT + dt / dur);
           const u = stageBgState.scaleT;
           const eased = u * u * (3 - 2 * u);
@@ -2732,20 +2854,35 @@ export function createRenderer(canvas) {
         }
       }
 
-      const nextStage = (stageBgState.toStage + 1) % stageCfg.urls.length;
-      const keepSet = new Set([stageBgState.toStage]);
-      if (stageBgState.fade < 1) keepSet.add(stageBgState.fromStage);
-      else keepSet.add(nextStage);
-
-      const fromRec = ensureStageImage(def.id, stageBgState.fromStage, keepSet);
-      const toRec = ensureStageImage(def.id, stageBgState.toStage, keepSet);
-      // Lazily warm ONLY the next stage once the current stage is ready (capped at STAGE_IMG_MAX_DECODED)
-      if (toRec.ready && stageBgState.fade >= 1) {
-        ensureStageImage(def.id, nextStage, keepSet);
-      }
       const fallbackRec = loadFieldImage(def);
-      const fromImg = fromRec.ready ? fromRec.img : (fallbackRec.ready ? fallbackRec.img : null);
-      const toImg = toRec.ready ? toRec.img : (fallbackRec.ready ? fallbackRec.img : null);
+      let fromImg = null;
+      let toImg = null;
+      if (isMiniActive) {
+        const miniRec = ensureMiniBgImage(def.id, mb.id, mb.def && mb.def.bg);
+        toImg = miniRec.ready ? miniRec.img : (fallbackRec.ready ? fallbackRec.img : null);
+        fromImg = stageBgState.fromImgRef || toImg;
+      } else {
+        const nextStage = (stageBgState.toStage + 1) % stageCfg.urls.length;
+        stageKeepSet.clear();
+        stageKeepSet.add(stageBgState.toStage);
+        if (stageBgState.fade < 1) stageKeepSet.add(stageBgState.fromStage);
+        else stageKeepSet.add(nextStage);
+
+        const fromRec = ensureStageImage(def.id, stageBgState.fromStage, stageKeepSet);
+        const toRec = ensureStageImage(def.id, stageBgState.toStage, stageKeepSet);
+        // Lazily warm ONLY the next stage once the current stage is ready (capped at STAGE_IMG_MAX_DECODED)
+        if (toRec.ready && stageBgState.fade >= 1) {
+          ensureStageImage(def.id, nextStage, stageKeepSet);
+        }
+        fromImg = stageBgState.fromImgRef || (fromRec.ready ? fromRec.img : (fallbackRec.ready ? fallbackRec.img : null));
+        toImg = toRec.ready ? toRec.img : (fallbackRec.ready ? fallbackRec.img : null);
+      }
+      stageBgState.lastToImgRef = toImg;
+
+      const backdropFn =
+        (isMiniActive && miniRend && miniRend.drawBackdrop) ||
+        (stageCfg && stageCfg.drawBackdrop) ||
+        drawEightyStageBackdrop;
 
       const isAnimating = stageBgState.fade < 1 || stageBgState.scaleT < 1;
       if (isAnimating) {
@@ -2755,15 +2892,16 @@ export function createRenderer(canvas) {
         ctx.save();
         ctx.translate(fit.x + sx, fit.y + sy);
         ctx.scale(fit.s, fit.s);
-        playfieldClipPath(ctx);
+        playfieldClipPath(ctx, geo);
         ctx.clip();
-        stageCfg.drawBackdrop(ctx, def, fromImg, toImg, stageBgState.fade, stageBgState.scale);
+        backdropFn(ctx, def, fromImg, toImg, stageBgState.fade, stageBgState.scale);
         ctx.restore();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       } else {
         const needsBake =
           stageBgCache.dirty ||
           stageBgCache.tableId !== def.id ||
+          stageBgCache.boardKey !== boardCacheKey ||
           stageBgCache.cw !== cw ||
           stageBgCache.ch !== ch ||
           stageBgCache.dpr !== dpr ||
@@ -2783,11 +2921,12 @@ export function createRenderer(canvas) {
           stageBgCtx.save();
           stageBgCtx.translate(fit.x, fit.y);
           stageBgCtx.scale(fit.s, fit.s);
-          playfieldClipPath(stageBgCtx);
+          playfieldClipPath(stageBgCtx, geo);
           stageBgCtx.clip();
-          stageCfg.drawBackdrop(stageBgCtx, def, null, toImg, 1, stageBgState.scale);
+          backdropFn(stageBgCtx, def, null, toImg, 1, stageBgState.scale);
           stageBgCtx.restore();
           stageBgCache.tableId = def.id;
+          stageBgCache.boardKey = boardCacheKey;
           stageBgCache.cw = cw;
           stageBgCache.ch = ch;
           stageBgCache.dpr = dpr;
@@ -2810,34 +2949,6 @@ export function createRenderer(canvas) {
     roundRectPath(ctx, CAB_X0 + 4, CAB_Y0 + 4, CAB_X1 - CAB_X0 - 8, CAB_Y1 - CAB_Y0 - 8, 22);
     ctx.clip();
 
-    // 3. Calm warm Finale ambient light show (when Finale celebration mode is running)
-    drawFinaleLightShow(ctx, game, time);
-
-    // 4. Top rollover lane lights + moving Skill Shot highlight
-    for (let i = 0; i < geo.lanes.length; i++) {
-      const lane = geo.lanes[i];
-      const lx = (lane.x0 + lane.x1) * 0.5;
-      const ly = lane.y;
-      const lit = game.topLanes[i];
-      const isSkill = game.skillActive && game.skillLane === i;
-
-      if (isSkill) {
-        const pulse = reducedMotion ? 0.65 : 0.45 + 0.4 * Math.sin(time * 7);
-        ctx.globalAlpha = pulse * 0.62;
-        ctx.drawImage(warmGlowSprite, lx - 24, ly - 24, 48, 48);
-        ctx.globalAlpha = 1;
-      }
-
-      ctx.beginPath();
-      ctx.arc(lx, ly, 9.5, 0, Math.PI * 2);
-      ctx.fillStyle = lit || isSkill ? pal.warmGlow : 'rgba(8, 14, 24, 0.48)';
-      ctx.fill();
-      ctx.strokeStyle = lit || isSkill ? pal.accent : 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    // 4. Pulsing lit shot-goal arrows & inserts + persistent 5-rank playfield ladder
     if (stageCfg && stageCfg.spriteUrls) {
       if (spriteVis.tableId !== def.id) {
         resetSpriteVis();
@@ -2845,19 +2956,81 @@ export function createRenderer(canvas) {
       }
       ensureTableSprites(def.id);
     }
-    drawGoalInserts(ctx, game, time);
-    if (def.id === 'eighty') {
-      drawEightyLegCue(ctx, game, time, reducedMotion, glowSprites, spriteImgPools.eighty || null);
-    }
-    drawRankLadder(ctx, game, time);
 
-    // 5. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)
-    drawTableMechanics(ctx, game, dt);
+    if (isMiniActive) {
+      // --- MINI-BOARD DYNAMIC LAYER (whole playfield belongs to the mini-board!) ---
+      if (miniRend && typeof miniRend.drawDynamic === 'function') {
+        miniRend.drawDynamic(
+          ctx,
+          game,
+          mb,
+          dt,
+          time,
+          reducedMotion,
+          glowSprites,
+          targetFlash,
+          spriteImgPools[def.id] || null,
+          spriteVis,
+        );
+      }
+      // Mini-board slingshots (if declared)
+      if (geo.slings && geo.slings.length) {
+        ctx.lineCap = 'round';
+        for (const sl of geo.slings) {
+          const f = slingFlash[sl.side] || 0;
+          ctx.beginPath();
+          ctx.moveTo(sl.a[0], sl.a[1]);
+          ctx.lineTo(sl.c[0], sl.c[1]);
+          ctx.strokeStyle = f > 0.05 ? pal.warmGlow : pal.flipperRubber;
+          ctx.lineWidth = 8 + f * 3;
+          ctx.stroke();
+        }
+      }
+      // Mini-board pop bumpers
+      drawThemedBumpers(ctx, game, boardCacheKey);
+    } else {
+      // --- MAIN-BOARD DYNAMIC LAYER ---
+      // 3. Calm warm Finale ambient light show (when Finale celebration mode is running)
+      drawFinaleLightShow(ctx, game, time);
 
-    // 6. Styled Scoops / Saucers
-    for (const sc of geo.scoops) {
-      if (def.id === 'lantern' && !game.tableState.multiball) {
-        const urgent = game.tableState.lockBoosted || game.tableState.lanternsLit >= 2;
+      // 4. Top rollover lane lights + moving Skill Shot highlight
+      for (let i = 0; i < geo.lanes.length; i++) {
+        const lane = geo.lanes[i];
+        const lx = (lane.x0 + lane.x1) * 0.5;
+        const ly = lane.y;
+        const lit = game.topLanes[i];
+        const isSkill = game.skillActive && game.skillLane === i;
+
+        if (isSkill) {
+          const pulse = reducedMotion ? 0.65 : 0.45 + 0.4 * Math.sin(time * 7);
+          ctx.globalAlpha = pulse * 0.62;
+          ctx.drawImage(warmGlowSprite, lx - 24, ly - 24, 48, 48);
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.beginPath();
+        ctx.arc(lx, ly, 9.5, 0, Math.PI * 2);
+        ctx.fillStyle = lit || isSkill ? pal.warmGlow : 'rgba(8, 14, 24, 0.48)';
+        ctx.fill();
+        ctx.strokeStyle = lit || isSkill ? pal.accent : 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // 4. Pulsing lit shot-goal arrows & inserts + persistent 5-rank playfield ladder
+      drawGoalInserts(ctx, game, time);
+      if (def.id === 'eighty') {
+        drawEightyLegCue(ctx, game, time, reducedMotion, glowSprites, spriteImgPools.eighty || null);
+      }
+      drawRankLadder(ctx, game, time);
+
+      // 5. Table-specific dynamic mechanics (lanterns, current particles, constellation, spinner, telescope)
+      drawTableMechanics(ctx, game, dt, lang);
+
+      // 6. Styled Scoops / Saucers
+      for (const sc of geo.scoops) {
+        if (def.id === 'lantern' && !game.tableState.multiball) {
+          const urgent = game.tableState.lockBoosted || game.tableState.lanternsLit >= 2;
         const pulse = reducedMotion ? 0.65 : 0.42 + 0.36 * Math.sin(time * (urgent ? 6 : 3.5));
         ctx.globalAlpha = pulse * (urgent ? 0.95 : 0.55);
         ctx.drawImage(lanternGlowSprite, sc.x - 36, sc.y - 36, 72, 72);
@@ -2997,7 +3170,7 @@ export function createRenderer(canvas) {
     }
 
     // 9. Table-themed Pop Bumpers (lantern domes, coral/anemone rings, brass astrolabe caps)
-    drawThemedBumpers(ctx, game);
+    drawThemedBumpers(ctx, game, boardCacheKey);
 
     // 10. Outlane saver lights (Calm mode or earned Classic table save) & Center Ball Save indicator
     const leftOutLit = game.world.outlaneSaver || game.world.outlaneSaveLeft;
@@ -3155,6 +3328,21 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = 1;
     }
 
+    // Saucer-like capture ring while entering a mini-board from the main board
+    if (mb && mb.phase === 'entering' && mb.holdPos) {
+      const hp = mb.holdPos;
+      const ringR = 22 + (reducedMotion ? 0 : Math.sin(time * 10) * 3);
+      ctx.globalAlpha = 0.78;
+      ctx.drawImage(warmGlowSprite, hp.x - 36, hp.y - 36, 72, 72);
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.warmGlow;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    } // end main-board vs mini-board split
+
     // 11b. Story character cameo on the lower apron below the flippers — drawn BEFORE flippers & balls
     //      so it NEVER covers a live ball (even in the drain gap), and hidden cleanly at gameover!
     const apronCameoActive = !!(
@@ -3209,7 +3397,7 @@ export function createRenderer(canvas) {
 
     // 16. Subtle pull-to-launch hint positioned cleanly on the quiet lower apron (100% clear of slingshots & flippers)
     ensurePillCache(lang);
-    if (game.phase === 'ready' && !game.pulling) {
+    if (!isMiniActive && game.phase === 'ready' && !game.pulling) {
       const alpha = reducedMotion ? 0.84 : 0.62 + 0.26 * Math.sin(time * 3.2);
       const hintY = apronCameoActive ? 772 : 946;
       ctx.globalAlpha = alpha;
@@ -3227,7 +3415,7 @@ export function createRenderer(canvas) {
     }
 
     // Star Atlas telescope prompt cleanly clear of slingshots, centre medallion & rank ladder
-    if (def.id === 'atlas' && game.tableState.telescopeActive) {
+    if (!isMiniActive && def.id === 'atlas' && game.tableState.telescopeActive) {
       ctx.fillStyle = 'rgba(10, 14, 24, 0.80)';
       roundRectPath(ctx, XC - aimHintW * 0.5, 944, aimHintW, 26, 13);
       ctx.fill();
@@ -3289,6 +3477,8 @@ export function createRenderer(canvas) {
       cachedBlits: stageBgBlitCount,
       stageScale: stageBgState.scale,
       stageIndex: stageBgState.toStage,
+      miniKey: stageBgState.miniKey,
+      fade: stageBgState.fade,
       decodedCount: stageBgState.tableId && stageImgPools[stageBgState.tableId]
         ? Object.keys(stageImgPools[stageBgState.tableId]).length
         : 0,

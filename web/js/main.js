@@ -2,7 +2,14 @@
 
 import { TABLE_LIST } from './tables/index.js';
 import { formatEightyLegHud } from './tables/eighty.js';
-import { createGame, stepGame, triggerNudge, getGameSnapshot, findFinaleSummaryForToast } from './game.js';
+import {
+  createGame,
+  stepGame,
+  triggerNudge,
+  getGameSnapshot,
+  findFinaleSummaryForToast,
+  formatMiniBoardHud,
+} from './game.js';
 import { getMissionDef, getMissionHudInfo, formatMissionBadge } from './missions.js';
 import { createRenderer } from './render.js';
 import { createInput, handleInitialsKey } from './input.js';
@@ -197,6 +204,7 @@ function syncReducedMotion() {
   const reduced = motionQuery ? motionQuery.matches : false;
   renderer.setReducedMotion(reduced);
   haptics.setReducedMotion(reduced);
+  if (game) game.reducedMotion = reduced;
 }
 syncReducedMotion();
 if (motionQuery && motionQuery.addEventListener) {
@@ -695,6 +703,7 @@ function startTable(tableId) {
   audio.setTable(tableId);
   game = createGame(tableId, settings.mode, {
     seed: (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
+    reducedMotion: motionQuery ? motionQuery.matches : false,
   });
   calmSessionId = `calm-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   calmBestSaved = 0;
@@ -849,21 +858,31 @@ function updateHud() {
     els.hudBall.textContent = ballText;
   }
 
-  const mh = getMissionHudInfo(game.missions);
-  const titleBase = t(lang, mh.titleKey);
-  const titleWithCycle = mh.cycle > 1 ? `${titleBase} · ×${(1 + (mh.cycle - 1) * 0.5).toFixed(1)}` : titleBase;
-  let titleText = titleWithCycle;
-  let goalText = t(lang, mh.goalKey);
-  let badgeText = formatMissionBadge(mh);
+  const miniHud = formatMiniBoardHud(game, lang, t);
+  let titleText;
+  let goalText;
+  let badgeText;
+  if (miniHud) {
+    titleText = miniHud.titleText;
+    goalText = miniHud.goalText;
+    badgeText = miniHud.badgeText;
+  } else {
+    const mh = getMissionHudInfo(game.missions);
+    const titleBase = t(lang, mh.titleKey);
+    const titleWithCycle = mh.cycle > 1 ? `${titleBase} · ×${(1 + (mh.cycle - 1) * 0.5).toFixed(1)}` : titleBase;
+    titleText = titleWithCycle;
+    goalText = t(lang, mh.goalKey);
+    badgeText = formatMissionBadge(mh);
 
-  // Around the World in 80 Days: while a leg is active (not Finale), show the active leg prominently
-  // ("Next: Bombay · steamer · Steamer Orbit · 18 s" in Classic / no seconds in Calm) with ONLY ONE timer in the HUD!
-  if (game.tableId === 'eighty' && mh.phase !== 'finale') {
-    const legHud = formatEightyLegHud(game, lang, t);
-    const progStr = mh.phase === 'active' ? ` (${mh.progress}/${mh.target})` : '';
-    titleText = `${titleWithCycle}${progStr} · ${goalText}`;
-    goalText = legHud.legText;
-    badgeText = legHud.timerSec !== null ? `${legHud.timerSec} s` : '';
+    // Around the World in 80 Days: while a leg is active (not Finale), show the active leg prominently
+    // ("Next: Bombay · steamer · Steamer Orbit · 18 s" in Classic / no seconds in Calm) with ONLY ONE timer in the HUD!
+    if (game.tableId === 'eighty' && mh.phase !== 'finale') {
+      const legHud = formatEightyLegHud(game, lang, t);
+      const progStr = mh.phase === 'active' ? ` (${mh.progress}/${mh.target})` : '';
+      titleText = `${titleWithCycle}${progStr} · ${goalText}`;
+      goalText = legHud.legText;
+      badgeText = legHud.timerSec !== null ? `${legHud.timerSec} s` : '';
+    }
   }
 
   if (titleText !== lastHudTitleText) {
@@ -1105,7 +1124,7 @@ function tick(ts) {
   requestAnimationFrame(tick);
 }
 
-// ?test hook: expose window.__pinball = { state(), stats() }
+// ?test hook: expose window.__pinball = { state(), stats(), enterMini(id) }
 const params = new URLSearchParams(window.location.search);
 if (params.has('test')) {
   window.__pinball = {
@@ -1124,6 +1143,26 @@ if (params.has('test')) {
         },
         game: game ? getGameSnapshot(game) : null,
       };
+    },
+    enterMini(id) {
+      if (!game) return null;
+      const mbs = game.tableDef && game.tableDef.miniBoards;
+      const miniId = id || (mbs ? Object.keys(mbs)[0] : null);
+      if (!miniId || !game.getMiniBoardDef(miniId)) return null;
+      if (game.phase === 'ready' && game.world.balls.length > 0) {
+        const b = game.world.balls[0];
+        game.world.plungerBall = null;
+        game.phase = 'playing';
+        b.gate = true;
+        b.ridingLaunch = false;
+        b.x = 254;
+        b.y = 420;
+        b.vx = 0;
+        b.vy = 0;
+      }
+      const res = game.enterMiniBoard(miniId);
+      if (res) updateHud();
+      return res;
     },
     stats() {
       const frames = [];

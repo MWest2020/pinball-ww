@@ -30,6 +30,9 @@ function measureTableBot(tableId, botModel, seedStart, seedEnd) {
   let playSteps = 0;
   let totalFinales = 0;
   let cappedGames = 0;
+  let totalMiniEntries = 0;
+  let gamesWithMini = 0;
+  let totalMiniCompletions = 0;
   const lives = [];
   const ranksPerGame = [];
 
@@ -42,6 +45,7 @@ function measureTableBot(tableId, botModel, seedStart, seedEnd) {
     let zone = 'centre';
     let t0 = 0;
     let ranksCompleted = 0;
+    let gameMiniEntries = 0;
     const prevY = Object.create(null);
 
     for (let i = 0; i < maxSteps; i++) {
@@ -57,17 +61,26 @@ function measureTableBot(tableId, botModel, seedStart, seedEnd) {
         if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
       }
 
-      for (const b of g.world.balls) {
-        const py = prevY[b.id] ?? b.y;
-        if (py < 800 && b.y >= 800 && b.layer === 0) {
-          zone = b.x < ox + 2 || (b.x > rx - 2 && b.x < LANE_X) ? 'outlane' : 'centre';
+      if (!g.miniBoard) {
+        for (const b of g.world.balls) {
+          const py = prevY[b.id] ?? b.y;
+          if (py < 800 && b.y >= 800 && b.layer === 0) {
+            zone = b.x < ox + 2 || (b.x > rx - 2 && b.x < LANE_X) ? 'outlane' : 'centre';
+          }
+          prevY[b.id] = b.y;
         }
-        prevY[b.id] = b.y;
       }
 
       for (const e of ev) {
         if (e.kind === 'missionComplete') ranksCompleted++;
         if (e.kind === 'finaleStart') totalFinales++;
+        if (e.kind === 'miniBoardEnter') {
+          totalMiniEntries++;
+          gameMiniEntries++;
+        }
+        if (e.kind === 'miniBoardExit' && e.reason === 'complete') {
+          totalMiniCompletions++;
+        }
         if (e.kind === 'ballReady') t0 = i * STEP;
         if (e.kind === 'drain' && e.calm === false) {
           totalDrains++;
@@ -80,6 +93,7 @@ function measureTableBot(tableId, botModel, seedStart, seedEnd) {
     }
 
     if (g.phase !== 'gameover') cappedGames++;
+    if (gameMiniEntries > 0) gamesWithMini++;
     ranksPerGame.push(ranksCompleted);
   }
 
@@ -90,11 +104,61 @@ function measureTableBot(tableId, botModel, seedStart, seedEnd) {
     seedEnd,
     games: count,
     drains: totalDrains,
-    outlanePct: totalDrains > 0 ? (outlaneDrains / totalDrains) * 100 : 0,
+    outlaneDrains,
+    armedSteps,
+    playSteps,
+    totalFinales,
+    totalMiniEntries,
+    gamesWithMini,
+    totalMiniCompletions,
+    lives,
+    ranksPerGame,
+    cappedGames,
+  };
+}
+
+function summarizeTableBot(tableId, botModel, seedStart, seedEnd, parts) {
+  let games = 0;
+  let drains = 0;
+  let outlaneDrains = 0;
+  let armedSteps = 0;
+  let playSteps = 0;
+  let totalFinales = 0;
+  let totalMiniEntries = 0;
+  let gamesWithMini = 0;
+  let totalMiniCompletions = 0;
+  let cappedGames = 0;
+  const lives = [];
+  const ranksPerGame = [];
+  for (const p of parts) {
+    games += p.games;
+    drains += p.drains;
+    outlaneDrains += p.outlaneDrains;
+    armedSteps += p.armedSteps;
+    playSteps += p.playSteps;
+    totalFinales += p.totalFinales;
+    totalMiniEntries += p.totalMiniEntries;
+    gamesWithMini += p.gamesWithMini;
+    totalMiniCompletions += p.totalMiniCompletions;
+    cappedGames += p.cappedGames;
+    for (let i = 0; i < p.lives.length; i++) lives.push(p.lives[i]);
+    for (let i = 0; i < p.ranksPerGame.length; i++) ranksPerGame.push(p.ranksPerGame[i]);
+  }
+  return {
+    tableId,
+    botModel,
+    seedStart,
+    seedEnd,
+    games,
+    drains,
+    outlanePct: drains > 0 ? (outlaneDrains / drains) * 100 : 0,
     lifeMed: median(lives),
     armedPct: playSteps > 0 ? (armedSteps / playSteps) * 100 : 0,
     ranksMed: median(ranksPerGame),
-    finalesPerGame: totalFinales / count,
+    finalesPerGame: games > 0 ? totalFinales / games : 0,
+    miniGamesPct: games > 0 ? (gamesWithMini / games) * 100 : 0,
+    miniEntriesPerGame: games > 0 ? totalMiniEntries / games : 0,
+    miniCompPerEntry: totalMiniEntries > 0 ? totalMiniCompletions / totalMiniEntries : 0,
     cappedGames,
   };
 }
@@ -155,14 +219,20 @@ if (!isMainThread) {
   const tStart = Date.now();
   const { seedStart, seedEnd, tables, bots } = parseArgs(process.argv.slice(2));
   const selfPath = fileURLToPath(import.meta.url);
+  const cpus = Math.max(1, os.availableParallelism ? os.availableParallelism() : os.cpus().length);
+  const totalSeeds = seedEnd - seedStart + 1;
+  const chunkSize = totalSeeds > 16 ? Math.max(8, Math.ceil(totalSeeds / (cpus * 2))) : totalSeeds;
   const queue = [];
   for (const tableId of tables) {
     for (const botModel of bots) {
-      queue.push({ tableId, botModel, seedStart, seedEnd });
+      for (let s0 = seedStart; s0 <= seedEnd; s0 += chunkSize) {
+        const s1 = Math.min(seedEnd, s0 + chunkSize - 1);
+        queue.push({ tableId, botModel, seedStart: s0, seedEnd: s1 });
+      }
     }
   }
 
-  const maxWorkers = Math.min(queue.length, Math.max(1, os.availableParallelism ? os.availableParallelism() : os.cpus().length));
+  const maxWorkers = Math.min(queue.length, cpus);
   const results = [];
   let nextIdx = 0;
 
@@ -194,15 +264,23 @@ if (!isMainThread) {
     launch();
   });
 
-  const byKey = Object.create(null);
+  const grouped = Object.create(null);
   for (const r of results) {
-    byKey[`${r.tableId}:${r.botModel}`] = r;
+    const k = `${r.tableId}:${r.botModel}`;
+    (grouped[k] ||= []).push(r);
+  }
+  const byKey = Object.create(null);
+  for (const tableId of tables) {
+    for (const botModel of bots) {
+      const k = `${tableId}:${botModel}`;
+      byKey[k] = summarizeTableBot(tableId, botModel, seedStart, seedEnd, grouped[k] || []);
+    }
   }
 
   const count = seedEnd - seedStart + 1;
   console.log(`Multibot Classic whole-game report (seeds ${seedStart}-${seedEnd}, n=${count}, cap=${MAX_GAME_SEC}s)`);
-  console.log('table     bot     outlane%   lifeMed   armed%   ranksMed   fin/game   drains   cap');
-  console.log('----------------------------------------------------------------------------------');
+  console.log('table     bot     outlane%   lifeMed   armed%   ranksMed   fin/game  mini%  mini/g  comp/ent  drains   cap');
+  console.log('------------------------------------------------------------------------------------------------------------');
   for (const tableId of tables) {
     for (const botModel of bots) {
       const r = byKey[`${tableId}:${botModel}`];
@@ -213,6 +291,9 @@ if (!isMainThread) {
           `${(r.armedPct.toFixed(1) + '%').padStart(8)} ` +
           `${String(r.ranksMed).padStart(10)} ` +
           `${r.finalesPerGame.toFixed(2).padStart(10)} ` +
+          `${(r.miniGamesPct.toFixed(0) + '%').padStart(6)} ` +
+          `${r.miniEntriesPerGame.toFixed(2).padStart(7)} ` +
+          `${r.miniCompPerEntry.toFixed(2).padStart(9)} ` +
           `${String(r.drains).padStart(8)} ` +
           `${String(r.cappedGames).padStart(5)}`,
       );

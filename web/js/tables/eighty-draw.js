@@ -28,14 +28,26 @@ import {
   FIX_IDS,
   DETOUR_IDS,
   TICKET_IDS,
+  TRAIN_VIADUCT_Y,
+  TRAIN_X_MIN,
+  TRAIN_X_MAX,
+  TRAIN_HITS_REQUIRED,
+  CARRIAGE_LUGGAGE_IDS,
+  CARRIAGE_FIX_IDS,
   getCurrentLegDef,
 } from './eighty.js';
 
-// Pre-allocated sprite option objects (zero per-frame allocations)
+// Pre-allocated sprite option objects & carriage lamp specs (zero per-frame allocations)
 const SPR_OPTS = { flipX: false, alpha: 1, rot: 0, shadow: true };
 const SPR_NO_SHADOW = Object.freeze({ shadow: false });
 const SPR_SHADOW = Object.freeze({ shadow: true });
 const FIX_FLIP_HYST = 18; // deadband (table units) so Detective Fix does not jitter-flip as ball crosses his x
+const CARRIAGE_LAMPS = Object.freeze([
+  Object.freeze({ x: XC - 72, y: 660, field: 'ticketDone', sym: 'T' }),
+  Object.freeze({ x: XC - 24, y: 650, field: 'luggageDone', sym: 'L' }),
+  Object.freeze({ x: XC + 24, y: 650, field: 'fixDone', sym: 'F' }),
+  Object.freeze({ x: XC + 72, y: 660, field: 'whistDone', sym: '♠' }),
+]);
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();
@@ -1185,6 +1197,36 @@ export function drawEightyLegCue(g, game, time, reducedMotion, sprites, tableSpr
     drawTransportSprite(g, icon, tx, ty, tableSprites, si === 0 ? 1.0 : 0.80);
     g.restore();
   }
+
+  // Distinct glowing boarding beacon at the Railway Ramp entrance when "Board the train" is lit!
+  if (ts.boardTrainLit && ramp0) {
+    const bx = ramp0.pts[0][0];
+    const by = ramp0.pts[0][1] + 6;
+    g.save();
+    g.globalAlpha = 0.55 + pulse * 0.42;
+    g.drawImage(oceanSpr, bx - 34, by - 34, 68, 68);
+    g.globalAlpha = 1;
+
+    g.beginPath();
+    g.arc(bx, by, 21 + (reducedMotion ? 0 : Math.sin(time * 5.8) * 2.2), 0, Math.PI * 2);
+    g.strokeStyle = '#4ec5e8';
+    g.lineWidth = 2.8;
+    g.stroke();
+
+    // Crisp upward double-chevron pointing onto the railway trestle
+    g.fillStyle = '#f2fcff';
+    for (let k = 0; k < 2; k++) {
+      const cy = by + 4 - k * 10;
+      g.beginPath();
+      g.moveTo(bx, cy - 6);
+      g.lineTo(bx + 8, cy + 2);
+      g.lineTo(bx, cy - 1.5);
+      g.lineTo(bx - 8, cy + 2);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+  }
 }
 
 /** Draw all Eighty Days dynamic playfield features per frame (zero per-frame gradients or shadowBlur). */
@@ -1198,6 +1240,8 @@ export function drawEightyDynamic(
   targetFlash,
   tableSprites = null,
   visState = null,
+  lang = 'en',
+  translateFn = null,
 ) {
   const def = game.tableDef;
   const pal = def.palette;
@@ -1576,7 +1620,486 @@ export function drawEightyDynamic(
     game.world.balls,
     visState,
   );
+
+  // 8. Top-side brass viaduct rails & moving illustrated train story toy ("Board the train" after 3 hits!)
+  drawEightyTopTrain(g, ts, time, reducedMotion, pal, sprites, tableSprites, lang, translateFn);
 }
+
+/** Draw the top-side railway viaduct & moving illustrated train across the upper playfield. */
+export function drawEightyTopTrain(
+  g,
+  ts,
+  time,
+  reducedMotion,
+  pal,
+  sprites,
+  tableSprites = null,
+  lang = 'en',
+  translateFn = null,
+) {
+  const vy = TRAIN_VIADUCT_Y;
+  const x0 = TRAIN_X_MIN - 64;
+  const x1 = TRAIN_X_MAX + 66;
+  // Always draw at the train's actual hitbox position so visual and hitbox never desync under reduced motion
+  const trainX = ts.trainX ?? XC;
+  const dir = ts.trainDir ?? 1;
+  const boardLit = !!ts.boardTrainLit;
+  const hitFl = ts.trainHitFlash || 0;
+  const pulse = reducedMotion ? 0.8 : 0.56 + 0.38 * Math.sin(time * 5.2);
+
+  g.save();
+  // Elevated brass viaduct deck & twin running rails spanning cleanly above the top lanes
+  g.strokeStyle = 'rgba(20, 12, 7, 0.72)';
+  g.lineWidth = 9.5;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(x0, vy + 10);
+  g.lineTo(x1, vy + 10);
+  g.stroke();
+
+  // Wooden sleepers along the viaduct deck
+  g.strokeStyle = '#6b4528';
+  g.lineWidth = 2.2;
+  for (let sx = x0 + 6; sx <= x1 - 6; sx += 10) {
+    g.beginPath();
+    g.moveTo(sx, vy + 6);
+    g.lineTo(sx, vy + 14);
+    g.stroke();
+  }
+
+  // Twin gleaming brass-steel running rails
+  g.strokeStyle = boardLit ? '#4ec5e8' : pal.brass;
+  g.lineWidth = 2.4;
+  g.beginPath();
+  g.moveTo(x0, vy + 7.5);
+  g.lineTo(x1, vy + 7.5);
+  g.stroke();
+  g.strokeStyle = boardLit ? '#e4f9ff' : '#fff8e2';
+  g.lineWidth = 1.2;
+  g.beginPath();
+  g.moveTo(x0, vy + 11.5);
+  g.lineTo(x1, vy + 11.5);
+  g.stroke();
+
+  // Brass viaduct buffer end-stops
+  g.fillStyle = pal.brass;
+  g.fillRect(x0 - 2.5, vy + 4.5, 4, 10);
+  g.fillRect(x1 - 1.5, vy + 4.5, 4, 10);
+
+  // Boarding progress pips OR unmistakable glowing "BOARD THE TRAIN" marquee plaque (cleanly above y=146 top lanes!)
+  if (boardLit) {
+    const plaqueText = translateFn ? translateFn(lang, 'hud.boardTrain') : 'BOARD THE TRAIN';
+    const py = vy + 20.5;
+    const pw = 136;
+    const ph = 16.5;
+    g.globalAlpha = pulse * 0.85;
+    g.drawImage(sprites.sea || sprites.warm, XC - 80, py - 18, 160, 36);
+    g.globalAlpha = 1;
+
+    roundRect(g, XC - pw * 0.5, py - ph * 0.5, pw, ph, 8);
+    g.fillStyle = '#0d2538';
+    g.fill();
+    g.strokeStyle = '#4ec5e8';
+    g.lineWidth = 2.0;
+    g.stroke();
+
+    g.fillStyle = '#f4fcff';
+    g.font = '800 9.5px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(plaqueText, XC, py + 0.5);
+  } else {
+    const hitsNeeded = Math.min(5, TRAIN_HITS_REQUIRED + (ts.carriageEntries || 0));
+    const hits = ts.trainHits || 0;
+    const xStart = XC - (hitsNeeded - 1) * 9;
+    for (let i = 0; i < hitsNeeded; i++) {
+      const px = xStart + i * 18;
+      const py = vy + 21;
+      const lit = i < hits;
+      if (lit) {
+        g.globalAlpha = 0.72;
+        g.drawImage(sprites.warm, px - 12, py - 12, 24, 24);
+        g.globalAlpha = 1;
+      }
+      g.beginPath();
+      g.arc(px, py, 4.4, 0, Math.PI * 2);
+      g.fillStyle = lit ? pal.warmGlow : 'rgba(18, 14, 10, 0.82)';
+      g.fill();
+      g.strokeStyle = lit ? '#fff5d2' : pal.brass;
+      g.lineWidth = 1.4;
+      g.stroke();
+    }
+  }
+
+  // Warm lantern / boarding glow behind the passing express train on hit or when lit
+  if (boardLit || hitFl > 0.05) {
+    g.globalAlpha = Math.max(boardLit ? pulse * 0.88 : 0, hitFl * 0.92);
+    g.drawImage(boardLit ? (sprites.sea || sprites.warm) : sprites.warm, trainX - 72, vy - 34, 144, 62);
+    g.globalAlpha = 1;
+  }
+
+  // Illustrated side-view Victorian express train (~120 u long) gliding along the viaduct rails!
+  SPR_OPTS.flipX = dir < 0;
+  SPR_OPTS.alpha = 1;
+  SPR_OPTS.rot = 0;
+  SPR_OPTS.shadow = true;
+  const trainSpr = tableSprites && (tableSprites.trainSide || tableSprites.train);
+  const drew = drawSprite(g, trainSpr, trainX, vy - 8, 39, SPR_OPTS);
+  if (!drew) {
+    // Fallback brass locomotive & carriage silhouette while sprite loads
+    roundRect(g, trainX - 58, vy - 12, 116, 20, 4);
+    g.fillStyle = pal.steamBlack;
+    g.fill();
+    g.strokeStyle = boardLit ? '#4ec5e8' : pal.brass;
+    g.lineWidth = 2;
+    g.stroke();
+  }
+  g.restore();
+}
+
+/**
+ * Mini-board "Inside the carriage" backdrop (drawn through the shared cached stageBgCanvas path!).
+ */
+export function drawEightyCarriageBackdrop(g, def, fromImg, toImg, fadeAlpha = 1) {
+  const alpha = Math.max(0, Math.min(1, fadeAlpha));
+  g.fillStyle = '#3c2518';
+  g.fillRect(0, 0, W, H);
+
+  if (fromImg && alpha < 0.999) {
+    drawCoverImage(g, fromImg, 1);
+  }
+  if (toImg) {
+    drawCoverImage(g, toImg, fromImg && alpha < 0.999 ? alpha : 1);
+  }
+
+  // Light Victorian carriage vignette tint so mini-eighty-carriage.webp shines while ball & inserts stay crisp
+  g.fillStyle = 'rgba(24, 13, 8, 0.24)';
+  g.fillRect(0, 0, W, H);
+}
+
+/**
+ * Pre-rendered static functional accents for "Inside the carriage" layered over mini-eighty-carriage.webp
+ * (brass luggage rack rails, subtle green-baize Whist Table cloth ring, seat-back trim, roof arch).
+ */
+export function drawEightyCarriageStatic(g, def) {
+  const pal = def.palette;
+  g.save();
+
+  // Brass luggage-rack rails painted along right wall behind the 3 luggage drop targets
+  g.strokeStyle = 'rgba(207, 161, 76, 0.64)';
+  g.lineWidth = 2.2;
+  for (let ly = 352; ly <= 494; ly += 14) {
+    g.beginPath();
+    g.moveTo(436, ly);
+    g.lineTo(476, ly);
+    g.stroke();
+  }
+
+  // Green-baize Reform-Club Whist Table cloth medallion under Fogg's saucer (XC, 286)
+  g.beginPath();
+  g.ellipse(XC, 286, 62, 46, 0, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(22, 66, 46, 0.72)';
+  g.fill();
+  g.strokeStyle = pal.brass;
+  g.lineWidth = 2.6;
+  g.stroke();
+  g.beginPath();
+  g.ellipse(XC, 286, 54, 38, 0, 0, Math.PI * 2);
+  g.strokeStyle = 'rgba(243, 231, 204, 0.30)';
+  g.lineWidth = 1.1;
+  g.stroke();
+
+  // Plush emerald velvet carriage seat-back highlights behind Detective Fix's 2 pop-up spots
+  for (const [sx, sy, ang] of [[179, 550, 0.58], [329, 550, -0.58]]) {
+    g.save();
+    g.translate(sx, sy);
+    g.rotate(ang);
+    roundRect(g, -24, -14, 48, 28, 7);
+    g.fillStyle = 'rgba(22, 56, 40, 0.66)';
+    g.fill();
+    g.strokeStyle = 'rgba(207, 161, 76, 0.56)';
+    g.lineWidth = 1.6;
+    g.stroke();
+    g.restore();
+  }
+
+  // Brass carriage window arch trim along top roof
+  g.beginPath();
+  g.arc(XC, 320, 214, Math.PI * 1.08, Math.PI * 1.92);
+  g.strokeStyle = 'rgba(207, 161, 76, 0.34)';
+  g.lineWidth = 3.0;
+  g.stroke();
+
+  g.restore();
+}
+
+/**
+ * Dynamic per-frame renderer for "Inside the carriage" mini-board (zero per-frame allocations, zero shadowBlur).
+ */
+export function drawEightyCarriageDynamic(
+  g,
+  game,
+  mini,
+  dt,
+  time,
+  reducedMotion,
+  sprites,
+  targetFlash,
+  tableSprites = null,
+  visState = null,
+) {
+  const pal = game.tableDef.palette;
+  const geo = game.world.geo;
+  const st = mini.state || {};
+  const pulse = reducedMotion ? 0.78 : 0.52 + 0.40 * Math.sin(time * 5.0);
+
+  // 1. Four central carriage objective lamp inserts: [Ticket | Luggage | Fix | Whist] (3 of 4 completes!)
+  for (let i = 0; i < CARRIAGE_LAMPS.length; i++) {
+    const lm = CARRIAGE_LAMPS[i];
+    const done = !!st[lm.field];
+    if (done) {
+      g.globalAlpha = 0.72;
+      g.drawImage(sprites.warm, lm.x - 22, lm.y - 22, 44, 44);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(lm.x, lm.y, 13.5, 0, Math.PI * 2);
+    g.fillStyle = done ? pal.warmGlow : 'rgba(18, 12, 8, 0.80)';
+    g.fill();
+    g.strokeStyle = done ? pal.brass : 'rgba(207, 161, 76, 0.50)';
+    g.lineWidth = 2.0;
+    g.stroke();
+
+    g.fillStyle = done ? '#24150a' : 'rgba(243, 231, 204, 0.76)';
+    g.font = '800 12px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(lm.sym, lm.x, lm.y + 0.5);
+  }
+
+  // 2. Compact brass carriage timer dial in the middle of the carpet (y = 438)
+  {
+    const frac = Math.max(0, Math.min(1, (mini.timeLeft || 0) / Math.max(1, mini.duration || 30)));
+    const sec = Math.max(1, Math.ceil(mini.timeLeft || 0));
+    const low = (mini.timeLeft || 0) <= 5;
+    g.beginPath();
+    g.arc(XC, 438, 30, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(20, 14, 10, 0.86)';
+    g.fill();
+    g.strokeStyle = 'rgba(207, 161, 76, 0.44)';
+    g.lineWidth = 4.2;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(XC, 438, 30, -Math.PI * 0.5, -Math.PI * 0.5 + frac * Math.PI * 2);
+    g.strokeStyle = low ? '#ff5c4d' : '#4ec5e8';
+    g.lineWidth = 4.2;
+    g.lineCap = 'round';
+    g.stroke();
+
+    g.fillStyle = low ? '#ff9b90' : '#f7edd4';
+    g.font = '800 16px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(`${sec}s`, XC, 439);
+  }
+
+  // 3. Fogg's Whist Table saucer at top centre + Fogg & Aouda sprites seated beside the table!
+  const whistScoop = geo.scoops && geo.scoops[0];
+  if (whistScoop) {
+    if (!st.whistDone) {
+      g.globalAlpha = pulse * 0.85;
+      g.drawImage(sprites.warm, whistScoop.x - 40, whistScoop.y - 40, 80, 80);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(whistScoop.x, whistScoop.y, whistScoop.r + 4, 0, Math.PI * 2);
+    g.fillStyle = pal.wood;
+    g.fill();
+    g.strokeStyle = pal.brass;
+    g.lineWidth = 2.4;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(whistScoop.x, whistScoop.y, whistScoop.r, 0, Math.PI * 2);
+    g.fillStyle = '#12291f';
+    g.fill();
+    g.strokeStyle = st.whistDone ? pal.warmGlow : pal.parchment;
+    g.lineWidth = 2.4;
+    g.stroke();
+
+    // Whist spade emblem inside saucer
+    g.fillStyle = st.whistDone ? pal.warmGlow : 'rgba(243, 231, 204, 0.72)';
+    g.font = '700 18px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('♠', whistScoop.x, whistScoop.y + 1);
+
+    // Illustrated Fogg (left) & Aouda (right, only after she joins in India!) seated outside the saucer opening
+    SPR_OPTS.flipX = false;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = true;
+    drawSprite(g, tableSprites && tableSprites.fogg, whistScoop.x - 66, whistScoop.y + 2, 46, SPR_OPTS);
+    if (game.tableState && game.tableState.aoudaJoined) {
+      SPR_OPTS.flipX = true;
+      drawSprite(g, tableSprites && tableSprites.aouda, whistScoop.x + 66, whistScoop.y + 2, 44, SPR_OPTS);
+    }
+  }
+
+  // 4. Conductor's Ticket Punch spinner in the left carriage aisle + Conductor & Passepartout sprites
+  const sp = geo.spinners && geo.spinners[0];
+  if (sp) {
+    const midX = (sp.x0 + sp.x1) * 0.5;
+    const halfW = (sp.x1 - sp.x0) * 0.44;
+    const tilt = Math.cos(st.spinnerAngle || 0);
+    const h = Math.max(2.6, Math.abs(tilt) * 12);
+    if (!st.ticketDone) {
+      g.globalAlpha = pulse * 0.72;
+      g.drawImage(sprites.warm, midX - 28, sp.y - 28, 56, 56);
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = pal.brass;
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(sp.x0 - 3, sp.y);
+    g.lineTo(sp.x1 + 3, sp.y);
+    g.stroke();
+    g.fillStyle = st.ticketDone ? pal.warmGlow : tilt >= 0 ? pal.parchment : pal.steamRed;
+    g.fillRect(midX - halfW, sp.y - h * 0.5, halfW * 2, h);
+    g.strokeStyle = pal.wood;
+    g.lineWidth = 1.4;
+    g.strokeRect(midX - halfW, sp.y - h * 0.5, halfW * 2, h);
+
+    // Railway conductor with ticket punch standing beside the left ticket aisle
+    SPR_OPTS.flipX = false;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = true;
+    drawSprite(g, tableSprites && tableSprites.conductor, 84, 514, 54, SPR_OPTS);
+    // Passepartout tending the luggage rack on the right carriage side
+    SPR_OPTS.flipX = true;
+    drawSprite(g, tableSprites && tableSprites.passepartout, 422, 534, 42, SPR_OPTS);
+  }
+
+  // 5. Three Luggage-Rack drop targets along the right carriage wall
+  for (let i = 0; i < geo.dropTargets.length; i++) {
+    const dtg = geo.dropTargets[i];
+    if (dtg.bank !== 'luggage') continue;
+    const dropped = !!(game.world.dropTargets && game.world.dropTargets[dtg.id]);
+    const fl = (targetFlash && targetFlash[dtg.id]) || 0;
+    const mx = (dtg.a[0] + dtg.b[0]) * 0.5;
+    const my = (dtg.a[1] + dtg.b[1]) * 0.5;
+    const dx = dtg.b[0] - dtg.a[0];
+    const dy = dtg.b[1] - dtg.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+
+    const ix = mx - 24;
+    if (dropped || fl > 0.05) {
+      g.globalAlpha = Math.max(dropped ? 0.65 : 0, fl * 0.88);
+      g.drawImage(sprites.warm, ix - 16, my - 16, 32, 32);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(ix, my, 7.5, 0, Math.PI * 2);
+    g.fillStyle = dropped ? pal.warmGlow : 'rgba(18, 12, 8, 0.78)';
+    g.fill();
+    g.strokeStyle = pal.brass;
+    g.lineWidth = 1.5;
+    g.stroke();
+
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    if (dropped) {
+      roundRect(g, -len * 0.5, -4.5, len, 9, 3);
+      g.fillStyle = 'rgba(12, 8, 6, 0.76)';
+      g.fill();
+      g.strokeStyle = 'rgba(207, 161, 76, 0.30)';
+      g.lineWidth = 1.2;
+      g.stroke();
+    } else {
+      // Victorian leather suitcase drop target
+      roundRect(g, -len * 0.5, -8.5, len, 17, 4);
+      g.fillStyle = pal.wood;
+      g.fill();
+      g.strokeStyle = pal.brass;
+      g.lineWidth = 1.6;
+      g.stroke();
+      roundRect(g, -len * 0.5 + 2.4, -6.2, len - 4.8, 12.4, 2.8);
+      g.fillStyle = fl > 0.15 ? '#fff8df' : '#8c4c26';
+      g.fill();
+      g.fillStyle = pal.brass;
+      g.fillRect(-len * 0.28, -5.8, 3.0, 11.6);
+      g.fillRect(len * 0.28 - 3.0, -5.8, 3.0, 11.6);
+    }
+    g.restore();
+  }
+
+  // 6. Detective Fix popping up behind the active carriage seat (flips side with hysteresis!)
+  const activeFixId = CARRIAGE_FIX_IDS[st.fixPos || 0] || CARRIAGE_FIX_IDS[0];
+  let fixTg = null;
+  for (let i = 0; i < geo.standTargets.length; i++) {
+    if (geo.standTargets[i].id === activeFixId) {
+      fixTg = geo.standTargets[i];
+      break;
+    }
+  }
+  if (fixTg) {
+    const mx = (fixTg.a[0] + fixTg.b[0]) * 0.5;
+    const my = (fixTg.a[1] + fixTg.b[1]) * 0.5;
+    const dx = fixTg.b[0] - fixTg.a[0];
+    const dy = fixTg.b[1] - fixTg.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    const fl = (targetFlash && targetFlash[fixTg.id]) || 0;
+
+    g.globalAlpha = Math.max(!st.fixDone ? pulse * 0.65 : 0.25, fl * 0.9);
+    g.drawImage(sprites.warm, mx - 28, my - 28, 56, 56);
+    g.globalAlpha = 1;
+
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    roundRect(g, -len * 0.5, -7.5, len, 15, 4);
+    g.fillStyle = pal.steamBlack;
+    g.fill();
+    g.strokeStyle = fl > 0.1 ? '#fff7d4' : pal.brass;
+    g.lineWidth = 2.0;
+    g.stroke();
+    roundRect(g, -len * 0.5 + 2.5, -5.2, len - 5, 10.4, 2.8);
+    g.fillStyle = fl > 0.15 ? '#fff7dc' : '#3a4a5e';
+    g.fill();
+    g.restore();
+
+    let ballX = null;
+    if (game.world.balls && game.world.balls.length) {
+      ballX = game.world.balls[0].x;
+    }
+    let faceRight;
+    if (visState) {
+      if (visState.eightyCarriageFixPos !== st.fixPos || typeof visState.eightyCarriageFixFaceRight !== 'boolean') {
+        visState.eightyCarriageFixPos = st.fixPos;
+        visState.eightyCarriageFixFaceRight = ballX !== null ? ballX > mx : mx < XC;
+      }
+      if (ballX !== null) {
+        if (ballX > mx + FIX_FLIP_HYST) visState.eightyCarriageFixFaceRight = true;
+        else if (ballX < mx - FIX_FLIP_HYST) visState.eightyCarriageFixFaceRight = false;
+      }
+      faceRight = visState.eightyCarriageFixFaceRight;
+    } else {
+      faceRight = ballX !== null ? ballX > mx : mx < XC;
+    }
+    SPR_OPTS.flipX = faceRight;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = true;
+    drawSprite(g, tableSprites && tableSprites.fix, mx, my - 12, 52, SPR_OPTS);
+  }
+}
+
+export { CARRIAGE_LUGGAGE_IDS, CARRIAGE_FIX_IDS };
 
 /**
  * Draw the active story character cameo on the lower apron below the flippers (never hides ball or shots!).
