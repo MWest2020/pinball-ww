@@ -482,7 +482,6 @@ export const STRINGS = Object.freeze({
 
     // Round 11: Tide Garden story, characters and Okto's Pearl Grotto
     'hud.enterGrotto': 'ENTER THE GROTTO',
-    'hud.knockOkto': 'KNOCK',
     'mini.tide.grotto.title': 'Okto’s Pearl Grotto',
     'mini.tide.grotto.goal': '3 of 4: pearls, anemones, shoal, shell',
     'label.clamKnock': 'Knock on Okto’s clam',
@@ -988,7 +987,6 @@ export const STRINGS = Object.freeze({
 
     // Round 11: Getijdentuin-verhaal, personages en de parelgrot van Okto
     'hud.enterGrotto': 'NAAR DE GROT',
-    'hud.knockOkto': 'KLOP',
     'mini.tide.grotto.title': 'De parelgrot van Okto',
     'mini.tide.grotto.goal': '3 van 4: parels, anemonen, school, schelp',
     'label.clamKnock': 'Klop bij Okto',
