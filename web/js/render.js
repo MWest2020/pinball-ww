@@ -102,6 +102,16 @@ import {
   drawEightyCarriageStatic,
   drawEightyCarriageDynamic,
 } from './tables/eighty-draw.js';
+import { TIDE_STAGE_BGS, TIDE_CHAR_PORTRAITS, TIDE_SPRITES, getTideBackgroundStage } from './tables/tide.js';
+import {
+  drawTideStageBackdrop,
+  drawTideDynamic,
+  drawTideCameo,
+  drawTideGrottoBackdrop,
+  drawTideGrottoStatic,
+  drawTideGrottoBumperBody,
+  drawTideGrottoDynamic,
+} from './tables/tide-draw.js';
 import { t, formatScore } from './i18n.js';
 
 export const MINI_BOARD_RENDERERS = Object.freeze({
@@ -121,6 +131,12 @@ export const MINI_BOARD_RENDERERS = Object.freeze({
     drawStatic: drawAliceHallStatic,
     drawBumperBody: drawAliceHallBumperBody,
     drawDynamic: drawAliceHallDynamic,
+  }),
+  'tide:grotto': Object.freeze({
+    drawBackdrop: drawTideGrottoBackdrop,
+    drawStatic: drawTideGrottoStatic,
+    drawBumperBody: drawTideGrottoBumperBody,
+    drawDynamic: drawTideGrottoDynamic,
   }),
 });
 
@@ -165,6 +181,16 @@ export const STAGE_TABLE_CONFIG = Object.freeze({
     scaleDuration: 0.4,
     drawBackdrop: drawMobyStageBackdrop,
     drawCameo: drawMobyCameo,
+  }),
+  tide: Object.freeze({
+    urls: TIDE_STAGE_BGS,
+    charUrls: TIDE_CHAR_PORTRAITS,
+    spriteUrls: TIDE_SPRITES,
+    getStage: (game) => getTideBackgroundStage(game.missions),
+    getTargetScale: () => 1.0,
+    scaleDuration: 0.4,
+    drawBackdrop: drawTideStageBackdrop,
+    drawCameo: drawTideCameo,
   }),
 });
 
@@ -1202,6 +1228,13 @@ export function createRenderer(canvas) {
       sctx.fillRect(0, 0, W, H);
       sctx.restore();
       drawEightyStaticBackdrop(sctx, def, imgRec, true);
+    } else if (def.id === 'tide') {
+      // Round 11: punch a transparent window so the cached / cross-fading Tide stage paintings composite underneath
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
     } else {
       const fieldGrad = sctx.createLinearGradient(0, 0, 0, H);
       fieldGrad.addColorStop(0, pal.bgTop);
@@ -2755,6 +2788,9 @@ export function createRenderer(canvas) {
         g.lineWidth = 1.5;
         g.stroke();
       }
+
+      // Round 11: Tamar, Pim, Okto's clam (top side) and the "Enter the grotto" cue
+      drawTideDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, ensureTableSprites('tide'), spriteVis, lang, t);
     } else if (def.id === 'atlas') {
       // Live 5-line Constellation chart glowing right inside the centre astrolabe medallion!
       const chart = CONSTELLATIONS[ts.constellationIndex % CONSTELLATIONS.length];

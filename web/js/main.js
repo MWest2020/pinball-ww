@@ -1182,6 +1182,29 @@ if (params.has('test')) {
       if (res) updateHud();
       return res;
     },
+    // Test-only story jump (rank 1..5, or 6 = finale) so later stage backgrounds can be checked in screenshots
+    jumpRank(n) {
+      if (!game || !game.missions) return null;
+      const def = getMissionDef(game.tableId);
+      const ms = game.missions;
+      const k = Math.max(1, Math.min(def.ranks.length + 1, n | 0));
+      ms.progress = 0;
+      ms.hitKeys = [];
+      ms.comboTimer = null;
+      if (k > def.ranks.length) {
+        ms.rankIndex = def.ranks.length - 1;
+        ms.phase = 'finale';
+        ms.target = def.finale.calmMaxJackpots || 6;
+        ms.timer = null;
+      } else {
+        ms.rankIndex = k - 1;
+        ms.phase = 'active';
+        ms.target = def.ranks[k - 1].target;
+        ms.timer = null;
+      }
+      updateHud();
+      return { rank: k, phase: ms.phase };
+    },
     stats() {
       const frames = [];
       const start = frameRingCount < FRAME_CAP ? 0 : frameRingWrite;
