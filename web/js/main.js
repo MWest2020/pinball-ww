@@ -351,7 +351,21 @@ function initTableCards() {
     els.tableGrid.appendChild(card);
     tableCards.set(def.id, { def, card, img, title, tag, scoresList, best, play, lock });
   }
+
+  // A quiet hint that more tables are on the way (round 11): no dates, no titles, not clickable.
+  const soon = document.createElement('div');
+  soon.className = 'table-card table-card--soon';
+  soon.setAttribute('role', 'note');
+  const soonTitle = document.createElement('h2');
+  soonTitle.className = 'table-card__title';
+  const soonBody = document.createElement('p');
+  soonBody.className = 'table-card__tagline';
+  soon.append(soonTitle, soonBody);
+  els.tableGrid.appendChild(soon);
+  moreSoonCard = { soon, soonTitle, soonBody };
 }
+
+let moreSoonCard = null;
 
 function updateTableCards() {
   initTableCards();
@@ -401,6 +415,10 @@ function updateTableCards() {
       : t(lang, 'menu.noBest');
     best.textContent = `${t(lang, 'menu.best')}: ${bestText}`;
     play.textContent = t(lang, locked ? 'unlock.cta' : 'menu.play');
+  }
+  if (moreSoonCard) {
+    moreSoonCard.soonTitle.textContent = t(lang, 'menu.moreSoon.title');
+    moreSoonCard.soonBody.textContent = t(lang, 'menu.moreSoon.body');
   }
 }
 
