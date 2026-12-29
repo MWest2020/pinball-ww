@@ -1,5 +1,5 @@
 // Offline-first cache-first service worker with versioned cache name.
-const CACHE_NAME = 'pinball-ww-v25-atlas';
+const CACHE_NAME = 'pinball-ww-v26-atlas';
 
 const CORE_ASSETS = [
   './',
@@ -25,6 +25,7 @@ const CORE_ASSETS = [
   './js/tables/lantern.js',
   './js/tables/lantern-draw.js',
   './js/tables/tide.js',
+  './js/tables/tide-draw.js',
   './js/tables/atlas.js',
   './js/tables/atlas-draw.js',
   './js/tables/alice.js',
@@ -127,6 +128,18 @@ const OPTIONAL_ART = [
   './img/atlas/sprite-atlas-planet.webp',
   './img/atlas/sprite-atlas-elin.webp',
   './img/atlas/mini-atlas-orrery.webp',
+  './img/tide/bg-tide-1-shallows.webp',
+  './img/tide/bg-tide-2-current.webp',
+  './img/tide/bg-tide-3-kelp.webp',
+  './img/tide/bg-tide-4-swell.webp',
+  './img/tide/bg-tide-5-moonlit.webp',
+  './img/tide/bg-tide-6-bloom.webp',
+  './img/tide/char-tamar.webp',
+  './img/tide/char-pim.webp',
+  './img/tide/char-okto.webp',
+  './img/tide/sprite-tide-turtle.webp',
+  './img/tide/sprite-tide-clam.webp',
+  './img/tide/mini-tide-grotto.webp',
   './img/lantern/bg-lantern-1-reeds.webp',
   './img/lantern/bg-lantern-2-bridge.webp',
   './img/lantern/bg-lantern-3-willows.webp',

@@ -6,7 +6,7 @@
 // Zero shadowBlur; zero per-frame gradients (the stage glaze is pre-rendered once into a small canvas);
 // zero per-frame allocations (pre-allocated sprite option objects and constant tables).
 
-import { W, H, XC, ARCH } from '../physics.js';
+import { W, H, XC } from '../physics.js';
 import { drawApronCameo, drawSprite } from './common.js';
 import {
   ORRERY_DURATION_S,
@@ -283,6 +283,9 @@ export function drawAtlasDomeCue(g, game, time, reducedMotion, pal, sprites, lan
     const gap = needed > 5 ? 9.6 : 18;
     const pipR = needed > 5 ? 2.9 : 3.4;
     const x0 = d.x - (needed - 1) * gap * 0.5;
+    // While the dome rests after a visit the winds don't count: show the pips dimmed
+    const resting = ts.orreryReentryCool > 0;
+    if (resting) g.globalAlpha = 0.35;
     for (let i = 0; i < needed; i++) {
       const px = x0 + i * gap;
       const on = i < (ts.domeWinds || 0);
@@ -299,6 +302,7 @@ export function drawAtlasDomeCue(g, game, time, reducedMotion, pal, sprites, lan
       g.lineWidth = 1.1;
       g.stroke();
     }
+    if (resting) g.globalAlpha = 1;
     // Small caption under the drum and soft up-chevrons under the three top lanes: the top side winds the dome
     if (!(ts.orreryReentryCool > 0) && !game.miniBoard) {
       g.globalAlpha = 0.8;
