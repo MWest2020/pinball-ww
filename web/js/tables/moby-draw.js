@@ -9,7 +9,7 @@
 // and rising Finale centre post. Zero per-frame gradients or shadowBlur (all glows via pre-rendered sprites).
 
 import { W, H, XL, LANE_X, XC } from '../physics.js';
-import { drawApronCameo, drawSprite } from './common.js';
+import { drawApronCameo, drawOvalPortrait, drawSprite } from './common.js';
 import {
   WHALE_HALF_LEN,
   WHALE_RADIUS,
@@ -19,14 +19,31 @@ import {
   DOUBLOON_TARGET,
   CENTRE_POST,
   SPOUTER_IDS,
+  DECK_CLIMBS_REQUIRED,
+  DECK_DURATION_S,
+  DECK_DOUBLOON_ID,
+  DECK_TRYWORKS_HITS,
   isMobyLookoutLit,
 } from './moby.js';
 
-// Pre-allocated sprite option objects (zero per-frame allocations)
+// Pre-allocated sprite option objects & deck lamp/portrait specs (zero per-frame allocations)
 const SPR_OPTS = { flipX: false, scaleY: 1, alpha: 1, rot: 0, shadow: true };
 const SPR_NO_SHADOW = Object.freeze({ shadow: false });
 const SPR_BOAT_OPTS = Object.freeze({ rot: 0, shadow: true });
 const SPR_DOUBLOON_OPTS = Object.freeze({ shadow: true });
+const DECK_LAMPS = Object.freeze([
+  Object.freeze({ x: 186, y: 552, field: 'wheelDone', sym: '⊕' }),
+  Object.freeze({ x: 231, y: 544, field: 'ropesDone', sym: '◎' }),
+  Object.freeze({ x: 277, y: 544, field: 'tryWorksDone', sym: '◈' }),
+  Object.freeze({ x: 322, y: 552, field: 'doubloonDone', sym: '★' }),
+]);
+const DECK_PORTRAIT_STYLE = Object.freeze({
+  plateFill: '#dfd6c2',
+  outerStroke: '#1a2224',
+  bezelStroke: '#c59b4b',
+  innerStroke: 'rgba(248, 242, 224, 0.65)',
+  monoFill: '#243438',
+});
 
 // Physics capsule dimensions: 122 u long x 36 u diameter
 const WHALE_CAP_LEN = 2 * (WHALE_HALF_LEN + WHALE_RADIUS);
@@ -1065,6 +1082,118 @@ function drawWhaleSightingCounter(g, hits, rollTimer, pal, sprites, tableSprites
   g.restore();
 }
 
+/** Draw the top-side "Climb the masthead" pips / "GO ON DECK" plaque and entry beacons on Moby's main board. */
+export function drawMobyTopDeckCue(
+  g,
+  game,
+  time,
+  reducedMotion,
+  pal,
+  sprites,
+  lang = 'en',
+  translateFn = null,
+) {
+  const ts = game.tableState;
+  if (!ts) return;
+  const pulse = reducedMotion ? 0.78 : 0.54 + 0.40 * Math.sin(time * 5.2);
+  const deckLit = !!ts.goOnDeckLit;
+  const seaSpr = sprites.sea || sprites.warm;
+
+  g.save();
+  // Clean open dawn-sky band at y = 116 (strictly between Gam ship flags y<=93 and top rollover lanes y>=146!)
+  if (deckLit) {
+    const plaqueText = translateFn ? translateFn(lang, 'hud.goOnDeck') : 'GO ON DECK';
+    const py = 116;
+    const pw = 128;
+    const ph = 18.5;
+    g.globalAlpha = pulse * 0.85;
+    g.drawImage(seaSpr, XC - 78, py - 19, 156, 38);
+    g.globalAlpha = 1;
+
+    roundRect(g, XC - pw * 0.5, py - ph * 0.5, pw, ph, 9);
+    g.fillStyle = '#122830';
+    g.fill();
+    g.strokeStyle = '#8fd8f5';
+    g.lineWidth = 2.0;
+    g.stroke();
+
+    g.fillStyle = '#f6fcff';
+    g.font = '800 10px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(plaqueText, XC, py + 0.5);
+
+    // Distinct glowing entry beacons at the two lit top-side entry shots: Masthead Ramp mouth & Lookout Lane
+    const ramp0 = game.world && game.world.geo && game.world.geo.ramps && game.world.geo.ramps[0];
+    if (ramp0) {
+      const bx = ramp0.pts[0][0];
+      const by = ramp0.pts[0][1] + 6;
+      g.globalAlpha = 0.52 + pulse * 0.42;
+      g.drawImage(seaSpr, bx - 34, by - 34, 68, 68);
+      g.globalAlpha = 1;
+
+      g.beginPath();
+      g.arc(bx, by, 21 + (reducedMotion ? 0 : Math.sin(time * 5.6) * 2.2), 0, Math.PI * 2);
+      g.strokeStyle = '#8fd8f5';
+      g.lineWidth = 2.6;
+      g.stroke();
+
+      g.fillStyle = '#f2fcff';
+      for (let k = 0; k < 2; k++) {
+        const cy = by + 4 - k * 10;
+        g.beginPath();
+        g.moveTo(bx, cy - 6);
+        g.lineTo(bx + 8, cy + 2);
+        g.lineTo(bx, cy - 1.5);
+        g.lineTo(bx - 8, cy + 2);
+        g.closePath();
+        g.fill();
+      }
+    }
+    const lk = game.world && game.world.geo && game.world.geo.rollovers && game.world.geo.rollovers[0];
+    if (lk) {
+      g.globalAlpha = 0.48 + pulse * 0.40;
+      g.drawImage(seaSpr, lk.x - 30, lk.y - 30, 60, 60);
+      g.globalAlpha = 1;
+      g.beginPath();
+      g.arc(lk.x, lk.y, 19 + (reducedMotion ? 0 : Math.sin(time * 5.6) * 2.0), 0, Math.PI * 2);
+      g.strokeStyle = '#8fd8f5';
+      g.lineWidth = 2.4;
+      g.stroke();
+    }
+  } else {
+    const climbsNeeded = Math.min(5, DECK_CLIMBS_REQUIRED + (ts.deckEntries || 0));
+    const climbs = ts.mastheadClimbs || 0;
+    const py = 116;
+    const xStart = XC - (climbsNeeded - 1) * 10;
+    // Subtle weathered-oak masthead climb pip bar
+    roundRect(g, xStart - 13, py - 9, (climbsNeeded - 1) * 20 + 26, 18, 9);
+    g.fillStyle = 'rgba(16, 26, 30, 0.72)';
+    g.fill();
+    g.strokeStyle = 'rgba(197, 155, 75, 0.56)';
+    g.lineWidth = 1.4;
+    g.stroke();
+
+    for (let i = 0; i < climbsNeeded; i++) {
+      const px = xStart + i * 20;
+      const lit = i < climbs;
+      if (lit) {
+        g.globalAlpha = 0.72;
+        g.drawImage(sprites.warm, px - 12, py - 12, 24, 24);
+        g.globalAlpha = 1;
+      }
+      g.beginPath();
+      g.arc(px, py, 4.6, 0, Math.PI * 2);
+      g.fillStyle = lit ? pal.warmGlow : 'rgba(12, 20, 24, 0.85)';
+      g.fill();
+      g.strokeStyle = lit ? '#fff8df' : pal.brass;
+      g.lineWidth = 1.4;
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
 /** Draw all Moby-Dick dynamic playfield features per frame (zero per-frame gradients or shadowBlur). */
 export function drawMobyDynamic(
   g,
@@ -1076,6 +1205,8 @@ export function drawMobyDynamic(
   targetFlash,
   tableSprites = null,
   visState = null,
+  lang = 'en',
+  translateFn = null,
 ) {
   const def = game.tableDef;
   const pal = def.palette;
@@ -1101,6 +1232,9 @@ export function drawMobyDynamic(
     const pos = flags[i];
     drawShipFlagInsert(g, pos.x, pos.y, SHIP_FLAG_STYLES[i], !!ts.gamFlags[i], sprites);
   }
+
+  // 1b. Top-side "Climb the masthead" progress pips / "GO ON DECK" plaque & beacons
+  drawMobyTopDeckCue(g, game, time, reducedMotion, pal, sprites, lang, translateFn);
 
   // 2. Sighting Ladder (3 brass porthole rungs beside the Masthead Ramp)
   const lad = def.sightingLadder;
@@ -1309,6 +1443,399 @@ export function drawMobyDynamic(
       g.arc(sx, sy, 3.2 + (i % 2), 0, Math.PI * 2);
       g.fill();
     }
+  }
+}
+
+/**
+ * Mini-board "On the Pequod's deck" backdrop (drawn through the shared cached stageBgCanvas path!).
+ * Centres mini-moby-deck.webp horizontally on XC = 254 so the ship's helm, mast, try-works and
+ * starboard gunwale align cleanly inside the mini-board walls [XL..LANE_X].
+ */
+export function drawMobyDeckBackdrop(g, def, fromImg, toImg, fadeAlpha = 1) {
+  const alpha = Math.max(0, Math.min(1, fadeAlpha));
+  g.fillStyle = '#233438';
+  g.fillRect(0, 0, W, H);
+
+  const drawDeckCover = (img, a) => {
+    if (!img) return;
+    const iw = img.naturalWidth || W;
+    const ih = img.naturalHeight || H;
+    const scale = Math.max(W / iw, H / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    g.save();
+    g.globalAlpha = a;
+    g.drawImage(img, XC - dw * 0.5, (H - dh) * 0.5, dw, dh);
+    g.restore();
+  };
+
+  if (fromImg && alpha < 0.999) {
+    drawDeckCover(fromImg, 1);
+  }
+  if (toImg) {
+    drawDeckCover(toImg, fromImg && alpha < 0.999 ? alpha : 1);
+  }
+
+  // Subtle weathered-sea veil so steel ball, targets & deck lamps read crisply without dulling the painted deck
+  g.fillStyle = 'rgba(14, 22, 26, 0.16)';
+  g.fillRect(0, 0, W, H);
+}
+
+/**
+ * Pre-rendered static functional accents for "On the Pequod's deck" layered over mini-moby-deck.webp
+ * (brick try-works hearth, starboard belaying-pin rail, mainmast timber step, stern rail trim).
+ */
+export function drawMobyDeckStatic(g, def) {
+  const pal = def.palette;
+  g.save();
+
+  // Cold brick hearth framing the two try-works cast-iron pots on the port deck
+  roundRect(g, 82, 366, 72, 158, 10);
+  g.fillStyle = 'rgba(72, 46, 38, 0.64)';
+  g.fill();
+  g.strokeStyle = 'rgba(197, 155, 75, 0.52)';
+  g.lineWidth = 2.0;
+  g.stroke();
+  // Subtle brick mortar course lines (cold masonry, zero fire)
+  g.strokeStyle = 'rgba(26, 18, 15, 0.42)';
+  g.lineWidth = 1.2;
+  for (let by = 384; by <= 506; by += 18) {
+    g.beginPath();
+    g.moveTo(84, by);
+    g.lineTo(152, by);
+    g.stroke();
+  }
+
+  // Starboard fife-rail & rope-coil pin rack behind RP1..RP3
+  g.strokeStyle = 'rgba(197, 155, 75, 0.56)';
+  g.lineWidth = 2.2;
+  for (let ry = 352; ry <= 496; ry += 14) {
+    g.beginPath();
+    g.moveTo(438, ry);
+    g.lineTo(476, ry);
+    g.stroke();
+  }
+
+  // Weathered mainmast timber base behind the angled Doubloon stand-up target (312, 327)
+  g.beginPath();
+  g.arc(312, 327, 30, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(38, 28, 20, 0.66)';
+  g.fill();
+  g.strokeStyle = pal.brass;
+  g.lineWidth = 2.0;
+  g.stroke();
+
+  // Stern brass taffrail trim curving along the top deck arch
+  g.beginPath();
+  g.arc(XC, 320, 214, Math.PI * 1.08, Math.PI * 1.92);
+  g.strokeStyle = 'rgba(197, 155, 75, 0.36)';
+  g.lineWidth = 3.0;
+  g.stroke();
+
+  g.restore();
+}
+
+/**
+ * Cold cast-iron try-works pot pop bumper for "On the Pequod's deck" (strictly cold iron, NO fire!).
+ * Cached into bumperSprites on idle frames; drawn directly only during hit flash.
+ */
+export function drawMobyDeckBumperBody(g, pal, baseCol, index, cx, cy, rr, fl) {
+  // Heavy iron kettle rim set on brick hearth
+  g.beginPath();
+  g.arc(cx, cy, rr, 0, Math.PI * 2);
+  g.fillStyle = '#25292c';
+  g.fill();
+  g.strokeStyle = fl > 0.2 ? pal.warmGlow : pal.brass;
+  g.lineWidth = 2.4;
+  g.stroke();
+
+  // Cold iron pot interior (dark slate-charcoal, zero embers/flames)
+  g.beginPath();
+  g.arc(cx, cy, rr * 0.74, 0, Math.PI * 2);
+  g.fillStyle = fl > 0.22 ? '#606d75' : '#181e22';
+  g.fill();
+  g.strokeStyle = fl > 0.2 ? '#fff4d2' : 'rgba(186, 198, 204, 0.42)';
+  g.lineWidth = 1.5;
+  g.stroke();
+
+  // Subtle metallic bevel highlight crescent inside cold iron kettle
+  g.beginPath();
+  g.arc(cx, cy, rr * 0.44, Math.PI * 1.15, Math.PI * 1.85);
+  g.strokeStyle = fl > 0.2 ? '#ffffff' : 'rgba(210, 222, 228, 0.38)';
+  g.lineWidth = 2.0;
+  g.stroke();
+
+  // Pair of small cast-iron kettle lifting lugs
+  g.fillStyle = fl > 0.2 ? pal.warmGlow : '#4a545a';
+  g.beginPath();
+  g.arc(cx - rr * 0.82, cy, 2.6, 0, Math.PI * 2);
+  g.arc(cx + rr * 0.82, cy, 2.6, 0, Math.PI * 2);
+  g.fill();
+}
+
+/**
+ * Dynamic per-frame renderer for "On the Pequod's deck" mini-board (zero per-frame allocations, zero shadowBlur).
+ */
+export function drawMobyDeckDynamic(
+  g,
+  game,
+  mini,
+  dt,
+  time,
+  reducedMotion,
+  sprites,
+  targetFlash,
+  tableSprites = null,
+  visState = null,
+  charImages = null,
+) {
+  const pal = game.tableDef.palette;
+  const geo = game.world.geo;
+  const st = mini.state || {};
+  const pulse = reducedMotion ? 0.78 : 0.52 + 0.40 * Math.sin(time * 5.0);
+
+  // 1. Distant white whale spouting peacefully on the open horizon beyond the port bow (all-ages, calm!)
+  {
+    const horizonBob = reducedMotion ? 0 : Math.sin(time * 1.8) * 1.6;
+    SPR_OPTS.flipX = false;
+    SPR_OPTS.scaleY = 1;
+    SPR_OPTS.alpha = 0.82;
+    SPR_OPTS.rot = 0;
+    SPR_OPTS.shadow = false;
+    drawSprite(g, tableSprites && tableSprites.whaleSurface, 76, 194 + horizonBob, 14, SPR_OPTS);
+    SPR_OPTS.alpha = reducedMotion ? 0.65 : 0.45 + 0.35 * Math.sin(time * 2.4);
+    drawSprite(g, tableSprites && tableSprites.spout, 90, 178 + horizonBob, 20, SPR_OPTS);
+    SPR_OPTS.alpha = 1;
+  }
+
+  // 2. Four central deck objective lamp inserts: [Wheel | Ropes | Try-Works | Doubloon] (3 of 4 completes!)
+  for (let i = 0; i < DECK_LAMPS.length; i++) {
+    const lm = DECK_LAMPS[i];
+    const done = !!st[lm.field];
+    if (done) {
+      g.globalAlpha = 0.74;
+      g.drawImage(sprites.warm, lm.x - 22, lm.y - 22, 44, 44);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(lm.x, lm.y, 13.5, 0, Math.PI * 2);
+    g.fillStyle = done ? pal.warmGlow : 'rgba(16, 24, 28, 0.82)';
+    g.fill();
+    g.strokeStyle = done ? pal.brass : 'rgba(197, 155, 75, 0.52)';
+    g.lineWidth = 2.0;
+    g.stroke();
+
+    g.fillStyle = done ? '#1c2428' : 'rgba(242, 234, 216, 0.78)';
+    g.font = '800 12px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(lm.sym, lm.x, lm.y + 0.5);
+  }
+
+  // 3. Compact brass ship's-chronometer countdown dial in the centre oak planks (y = 466)
+  {
+    const frac = Math.max(0, Math.min(1, (mini.timeLeft || 0) / Math.max(1, mini.duration || DECK_DURATION_S)));
+    const sec = Math.max(1, Math.ceil(mini.timeLeft || 0));
+    const low = (mini.timeLeft || 0) <= 5;
+    g.beginPath();
+    g.arc(XC, 466, 30, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(16, 24, 28, 0.86)';
+    g.fill();
+    g.strokeStyle = 'rgba(197, 155, 75, 0.48)';
+    g.lineWidth = 4.2;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(XC, 466, 30, -Math.PI * 0.5, -Math.PI * 0.5 + frac * Math.PI * 2);
+    g.strokeStyle = low ? '#ff5c4d' : '#8fd8f5';
+    g.lineWidth = 4.2;
+    g.lineCap = 'round';
+    g.stroke();
+
+    g.fillStyle = low ? '#ff9b90' : '#f4eedd';
+    g.font = '800 16px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(`${sec}s`, XC, 467);
+  }
+
+  // 4. Crew on the Pequod's deck: Starbuck (steady first mate with spyglass) + Ishmael, Queequeg & Ahab medallions
+  if (charImages) {
+    drawOvalPortrait(g, 'ishmael', 408, 548, 16, 20, charImages, DECK_PORTRAIT_STYLE);
+    drawOvalPortrait(g, 'queequeg', 88, 586, 16, 20, charImages, DECK_PORTRAIT_STYLE);
+    drawOvalPortrait(g, 'ahab', 354, 260, 16, 20, charImages, DECK_PORTRAIT_STYLE);
+  }
+  SPR_OPTS.flipX = false;
+  SPR_OPTS.scaleY = 1;
+  SPR_OPTS.alpha = 1;
+  SPR_OPTS.rot = 0;
+  SPR_OPTS.shadow = true;
+  drawSprite(g, tableSprites && tableSprites.starbuck, 192, 272, 60, SPR_OPTS);
+
+  // 5. The Ship's Wheel saucer at top centre ("Hold her steady") with rotating sprite-moby-wheel.webp
+  const helmScoop = geo.scoops && geo.scoops[0];
+  if (helmScoop) {
+    if (!st.wheelDone) {
+      g.globalAlpha = pulse * 0.84;
+      g.drawImage(sprites.warm, helmScoop.x - 40, helmScoop.y - 40, 80, 80);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(helmScoop.x, helmScoop.y, helmScoop.r + 4, 0, Math.PI * 2);
+    g.fillStyle = pal.wood;
+    g.fill();
+    g.strokeStyle = st.wheelDone ? pal.warmGlow : pal.brass;
+    g.lineWidth = 2.4;
+    g.stroke();
+
+    g.beginPath();
+    g.arc(helmScoop.x, helmScoop.y, helmScoop.r, 0, Math.PI * 2);
+    g.fillStyle = '#122228';
+    g.fill();
+    g.strokeStyle = st.wheelDone ? pal.warmGlow : pal.ivory;
+    g.lineWidth = 2.2;
+    g.stroke();
+
+    SPR_OPTS.flipX = false;
+    SPR_OPTS.scaleY = 1;
+    SPR_OPTS.alpha = 1;
+    SPR_OPTS.rot = reducedMotion ? 0 : (st.wheelAngle || 0);
+    SPR_OPTS.shadow = true;
+    const drewWheel = drawSprite(g, tableSprites && tableSprites.wheel, helmScoop.x, helmScoop.y, 58, SPR_OPTS);
+    if (!drewWheel) {
+      // Clean fallback ship's wheel ring while sprite loads
+      g.strokeStyle = pal.brass;
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.arc(helmScoop.x, helmScoop.y, 14, 0, Math.PI * 2);
+      g.stroke();
+    }
+  }
+
+  // 6. Cold Try-Works progress pips beneath the lower iron kettle bumper (3 hits completes Try-Works task)
+  {
+    const hits = st.tryWorksHits || 0;
+    for (let i = 0; i < DECK_TRYWORKS_HITS; i++) {
+      const px = 118 - 14 + i * 14;
+      const py = 524;
+      const lit = st.tryWorksDone || i < hits;
+      if (lit) {
+        g.globalAlpha = 0.65;
+        g.drawImage(sprites.warm, px - 12, py - 12, 24, 24);
+        g.globalAlpha = 1;
+      }
+      g.beginPath();
+      g.arc(px, py, 4.0, 0, Math.PI * 2);
+      g.fillStyle = lit ? pal.warmGlow : 'rgba(16, 24, 28, 0.80)';
+      g.fill();
+      g.strokeStyle = lit ? pal.ivory : pal.brass;
+      g.lineWidth = 1.4;
+      g.stroke();
+    }
+  }
+
+  // 7. The Doubloon nailed to the mainmast (steep angled stand-up target + sprite-doubloon.webp)
+  let doubloonTg = null;
+  for (let i = 0; i < geo.standTargets.length; i++) {
+    if (geo.standTargets[i].id === DECK_DOUBLOON_ID) {
+      doubloonTg = geo.standTargets[i];
+      break;
+    }
+  }
+  if (doubloonTg) {
+    const mx = (doubloonTg.a[0] + doubloonTg.b[0]) * 0.5;
+    const my = (doubloonTg.a[1] + doubloonTg.b[1]) * 0.5;
+    const dx = doubloonTg.b[0] - doubloonTg.a[0];
+    const dy = doubloonTg.b[1] - doubloonTg.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    const fl = (targetFlash && targetFlash[doubloonTg.id]) || 0;
+
+    if (!st.doubloonDone || fl > 0.05) {
+      g.globalAlpha = Math.max(!st.doubloonDone ? pulse * 0.78 : 0.25, fl * 0.92);
+      g.drawImage(sprites.warm, mx - 34, my - 34, 68, 68);
+      g.globalAlpha = 1;
+    }
+
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    roundRect(g, -len * 0.5, -8, len, 16, 4);
+    g.fillStyle = pal.wood;
+    g.fill();
+    g.strokeStyle = fl > 0.1 || st.doubloonDone ? '#fff7d4' : pal.brass;
+    g.lineWidth = 2.0;
+    g.stroke();
+    roundRect(g, -len * 0.5 + 2.5, -5.5, len - 5, 11, 2.8);
+    g.fillStyle = fl > 0.15 ? '#fff8df' : st.doubloonDone ? '#f6d884' : '#c59b4b';
+    g.fill();
+    g.restore();
+
+    // Illustrated Ecuadorian gold doubloon nailed directly onto the mast target
+    drawSprite(g, tableSprites && tableSprites.doubloon, mx, my - 4, 44, SPR_DOUBLOON_OPTS);
+  }
+
+  // 8. Coil the Ropes: 3 drop targets along the starboard gunwale
+  for (let i = 0; i < geo.dropTargets.length; i++) {
+    const dtg = geo.dropTargets[i];
+    if (dtg.bank !== 'deckRopes') continue;
+    const dropped = !!(game.world.dropTargets && game.world.dropTargets[dtg.id]);
+    const fl = (targetFlash && targetFlash[dtg.id]) || 0;
+    const mx = (dtg.a[0] + dtg.b[0]) * 0.5;
+    const my = (dtg.a[1] + dtg.b[1]) * 0.5;
+    const dx = dtg.b[0] - dtg.a[0];
+    const dy = dtg.b[1] - dtg.a[1];
+    const len = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+
+    const ix = mx - 24;
+    if (dropped || fl > 0.05) {
+      g.globalAlpha = Math.max(dropped ? 0.68 : 0, fl * 0.88);
+      g.drawImage(sprites.warm, ix - 16, my - 16, 32, 32);
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(ix, my, 7.5, 0, Math.PI * 2);
+    g.fillStyle = dropped ? pal.warmGlow : 'rgba(16, 24, 28, 0.80)';
+    g.fill();
+    g.strokeStyle = pal.brass;
+    g.lineWidth = 1.5;
+    g.stroke();
+
+    g.save();
+    g.translate(mx, my);
+    g.rotate(ang);
+    if (dropped) {
+      roundRect(g, -len * 0.5, -4.5, len, 9, 3);
+      g.fillStyle = 'rgba(12, 18, 22, 0.78)';
+      g.fill();
+      g.strokeStyle = 'rgba(197, 155, 75, 0.34)';
+      g.lineWidth = 1.2;
+      g.stroke();
+    } else {
+      // Coiled hemp-rope belaying target pad
+      roundRect(g, -len * 0.5, -8.5, len, 17, 4);
+      g.fillStyle = pal.wood;
+      g.fill();
+      g.strokeStyle = pal.brass;
+      g.lineWidth = 1.6;
+      g.stroke();
+      roundRect(g, -len * 0.5 + 2.4, -6.2, len - 4.8, 12.4, 2.8);
+      g.fillStyle = fl > 0.15 ? '#fff8df' : '#b89458';
+      g.fill();
+      // Braided hemp rope lines across pad
+      g.strokeStyle = '#5e4424';
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(-len * 0.30, -4.5);
+      g.lineTo(-len * 0.30, 4.5);
+      g.moveTo(0, -4.5);
+      g.lineTo(0, 4.5);
+      g.moveTo(len * 0.30, -4.5);
+      g.lineTo(len * 0.30, 4.5);
+      g.stroke();
+    }
+    g.restore();
   }
 }
 
