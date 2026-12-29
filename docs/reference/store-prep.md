@@ -14,7 +14,17 @@ One config constant, `FREE_TABLES` in `web/js/unlock.js`:
 
 | Free | Full version (one purchase, or a code) |
 | --- | --- |
-| Lantern Festival, Tide Garden, Star Atlas (the three original tables) | Alice in Wonderland, Moby-Dick, Around the World in 80 Days (the three classics) |
+| Lantern Festival, Tide Garden, Star Atlas (the three original tables) and Around the World in 80 Days (one classic) | Alice in Wonderland, Moby-Dick |
+
+Round 11 (Mark, 29 Dec 2026: "Maybe make at least one literary machine free"): **Around the World in 80 Days** joined
+the free part. Why this one: both reviewers rated it the best table overall in round 8 (Opus and agy, fun/feel/look
+7/7/7), and it makes the strongest first impression: it opens in London on the wager, with the travel-poster
+backgrounds and the brass calendar dial. Alternative: Alice (the best-known title for children). Mark can swap it
+(`waiting-on-mark` issue); it is the same one-line change.
+
+The menu ends with a quiet, non-clickable card **"More tables coming"** (nl **"Binnenkort meer tafels"**, "New tables
+are being built. They will appear here."): no dates, no titles, no promise of a price (`menu.moreSoon.*` in
+`web/js/i18n.js`, tested in `tests/unit/r11a.test.js`).
 
 Both modes (Calm and Classic) are open on every table that is open. Changing the split is that one list
 (`tests/unit/store-gate.test.js` names the current default, so a change also changes that test on purpose).
@@ -23,8 +33,8 @@ Both modes (Calm and Classic) are open on every table that is open. Changing the
 declared per game in its `meta.js`) and offers the full version at the end of that free part, rather than whole games
 free and whole games paid. Attago gives 7 free days. The pinball analogue of Bazibo's way would be "every table free
 up to rank 2 of its story" (or Calm mode free everywhere, Classic paid). The default here keeps three whole tables
-free because the classics are the newest, most illustrated content and a table cut off mid-story feels worse than a
-table you cannot open yet. Mark decides (list item 2).
+free because a table cut off mid-story feels worse than a table you cannot open yet; since round 11 one classic is
+free as well, so a new player sees what the illustrated classics are like before paying. Mark decides (list item 2).
 
 ## Where the gate is active
 
@@ -113,7 +123,8 @@ Each with the default the work continues on if there is no answer.
    `Pinball (working title)`. Needed before the store listing: the name (max 30 characters on Play) and whether the
    package id stays `work.westerweel.pinball` (it can never change after the first Play upload). *Default:* name
    `Stillwater Pinball`, package `work.westerweel.pinball`.
-2. **The free/paid split.** *Default:* `FREE_TABLES = ['lantern', 'tide', 'atlas']`, the three classics paid.
+2. **The free/paid split.** *Default (round 11):* `FREE_TABLES = ['lantern', 'tide', 'atlas', 'eighty']`, Alice and
+   Moby-Dick paid.
    Alternative in Bazibo's style: every table free up to rank 2, or Calm free and Classic paid (one constant, a small
    change).
 3. **"Mag openbaar" for a new public app.** A Play listing (also internal testing needs the app created in Play
@@ -134,10 +145,17 @@ Each with the default the work continues on if there is no answer.
 7. **Store listing texts.** Drafts to approve or change:
    - Short (80): `Calm, ad-free pinball: six story tables, a calm and a classic mode.` / nl `Rustig flipperen zonder
      reclame: zes verhaaltafels, rustig of klassiek.`
-   - Full: "Six pinball tables with real ball feel and a story on each: Lantern Festival, Tide Garden and Star Atlas
-     are free; Alice in Wonderland, Moby-Dick and Around the World in 80 Days come with the full version, one payment.
-     Calm mode: endless balls, no timers, no tilt. Classic mode: three balls, missions, a local top 5. No ads, no
-     account, no tracking; it plays offline and stores only your settings and scores on the device."
+   - Full: "Six pinball tables with real ball feel and a story on each: Lantern Festival, Tide Garden, Star Atlas and
+     Around the World in 80 Days are free; Alice in Wonderland and Moby-Dick come with the full version, one payment.
+     Calm mode: endless balls, no timers, no tilt. Classic mode: three balls, missions, a local top 5. Choose music,
+     effects or only the mechanical sounds of a real machine. No ads, no account, no tracking; it plays offline and
+     stores only your settings and scores on the device. More tables are being built."
+   - nl Full: "Zes flipperkasten met echt balgevoel en een verhaal op elke tafel: Lantaarnfeest, Getijdentuin,
+     Sterrenatlas en De reis om de wereld in 80 dagen zijn gratis; Alice in Wonderland en Moby-Dick horen bij de
+     volledige versie, één betaling. Rustig: eindeloos ballen, geen tijdslimiet, geen tilt. Klassiek: drie ballen,
+     missies, een eigen top 5. Kies muziek, effecten of alleen het geluid van een echte kast. Geen reclame, geen
+     account, niets wordt gevolgd; werkt offline en bewaart alleen je instellingen en scores op het apparaat. Er worden
+     nieuwe tafels gebouwd."
 8. **Screenshots and graphics.** Play needs at least 2 phone screenshots (portrait, e.g. 1080 x 1920), a 512 x 512
    icon and a 1024 x 500 feature graphic. *Default:* the agent makes them from the web build (Playwright, a free and
    a classic table, the menu) and the icon from `web/icon.svg`, for Mark to approve.

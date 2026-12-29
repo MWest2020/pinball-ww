@@ -7,8 +7,8 @@
   "type": "module",
   "scripts": {
     "serve": "node tools/serve.mjs 8095",
-    "test": "node --test tests/unit/",
-    "check": "for f in $(find web -name '*.js'); do node --check \"$f\" || exit 1; done && node --test tests/unit/"
+    "test": "node --test tests/unit/*.test.js",
+    "check": "for f in $(find web -name '*.js'); do node --check \"$f\" || exit 1; done && node --test tests/unit/*.test.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.2",

@@ -11,10 +11,12 @@ import { nativePlatform, storePurchaseAllowed } from './billing-native.js';
 
 /**
  * THE config constant for the free/paid split: the tables anyone can play without the full version.
- * Default (store-prep, Dec 2026): the three original tables are free; the three classics (Alice,
- * Moby-Dick, 80 Days) open with the one-time purchase or a code. Change only this list.
+ * Round 11 (Mark, 29 Dec 2026: "maybe make at least one literary machine free"): the three original tables
+ * plus one classic, Around the World in 80 Days (the best-rated table in the round-8 reviews and the
+ * strongest first impression: London, the wager, the travel posters), are free; Alice and Moby-Dick open
+ * with the one-time purchase or a code. Change only this list.
  */
-export const FREE_TABLES = Object.freeze(['lantern', 'tide', 'atlas']);
+export const FREE_TABLES = Object.freeze(['lantern', 'tide', 'atlas', 'eighty']);
 
 /** localStorage key of the unlock (separate from settings and scores). */
 export const KEY_UNLOCK = 'pinball_ww_unlock_v1';

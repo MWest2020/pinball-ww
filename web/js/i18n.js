@@ -19,6 +19,8 @@ export const STRINGS = Object.freeze({
     'menu.howToPlay': 'How to play',
     'menu.best': 'Best',
     'menu.noBest': '—',
+    'menu.moreSoon.title': 'More tables coming',
+    'menu.moreSoon.body': 'New tables are being built. They will appear here.',
 
     'table.lantern.name': 'Lantern Festival',
     'table.lantern.tagline': 'River bridge, side saucer & 3-ball multiball',
@@ -494,6 +496,8 @@ export const STRINGS = Object.freeze({
     'menu.howToPlay': 'Speluitleg',
     'menu.best': 'Record',
     'menu.noBest': '—',
+    'menu.moreSoon.title': 'Binnenkort meer tafels',
+    'menu.moreSoon.body': 'Er worden nieuwe tafels gebouwd. Ze verschijnen hier.',
 
     'table.lantern.name': 'Lantaarnfeest',
     'table.lantern.tagline': 'Rivierbrug, zijschotel & 3-ball multiball',
