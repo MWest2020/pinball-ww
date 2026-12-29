@@ -106,18 +106,28 @@ function writeJson(key, value) {
   }
 }
 
+function savedOr(saved, key, defaults, fallback) {
+  if (typeof saved[key] === 'boolean') return saved[key];
+  if (typeof defaults[key] === 'boolean') return defaults[key];
+  return fallback;
+}
+
+/**
+ * Load settings. Missing keys (older saves) fall back to `defaults`, then to:
+ * sound on, vibration off, music on (main.js passes music: false under reduced motion),
+ * effects on, mechanical only off.
+ */
 export function loadSettings(defaults = {}) {
   const saved = readJson(KEY_SETTINGS, {});
+  const d = defaults && typeof defaults === 'object' ? defaults : {};
   const lang = LANGS.includes(saved.lang) ? saved.lang : detectLanguage();
   const mode = saved.mode === 'classic' ? 'classic' : 'calm';
   const sound = typeof saved.sound === 'boolean' ? saved.sound : true;
-  const vibration =
-    typeof saved.vibration === 'boolean'
-      ? saved.vibration
-      : typeof defaults.vibration === 'boolean'
-        ? defaults.vibration
-        : false;
-  return { lang, mode, sound, vibration };
+  const vibration = savedOr(saved, 'vibration', d, false);
+  const music = savedOr(saved, 'music', d, true);
+  const effects = savedOr(saved, 'effects', d, true);
+  const mechOnly = savedOr(saved, 'mechOnly', d, false);
+  return { lang, mode, sound, vibration, music, effects, mechOnly };
 }
 
 export function saveSettings(settings) {
@@ -126,6 +136,9 @@ export function saveSettings(settings) {
     mode: settings.mode === 'classic' ? 'classic' : 'calm',
     sound: !!settings.sound,
     vibration: !!settings.vibration,
+    music: settings.music !== false,
+    effects: settings.effects !== false,
+    mechOnly: !!settings.mechOnly,
   });
 }
 

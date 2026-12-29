@@ -897,6 +897,31 @@ body {
   color: var(--ink);
 }
 
+/* Sound sub-options (Music / Effects / Mechanical only) sit indented under Sound */
+.setting-row--sub {
+  padding-left: 14px;
+}
+
+.setting-row--sub .setting-row__label {
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.setting-row.is-disabled .segmented {
+  opacity: 0.45;
+}
+
+.segmented__btn:disabled {
+  cursor: default;
+}
+
+.setting-hint {
+  margin: -6px 0 0 14px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
 .badge-new-best {
   margin: -6px 0 0;
   text-align: center;

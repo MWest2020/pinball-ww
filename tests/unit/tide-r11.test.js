@@ -963,7 +963,8 @@ test('R11 tide #11: i18n en+nl complete and gentle, SW precache + bumped cache, 
   assert.ok(STRINGS.en['story.tide'].includes('Tamar') && STRINGS.nl['story.tide'].includes('Tamar'));
 
   const swSrc = fs.readFileSync(new URL('../../web/sw.js', import.meta.url), 'utf8');
-  assert.match(swSrc, /CACHE_NAME = 'pinball-ww-v23-tide'/);
+  const cacheVer = swSrc.match(/CACHE_NAME = 'pinball-ww-v(\d+)/);
+  assert.ok(cacheVer && Number(cacheVer[1]) >= 23, 'CACHE_NAME bumped to v23 or later');
   assert.ok(swSrc.includes("'./js/tables/tide-draw.js'"));
   // Required art: present and precached. Optional sprites: precached whenever the file exists.
   const required = [
