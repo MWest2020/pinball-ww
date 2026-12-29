@@ -347,7 +347,7 @@ TIDE_TABLE.miniBoards = Object.freeze({
     step: (game, mb, events) => {
       const st = mb.state;
       // Okto catches a draining ball early in the visit and sends it back in from the top
-      if (st.saveLeft > 0 && game.phase === 'playing') {
+      if (st.saveLeft > 0 && game.phase === 'playing' && !game.tilted) {
         st.saveLeft = Math.max(0, st.saveLeft - STEP);
         const b0 = game.world.balls[0];
         if (b0 && b0.layer === 0 && !b0.scoopId && b0.y > GROTTO_SAVE_Y && b0.vy > 0) {
@@ -497,7 +497,7 @@ function chatterTideCameo(ts, spec) {
   return true;
 }
 
-/** Knocks needed to light the grotto: 3 for the first visit, one more per later visit (max 5). */
+/** Knocks needed to light the grotto: 4 for the first visit, two more per later visit (max 8); a clam hit counts 2. */
 export function getGrottoKnocksNeeded(ts) {
   return Math.min(GROTTO_KNOCKS_MAX, GROTTO_KNOCKS_REQUIRED + GROTTO_KNOCKS_STEP * ((ts && ts.grottoEntries) || 0));
 }
@@ -590,7 +590,7 @@ const TIDE_RANK_CAMEOS = Object.freeze({
   4: Object.freeze({ char: 'tamar', textKey: 'cameo.tide.rank5' }),
 });
 
-/** Add one knock on Okto's clam (clam hit or Current flip); the third knock lights "Enter the grotto". */
+/** Add knocks on Okto's clam (a clam hit counts 2, a Current flip 1); reaching the needed count lights "Enter the grotto". */
 function addClamKnock(game, ts, addScore, emitLabel, fromClam) {
   if (game.miniBoard) return;
   if (ts.grottoLit) {

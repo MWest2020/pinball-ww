@@ -446,7 +446,7 @@ export function drawTideDynamic(
     drawVectorClam(g, cx, cy, 0.85, ts.grottoLit || fl > 0.1);
   }
 
-  // Knock pips under the clam (3 knocks light the grotto, one more per later visit) and an upward arrow toward it
+  // Knock pips under the clam (4 knocks light the grotto, two more per later visit, max 8) and an upward arrow toward it
   for (let i = 0; i < needed; i++) {
     const px = cx - (needed - 1) * 7 + i * 14;
     const lit = ts.grottoLit || i < (ts.clamKnocks || 0);

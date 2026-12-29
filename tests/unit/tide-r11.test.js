@@ -375,7 +375,7 @@ test('R11 tide #3: story cameos at game start, every rank start, High Tide, fina
   }
 });
 
-test('R11 tide #4: top side: 3 knocks on Okto\'s clam (or Current flips) light the grotto at the Tide Pool; the grotto spots a rank step', () => {
+test('R11 tide #4: top side: knocks on Okto\'s clam (a hit counts 2, a Current flip 1; 4 then +2 per visit) light the grotto at the Tide Pool; the grotto spots a rank step', () => {
   const g = makePlayingTide(4030);
   const ts = g.tableState;
   const b = g.world.balls[0];
