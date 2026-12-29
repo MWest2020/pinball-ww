@@ -102,6 +102,16 @@ import {
   drawEightyCarriageStatic,
   drawEightyCarriageDynamic,
 } from './tables/eighty-draw.js';
+import { TIDE_STAGE_BGS, TIDE_CHAR_PORTRAITS, TIDE_SPRITES, OKTO_CLAM, getTideBackgroundStage } from './tables/tide.js';
+import {
+  drawTideStageBackdrop,
+  drawTideDynamic,
+  drawTideCameo,
+  drawTideGrottoBackdrop,
+  drawTideGrottoStatic,
+  drawTideGrottoBumperBody,
+  drawTideGrottoDynamic,
+} from './tables/tide-draw.js';
 import {
   LANTERN_STAGE_BGS,
   LANTERN_CHAR_PORTRAITS,
@@ -136,6 +146,12 @@ export const MINI_BOARD_RENDERERS = Object.freeze({
     drawStatic: drawAliceHallStatic,
     drawBumperBody: drawAliceHallBumperBody,
     drawDynamic: drawAliceHallDynamic,
+  }),
+  'tide:grotto': Object.freeze({
+    drawBackdrop: drawTideGrottoBackdrop,
+    drawStatic: drawTideGrottoStatic,
+    drawBumperBody: drawTideGrottoBumperBody,
+    drawDynamic: drawTideGrottoDynamic,
   }),
   'lantern:workshop': Object.freeze({
     drawBackdrop: drawLanternWorkshopBackdrop,
@@ -185,6 +201,16 @@ export const STAGE_TABLE_CONFIG = Object.freeze({
     scaleDuration: 0.4,
     drawBackdrop: drawMobyStageBackdrop,
     drawCameo: drawMobyCameo,
+  }),
+  tide: Object.freeze({
+    urls: TIDE_STAGE_BGS,
+    charUrls: TIDE_CHAR_PORTRAITS,
+    spriteUrls: TIDE_SPRITES,
+    getStage: (game) => getTideBackgroundStage(game.missions),
+    getTargetScale: () => 1.0,
+    scaleDuration: 0.4,
+    drawBackdrop: drawTideStageBackdrop,
+    drawCameo: drawTideCameo,
   }),
   lantern: Object.freeze({
     urls: LANTERN_STAGE_BGS,
@@ -1232,6 +1258,13 @@ export function createRenderer(canvas) {
       sctx.fillRect(0, 0, W, H);
       sctx.restore();
       drawEightyStaticBackdrop(sctx, def, imgRec, true);
+    } else if (def.id === 'tide') {
+      // Round 11: punch a transparent window so the cached / cross-fading Tide stage paintings composite underneath
+      sctx.save();
+      sctx.globalCompositeOperation = 'destination-out';
+      sctx.fillStyle = '#000';
+      sctx.fillRect(0, 0, W, H);
+      sctx.restore();
     } else if (def.id === 'lantern') {
       // Punch clean transparent window so the cross-fading river stage backgrounds composite underneath
       sctx.save();
@@ -2727,6 +2760,8 @@ export function createRenderer(canvas) {
             if (p.x > LANE_X - 20) p.x = 40;
             if (p.x < 40) p.x = LANE_X - 20;
           }
+          // Round 11: keep the fish clear of Okto's clam and its knock pips
+          if (Math.abs(p.x - OKTO_CLAM.x) < 42 && p.y > OKTO_CLAM.y - 36 && p.y < OKTO_CLAM.y + 62) continue;
           const spr = fishSprites[p.kind][dirIdx];
           const fw = p.r * 6.4;
           const fh = fw * (FISH_SPRITE_H / FISH_SPRITE_W);
@@ -2763,6 +2798,11 @@ export function createRenderer(canvas) {
         g.lineWidth = 1.5;
         g.stroke();
       }
+
+      // Round 11: Tamar, Pim, Okto's clam (top side) and the "Enter the grotto" cue
+      ensureCharImage('tide', 'pim');
+      ensureCharImage('tide', 'okto');
+      drawTideDynamic(g, game, dt, time, reducedMotion, glowSprites, targetFlash, ensureTableSprites('tide'), spriteVis, lang, t, charImgPools.tide || null);
     } else if (def.id === 'atlas') {
       // Live 5-line Constellation chart glowing right inside the centre astrolabe medallion!
       const chart = CONSTELLATIONS[ts.constellationIndex % CONSTELLATIONS.length];
