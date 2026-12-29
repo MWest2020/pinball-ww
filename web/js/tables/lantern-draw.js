@@ -7,7 +7,7 @@
 import { W, H, XC } from '../physics.js';
 import { drawApronCameo, drawOvalPortrait, drawSprite } from './common.js';
 import {
-  LINE_LANTERNS_REQUIRED,
+  getLineLanternsNeeded,
   WORKSHOP_DURATION_S,
   WORKSHOP_HANG_HITS,
   WORKSHOP_CANDLE_ID,
@@ -181,7 +181,11 @@ export function getFerryPose(time, reducedMotion, out = ferryPose) {
 function drawLanternLine(g, game, time, reducedMotion, pal, glow, sprites) {
   const def = game.tableDef;
   const ts = game.tableState;
-  const hung = ts.workshopLit ? LINE_LANTERNS_REQUIRED : Math.min(LINE_LANTERNS_REQUIRED, ts.lineLanterns || 0);
+  // The three line lanterns show progress toward this visit's need (3, 5, 7, 9); a small counter appears when
+  // more than three are needed
+  const need = getLineLanternsNeeded(ts);
+  const have = Math.min(need, ts.lineLanterns || 0);
+  const hung = ts.workshopLit ? 3 : Math.floor((have * 3) / need);
   const festival = !!ts.multiball;
   const pulse = reducedMotion ? 0.8 : 0.58 + 0.34 * Math.sin(time * 4.6);
 
@@ -232,6 +236,23 @@ function drawLanternLine(g, game, time, reducedMotion, pal, glow, sprites) {
       g.lineWidth = 2;
       g.stroke();
     }
+  }
+
+  // "4/5"-style counter beside the right post once a visit needs more than three lanterns
+  if (need > 3 && !ts.workshopLit) {
+    const cx = LINE_ROPE.x1 + 2;
+    const cy = LINE_ROPE.y1 + 20;
+    roundRect(g, cx - 17, cy - 8, 34, 16, 8);
+    g.fillStyle = 'rgba(10, 18, 34, 0.82)';
+    g.fill();
+    g.strokeStyle = 'rgba(240, 207, 150, 0.7)';
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.fillStyle = have > 0 ? pal.warmGlow : '#f4e2b8';
+    g.font = '800 10px system-ui, -apple-system, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(`${have}/${need}`, cx, cy + 0.5);
   }
 }
 

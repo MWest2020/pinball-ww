@@ -26,6 +26,7 @@ import {
   LANTERN_CHAR_PORTRAITS,
   LANTERN_SPRITES,
   LINE_LANTERNS_REQUIRED,
+  getLineLanternsNeeded,
   WORKSHOP_DURATION_S,
   WORKSHOP_TASKS_REQUIRED,
   WORKSHOP_FOLD_HITS,
@@ -258,7 +259,7 @@ test("R11 lantern #1: Lina's Workshop declaration, identical lower flippers, zer
   assert.equal(gSave.ballNumber, 1);
 });
 
-test('R11 lantern #2: strict ball conservation on timer, drain and complete exits with the deterministic Bridge-exit kick', () => {
+test('R11 lantern #2: strict ball conservation on timer, drain and complete exits with the deterministic left-inlane return', () => {
   for (const reason of ['timer', 'drain', 'complete']) {
     const g = makePlaying(4020 + reason.length, 'classic');
     const ballNum = g.ballNumber;
@@ -311,7 +312,7 @@ test('R11 lantern #2: strict ball conservation on timer, drain and complete exit
     assert.equal(g.world.resets, 0);
   }
 
-  // The returned ball rolls from the Bridge exit point down the right inlane onto the right flipper (no trap)
+  // The returned ball rolls down the left inlane onto the left flipper (no trap)
   const g = makePlaying(4025, 'classic');
   enterWorkshop(g);
   g.miniBoard.timeLeft = 0.03;
@@ -327,7 +328,7 @@ test('R11 lantern #2: strict ball conservation on timer, drain and complete exit
       break;
     }
   }
-  assert.ok(reachedFlipper, 'Exit kick must feed the right inlane towards the flipper');
+  assert.ok(reachedFlipper, 'Exit kick must feed the left inlane towards the flipper');
 });
 
 test('R11 lantern #3: multiball blocked in the workshop, deferral during multiball consumed on ramp/scoop, cleared at ball end, nudge/tilt decay', () => {
@@ -502,6 +503,20 @@ test('R11 lantern #4: top-side lantern line (N=3 via orbits / top lanes) -> To t
   ts.workshopCool = 0;
   g.tableEntry.onEvent(g, { kind: 'orbit', side: 'left', x: 60, y: 300, ballId: g.world.balls[0].id }, add, emit);
   assert.equal(ts.lineLanterns, 1);
+
+  // Each later visit needs 2 more lanterns (3, 5, 7, 9 max), like the classics' climbs
+  assert.equal(getLineLanternsNeeded({ workshopEntries: 0 }), 3);
+  assert.equal(ts.workshopEntries, 1);
+  assert.equal(getLineLanternsNeeded(ts), 5);
+  assert.equal(getLineLanternsNeeded({ workshopEntries: 2 }), 7);
+  assert.equal(getLineLanternsNeeded({ workshopEntries: 9 }), 9);
+  for (let k = 0; k < 3; k++) {
+    g.tableEntry.onEvent(g, { kind: 'lanesComplete', x: 254, y: 200 }, add, emit);
+  }
+  assert.equal(ts.lineLanterns, 4);
+  assert.equal(ts.workshopLit, false, 'Second visit is not lit at 4 of 5');
+  g.tableEntry.onEvent(g, { kind: 'lanesComplete', x: 254, y: 200 }, add, emit);
+  assert.equal(ts.workshopLit, true, 'Second visit lights at 5 of 5');
 
   // Rank 3 (Lantern Sweep, orbit combo) and Rank 4 (Light the Lock) also advance on completion
   for (const [rankIndex, target] of [[2, 2], [3, 3]]) {

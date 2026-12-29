@@ -50,8 +50,10 @@ export const LANTERN_SPRITES = Object.freeze({
 });
 
 // Top-side "lantern line" -> "To the workshop" -> "Lina's Workshop" second board
-export const LINE_LANTERNS_REQUIRED = 3; // orbits / completed top lanes hang lanterns; 3 light the workshop
-export const WORKSHOP_REENTRY_COOL_S = 15; // brief pause after a visit before the line fills again
+export const LINE_LANTERNS_REQUIRED = 3; // orbits / completed top lanes hang lanterns; 3 light the first visit
+export const LINE_LANTERNS_STEP = 2; // each later visit needs 2 more (3, 5, 7, 9), like the classics' climbs
+export const LINE_LANTERNS_MAX = 9;
+export const WORKSHOP_REENTRY_COOL_S = 40; // the line rests about as long as a visit lasts before it fills again
 export const WORKSHOP_DURATION_S = 38; // seconds to finish 3 of 4 tasks
 export const WORKSHOP_TASKS_REQUIRED = 3; // any 3 of Fold, Paint, Candle, Hang
 export const WORKSHOP_FOLD_HITS = 2; // 2 of 3 paper drop targets fold the paper (3rd clears the bank for a bonus)
@@ -61,8 +63,9 @@ export const WORKSHOP_FOLD_IDS = Object.freeze(['WF1', 'WF2', 'WF3']);
 export const WORKSHOP_PAINT_IDS = Object.freeze(['WP1', 'WP2']);
 export const WORKSHOP_CANDLE_ID = 'wsCandle';
 export const WORKSHOP_FEED = Object.freeze({ x: 130, y: 196, vx: 150, vy: 110 });
-// Deterministic return: the same drop point and speed as a Bridge Ramp exit into the right inlane
-export const WORKSHOP_EXIT_KICK = Object.freeze({ x: 422, y: 728, vx: 0, vy: 340 });
+// Deterministic return down the reed-side (left) inlane onto the left flipper. (A right-inlane return, the Bridge
+// Ramp's drop point, fed the right flipper every visit and pulled the classic outlane share below 40%.)
+export const WORKSHOP_EXIT_KICK = Object.freeze({ x: 86, y: 728, vx: 0, vy: 340 });
 export const WORKSHOP_HOLD_FALLBACK = Object.freeze({ x: 390, y: 350 });
 export const STORY_LINE_COOL_S = 25; // occasional signature-moment lines: at most one per 25 s of real play
 
@@ -476,7 +479,7 @@ export function createLanternState() {
     kickbackTimer: 0,
 
     // Top-side lantern line -> "To the workshop" -> Lina's Workshop second board
-    lineLanterns: 0, // 0..3 paper lanterns hung on the line
+    lineLanterns: 0, // paper lanterns hung on the line toward getLineLanternsNeeded()
     lanternsHung: 0, // total hung this game (visual: Bram's ferry carries one downriver each time)
     workshopLit: false,
     workshopCool: 0,
@@ -518,15 +521,22 @@ function trackStoryProgress(game, ts) {
   ts.seenRank = ms.rankIndex;
 }
 
+/** Lanterns needed on the line for the next workshop visit (3 for the first, then +2 per visit, max 9). */
+export function getLineLanternsNeeded(ts) {
+  const entries = (ts && ts.workshopEntries) || 0;
+  return Math.min(LINE_LANTERNS_MAX, LINE_LANTERNS_REQUIRED + LINE_LANTERNS_STEP * entries);
+}
+
 /** Hang one paper lantern on the top-side lantern line (orbit or completed top lanes); 3 light the workshop. */
 function hangLantern(game, addScore, emitLabel) {
   const ts = game.tableState;
   if (game.miniBoard || game.deferredMiniBoard || ts.workshopLit || ts.workshopCool > 0) return;
-  ts.lineLanterns = Math.min(LINE_LANTERNS_REQUIRED, ts.lineLanterns + 1);
+  const need = getLineLanternsNeeded(ts);
+  ts.lineLanterns = Math.min(need, ts.lineLanterns + 1);
   ts.lanternsHung++;
   ts.ferryCargo = 1;
   addScore(150);
-  if (ts.lineLanterns >= LINE_LANTERNS_REQUIRED) {
+  if (ts.lineLanterns >= need) {
     ts.workshopLit = true;
     addScore(200);
     emitLabel('label.workshopLit', 200, XC, 150, true);
@@ -534,7 +544,7 @@ function hangLantern(game, addScore, emitLabel) {
     enqueueLanternCameo(ts, { char: 'lina', textKey: 'cameo.lantern.workshopLit' });
   } else {
     emitLabel('label.lanternHung', 150, XC, 150);
-    game.frameEvents.push({ kind: 'chime', step: ts.lineLanterns });
+    game.frameEvents.push({ kind: 'chime', step: Math.min(5, ts.lineLanterns) });
   }
 }
 

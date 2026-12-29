@@ -80,7 +80,10 @@ The three lanterns at the top of the playfield hang on a rope: the **lantern lin
   multibot run: the 'late' bot reached the lit workshop but rarely made the Bridge Ramp.)
 - During Festival Multiball or the parade, the workshop is deferred and opens at the next ramp or saucer shot in
   single-ball play (generic mini-board deferral); it is cleared at ball end.
-- After a visit the line rests for 15 s of real play.
+- After a visit the line rests for 40 s of real play (about one visit's length), and each later visit needs 2 more
+  lanterns (3, 5, 7, 9 max), like the classics' climbs; the three line lanterns then show the fraction and a small
+  "4/5" counter sits beside the right post. (Second retune, asked by the coordinator: with 3 lanterns every visit and
+  a 15 s rest the workshop took about a third of play time, which pushed tables.test #10 and #14 out of range.)
 - Lock progress for Festival Multiball moved fully to the three pips above the centre medallion and the saucer arrow.
 
 ## Second board: Lina's Workshop
@@ -95,7 +98,8 @@ inlanes end (pivot x 147 - 9): a funnel copied from the Moby deck ended 18 u out
 the ball over the right pivot, where flips could not free it (pinned by a test).
 Complete: +1800, a lock lantern for Festival Multiball, and one step on the current rank (rank 1 target, rank 2
 bridge, rank 3 orbit, rank 4 lane); rank 5 stays a pure Lantern Saucer rank. Exits: 'complete', 'timer' or 'drain'
-(a drain never costs a ball). Return: the Bridge Ramp exit point into the right inlane with a 2.5 s ball save; held
+(a drain never costs a ball). Return: down the reed-side (left) inlane onto the left flipper with a 2.5 s ball save (a right-inlane return fed
+the right flipper on every visit and pulled the classic outlane share below 40%); held
 flippers carry over without a spurious flip.
 
 ## Rules kept
