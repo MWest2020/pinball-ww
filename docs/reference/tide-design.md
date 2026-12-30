@@ -97,6 +97,7 @@ Story moments are detected in the table step from the mission state (no table co
 Reduced motion: no glide, bob or sway.
 
 ## Tests
+tests/unit/late-flip-r12.test.js: the late-flip catch. tests/unit/balance-tide.test.js: whole-game Classic balance.
 tests/unit/tide-r11.test.js: stage mapping and renderer path (cache, cap, fallback, reduced motion), every cameo
 moment and the chatter limit, the knock-to-grotto loop with rank tie-ins, grotto freeze/restore, held-flipper exit,
 2.5 s save, ball conservation on all exits, finale deferral, nudge decay, grotto VMAX and grid-drop physics, clam VMAX

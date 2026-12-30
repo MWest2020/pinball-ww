@@ -109,6 +109,7 @@ The main-board geometry is byte-identical to round 10 (a test pins its fingerpri
 Multiball and the Grand River Parade are unchanged. Other tables unchanged.
 
 ## Tests
+tests/unit/late-flip-r12.test.js: the late-flip catch. tests/unit/balance-lantern.test.js: whole-game Classic balance.
 tests/unit/lantern-r11.test.js: workshop declaration, freeze/restore, HUD en + nl, held-flipper exit, return save;
 ball conservation on every exit; multiball block, deferral and ball-end clearing; nudge/tilt decay; lantern line to
 workshop to 3 of 4 with rank tie-in; workshop VMAX, flipper and grid-drop trap checks; main-board geometry

@@ -75,6 +75,7 @@ No new collidable parts on the main board (geometry fingerprint tested against t
 unchanged, all shots, ranks and the finale reachable, the other five tables byte-identical in behaviour.
 
 ## Tests
+tests/unit/late-flip-r12.test.js: the late-flip catch. tests/unit/balance-atlas.test.js: whole-game Classic balance.
 tests/unit/atlas-r11.test.js: stage mapping + cache path + fallback + precache; cameo moments, rate limit, strings;
 sprite placement and reduced motion; dome winding, entry, rank tie-in, cool-down, cue; Orrery freeze/restore,
 held-flipper exit, ball conservation, deferral, nudge/tilt; Orrery VMAX + grid-drop physics; renderer mini path,
