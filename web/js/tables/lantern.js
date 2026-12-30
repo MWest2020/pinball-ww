@@ -19,6 +19,7 @@ import {
   createCameoState,
   enqueueCameo,
   stepCameo,
+  stepLateCatch,
 } from './common.js';
 import { STEP, XC } from '../physics.js';
 
@@ -66,6 +67,7 @@ export const WORKSHOP_FEED = Object.freeze({ x: 130, y: 196, vx: 150, vy: 110 })
 // Deterministic return down the reed-side (left) inlane onto the left flipper. (A right-inlane return, the Bridge
 // Ramp's drop point, fed the right flipper every visit and pulled the classic outlane share below 40%.)
 export const WORKSHOP_EXIT_KICK = Object.freeze({ x: 86, y: 728, vx: 0, vy: 340 });
+export const WORKSHOP_LATE_CATCHES = 2; // Bram fishes out a ball lost just after a flipper press, twice per visit
 export const WORKSHOP_HOLD_FALLBACK = Object.freeze({ x: 390, y: 350 });
 export const STORY_LINE_COOL_S = 25; // occasional signature-moment lines: at most one per 25 s of real play
 
@@ -340,8 +342,13 @@ LANTERN_TABLE.miniBoards = Object.freeze({
       ts.workshopEntries = (ts.workshopEntries || 0) + 1;
       enqueueLanternCameo(ts, { char: 'lina', textKey: 'cameo.lantern.workshopEnter' });
     },
-    step: (game, mb, events) => {
+    step: (game, mb, events, input) => {
       const st = mb.state;
+      stepLateCatch(game, mb, input, events, {
+        catches: WORKSHOP_LATE_CATCHES,
+        feed: WORKSHOP_FEED,
+        labelKey: 'label.workshopCatch',
+      });
       // 1. Put the folded paper back after a full bank
       if (st.foldResetTimer > 0) {
         st.foldResetTimer = Math.max(0, st.foldResetTimer - STEP);

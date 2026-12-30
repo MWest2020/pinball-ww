@@ -21,6 +21,7 @@ import {
   createCameoState,
   enqueueCameo,
   stepCameo,
+  stepLateCatch,
 } from './common.js';
 import { STEP, ARCH, XC } from '../physics.js';
 
@@ -78,6 +79,7 @@ export const ORRERY_COMET_ID = 'orreryComet';
 export const ORRERY_COMPLETE_BONUS = 6000;
 export const ORRERY_FEED = Object.freeze({ x: 118, y: 178, vx: 120, vy: 60 }); // drops in on the cog side: no task is given away
 export const ORRERY_FEED_SCOOP_COOL_S = 1.5; // the fed ball rolls past the sun saucer instead of into it
+export const ORRERY_LATE_CATCHES = 2; // Nox calls back a ball lost just after a flipper press, twice per visit
 export const OCCASIONAL_CAMEO_COOL_S = 25; // rate limit for the occasional signature-moment lines
 
 /** Queue a Star Atlas story character cameo (one at a time, deduplicated & bounded). */
@@ -459,8 +461,14 @@ ATLAS_TABLE.miniBoards = Object.freeze({
       game.frameEvents.push({ kind: 'chime', step: 4 });
       enqueueAtlasCameo(ts, { char: 'elin', textKey: 'cameo.atlas.orreryEnter' });
     },
-    step: (game, mb, events) => {
+    step: (game, mb, events, input) => {
       const st = mb.state;
+      stepLateCatch(game, mb, input, events, {
+        catches: ORRERY_LATE_CATCHES,
+        feed: ORRERY_FEED,
+        labelKey: 'label.orreryCatch',
+        scoopCoolS: ORRERY_FEED_SCOOP_COOL_S,
+      });
       // 1. Visual gear & spinner spin-down (drawn in atlas-draw.js; respects reduced motion there)
       if (st.gearVel > 0.04) {
         st.gearAngle += st.gearVel * STEP;

@@ -98,7 +98,8 @@ inlanes end (pivot x 147 - 9): a funnel copied from the Moby deck ended 18 u out
 the ball over the right pivot, where flips could not free it (pinned by a test).
 Complete: +1800, a lock lantern for Festival Multiball, and one step on the current rank (rank 1 target, rank 2
 bridge, rank 3 orbit, rank 4 lane); rank 5 stays a pure Lantern Saucer rank. Exits: 'complete', 'timer' or 'drain'
-(a drain never costs a ball). Return: down the reed-side (left) inlane onto the left flipper with a 2.5 s ball save (a right-inlane return fed
+(a drain never costs a ball). **Late flips (round 12):** a ball lost within 2 s of a flipper press is fished out by Bram and
+sent back in from the top ("Bram fishes you out"), twice per visit; without a press a drain still ends the visit. Return: down the reed-side (left) inlane onto the left flipper with a 2.5 s ball save (a right-inlane return fed
 the right flipper on every visit and pulled the classic outlane share below 40%); held
 flippers carry over without a spurious flip.
 
