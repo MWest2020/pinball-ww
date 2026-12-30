@@ -39,12 +39,13 @@ export const TIDE_CHAR_PORTRAITS = Object.freeze({
   okto: 'img/tide/char-okto.webp',
 });
 
-// On-board keyed sprites (Tamar from above facing up, Okto's giant clam). Pim and Okto plug in here as
-// seahorse: 'img/tide/sprite-tide-seahorse.webp' and octopus: 'img/tide/sprite-tide-octopus.webp' once that art lands
-// (tide-draw.js already draws them when present; until then the grotto shows their oval portraits).
+// On-board keyed sprites: Tamar from above facing up, Okto's giant clam, Pim the seahorse and Okto the octopus
+// (the last two landed in round 11's art pass; tide-draw.js falls back to their oval portraits while they load).
 export const TIDE_SPRITES = Object.freeze({
   turtle: 'img/tide/sprite-tide-turtle.webp',
   clam: 'img/tide/sprite-tide-clam.webp',
+  seahorse: 'img/tide/sprite-tide-seahorse.webp',
+  octopus: 'img/tide/sprite-tide-octopus.webp',
 });
 
 // Okto's giant clam: a round target high in the open upper-right pocket (right of the Kelp Spiral, inside the right

@@ -929,13 +929,13 @@ test('R11 tide #9: main-board clam physics: VMAX from every side without tunnell
   }
 });
 
-test('R11 tide #10: draw layer: real sprites wired (Tamar, clam), Pim and Okto as portraits until their art lands, shoal fish are fish sprites, no gradients, no shadowBlur, reduced motion stops idle motion, cues in en + nl', () => {
+test('R11 tide #10: draw layer: real sprites wired (Tamar, clam, Pim, Okto), portraits as the loading fallback, shoal fish are fish sprites, no gradients, no shadowBlur, reduced motion stops idle motion, cues in en + nl', () => {
   withFakeDom(() => {
     const g = makePlayingTide(4900);
     const glow = { warm: { id: 'warm' }, sea: { id: 'sea' }, tide: { id: 'tide' }, lantern: {} };
     const spr = {};
     for (const k of Object.keys(TIDE_SPRITES)) spr[k] = { ready: true, img: { id: k, naturalWidth: 300, naturalHeight: 300 } };
-    assert.deepEqual(Object.keys(TIDE_SPRITES).sort(), ['clam', 'turtle']);
+    assert.deepEqual(Object.keys(TIDE_SPRITES).sort(), ['clam', 'octopus', 'seahorse', 'turtle']);
     const chars = {};
     for (const k of Object.keys(TIDE_CHAR_PORTRAITS)) chars[k] = { ready: true, img: { id: `char-${k}`, naturalWidth: 300, naturalHeight: 300 } };
     g.tableState.grottoLit = true;
@@ -946,8 +946,8 @@ test('R11 tide #10: draw layer: real sprites wired (Tamar, clam), Pim and Okto a
       assert.equal(rec.shadowBlurUsed, false);
       assert.ok(rec.drawImages.some((d) => d.img === spr.turtle.img), 'Tamar glides on the main board');
       assert.ok(rec.drawImages.some((d) => d.img === spr.clam.img), 'the clam sprite is drawn');
-      assert.ok(rec.drawImages.some((d) => d.img === chars.pim.img), 'Pim rides the current (portrait until his sprite lands)');
-      assert.ok(rec.drawImages.some((d) => d.img === chars.okto.img), 'Okto peeks when the grotto is lit');
+      assert.ok(rec.drawImages.some((d) => d.img === spr.seahorse.img), 'Pim rides the current');
+      assert.ok(rec.drawImages.some((d) => d.img === spr.octopus.img), 'Okto peeks when the grotto is lit');
       assert.ok(rec.texts.some((x) => x.text === t(lang, 'hud.enterGrotto')));
     }
     // Without any sprites nothing breaks and the clam still shows (vector fallback)
@@ -966,8 +966,13 @@ test('R11 tide #10: draw layer: real sprites wired (Tamar, clam), Pim and Okto a
     assert.equal(recG.gradCalls, 0);
     assert.equal(recG.shadowBlurUsed, false);
     assert.ok(recG.drawImages.some((d) => d.img === spr.clam.img), 'grotto pearl clam');
-    assert.ok(recG.drawImages.some((d) => d.img === chars.okto.img), 'Okto by his pearls');
-    assert.ok(recG.drawImages.some((d) => d.img === chars.pim.img), 'Pim by his shell');
+    assert.ok(recG.drawImages.some((d) => d.img === spr.octopus.img), 'Okto by his pearls');
+    assert.ok(recG.drawImages.some((d) => d.img === spr.seahorse.img), 'Pim by his shell');
+    // Without the two character sprites (still loading) the grotto falls back to their oval portraits
+    const recP = { gradCalls: 0, shadowBlurUsed: false, drawImages: [], texts: [] };
+    drawTideGrottoDynamic(makeMockCtx(recP), g, g.miniBoard, 0.016, 2.0, false, glow, {}, { clam: spr.clam, turtle: spr.turtle }, {}, chars);
+    assert.ok(recP.drawImages.some((d) => d.img === chars.okto.img), 'Okto portrait fallback');
+    assert.ok(recP.drawImages.some((d) => d.img === chars.pim.img), 'Pim portrait fallback');
     const fish = getShoalFishSprites();
     assert.ok(fish && fish.normal);
     const fishDraws = recG.drawImages.filter((d) => d.img === fish.normal);
