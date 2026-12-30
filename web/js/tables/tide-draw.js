@@ -24,7 +24,7 @@ import {
 import { createFishSprite, FISH_SPRITE_W, FISH_SPRITE_H } from '../render.js';
 
 // Calm per-stage glaze strength (stage 1 is pale sand, stage 5 is already a night scene)
-export const TIDE_STAGE_GLAZE = Object.freeze([0.62, 0.56, 0.44, 0.38, 0.24, 0.3]);
+export const TIDE_STAGE_GLAZE = Object.freeze([0.62, 0.56, 0.44, 0.38, 0.14, 0.12]);
 export const TIDE_GROTTO_GLAZE = 0.5;
 export const TIDE_FALLBACK_GLAZE = 0.3;
 
