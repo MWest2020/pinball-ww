@@ -73,6 +73,10 @@ items:
     title: "One literary classic free (Mark 29 Dec) and a 'More tables coming' hint; Tide current fish redrawn as fish"
     status: done
     evidence: "PR #26: FREE_TABLES adds 'eighty' (waiting-on-mark issue #27: 80 Days or Alice), menu card 'More tables coming' / 'Binnenkort meer tafels' (no dates, no titles), tests/unit/r11a.test.js; CI fixed (it had never passed: Node 22 rejects a directory argument to --test)"
+  - id: originals-r12
+    title: "Round 12 follow-ups on the three original tables: Joris's plain scarf, Okto's Dutch captions fit, balance tests that do not hang on luck, a late flipper press can still finish the second board"
+    status: done
+    evidence: "PR #34: tests/unit/late-flip-r12.test.js, balance-{lantern,tide,atlas}.test.js, classic-balance.mjs; held-out seeds 71001-71030, second board finished per visit by the late bot: Lantern 0.00 to 0.32, Atlas 0.25 to 0.76, Tide 0.23 to 0.50"
   - id: quality-8
     title: Both reviewers at 8 on fun, feel and look (a goal, not a gate)
     status: todo

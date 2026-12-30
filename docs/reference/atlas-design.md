@@ -21,7 +21,8 @@ Finale Grand Solstice (dawn): both ramps for jackpots (shared finale rules).
 - Professor Elin: elderly, silver bun, brass spectacles, a star-embroidered shawl; kind and dry-witted. Portrait
   `img/atlas/char-elin.webp`; on the playfield `sprite-atlas-elin.webp` stands on a small brass ledge beside the
   Telescope scoop, right of it and above the right sling (352, 580, 84 u tall), with a slow sway.
-- Joris: about fourteen, eager, a pencil behind his ear, always one question ahead. Portrait `char-joris.webp`.
+- Joris: about fourteen, eager, a pencil behind his ear, always one question ahead. Portrait `char-joris.webp`. His scarf
+  is one plain colour, undyed wool; no stripes and no house or school colours (round 12).
 - Nox: a little owl. Portrait `char-nox.webp`; `sprite-atlas-owl.webp` perches beside the dome on the top side
   (176, 98), tilts toward the ball and hops a little while he speaks.
 All on-board sprites are non-collidable, drawn under the ball and clear of every target, scoop, bumper, top lane,
@@ -64,6 +65,8 @@ lower flippers, no outlanes, 36 s, complete any 3 of 4 tasks:
 The fed ball cannot drop into the sun saucer for its first 1.5 s and the saucer ejects steeply, so no task is
 given away on entry. Completion: 6000 points, the Star Jackpot grows by 300, all three characters speak, and the visit counts one step of
 the active rank (orbit for ranks 1 and 5, a lens target for 2, the missing ramp for 3, a Telescope fire for 4).
+A ball lost within 2 s of a flipper press is called back by Nox and drops in from the top again, twice per visit
+(round 12, "Nox calls you back").
 Exit by timer or drain never costs a ball: the ball comes back down the Orrery Ramp into the left inlane with a
 2.5 s ball save; the main board is frozen and restored exactly while away.
 
@@ -72,6 +75,7 @@ No new collidable parts on the main board (geometry fingerprint tested against t
 unchanged, all shots, ranks and the finale reachable, the other five tables byte-identical in behaviour.
 
 ## Tests
+tests/unit/late-flip-r12.test.js: the late-flip catch. tests/unit/balance-atlas.test.js: whole-game Classic balance.
 tests/unit/atlas-r11.test.js: stage mapping + cache path + fallback + precache; cameo moments, rate limit, strings;
 sprite placement and reduced motion; dome winding, entry, rank tie-in, cool-down, cue; Orrery freeze/restore,
 held-flipper exit, ball conservation, deferral, nudge/tilt; Orrery VMAX + grid-drop physics; renderer mini path,

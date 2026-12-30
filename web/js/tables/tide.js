@@ -15,6 +15,7 @@ import {
   createCameoState,
   enqueueCameo,
   stepCameo,
+  stepLateCatch,
 } from './common.js';
 import { STEP, XC } from '../physics.js';
 
@@ -68,6 +69,7 @@ export const GROTTO_DURATION_S = 38;
 export const GROTTO_TASKS_REQUIRED = 3; // any 3 of 4: Pearls, Anemones, Shoal, Pim's shell (later visits)
 export const GROTTO_FIRST_TASKS_REQUIRED = 2; // the first visit asks for any 2 of 4
 export const GROTTO_SAVE_S = 10; // Okto catches a draining ball during the first 10 s of a visit (re-fed from the top)
+export const GROTTO_LATE_CATCHES = 1; // ... and later in the visit once more, for a ball lost just after a flipper press
 export const GROTTO_SAVE_Y = 930; // below the flipper tips: a ball here cannot be flipped any more
 export const GROTTO_ANEMONE_HITS = 3;
 export const GROTTO_SHOAL_TASK_HITS = 2; // 2 fish drop targets guide the shoal (all 3 clears the bank for a bonus)
@@ -345,7 +347,7 @@ TIDE_TABLE.miniBoards = Object.freeze({
       game.frameEvents.push({ kind: 'chime', step: 4 });
       storyOrChatter(ts, 'toldGrottoEnter', { char: 'okto', textKey: 'cameo.tide.grottoEnter' });
     },
-    step: (game, mb, events) => {
+    step: (game, mb, events, input) => {
       const st = mb.state;
       // Okto catches a draining ball early in the visit and sends it back in from the top
       if (st.saveLeft > 0 && game.phase === 'playing' && !game.tilted) {
@@ -362,6 +364,11 @@ TIDE_TABLE.miniBoards = Object.freeze({
           events.push({ kind: 'label', key: 'label.grottoSave', points: 0, x: XC, y: 700, important: false });
         }
       }
+      stepLateCatch(game, mb, input, events, {
+        catches: GROTTO_LATE_CATCHES,
+        feed: GROTTO_FEED,
+        labelKey: 'label.grottoSave',
+      });
       if (st.pearlGlow > 0) st.pearlGlow = Math.max(0, st.pearlGlow - STEP);
       if (st.anemoneWake > 0) st.anemoneWake = Math.max(0, st.anemoneWake - STEP);
       if (st.shoalResetTimer > 0) {

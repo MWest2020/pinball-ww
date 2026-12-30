@@ -15,6 +15,7 @@ import {
   mirrorX,
 } from '../../web/js/physics.js';
 import { createGame, stepFixed } from '../../web/js/game.js';
+import { makeClassicBot } from './classic-balance.mjs';
 
 function runSteps(game, steps, input = {}) {
   const all = [];
@@ -810,133 +811,11 @@ test('earned Classic outlane save features activate only on completed bank/goal,
   }
 });
 
-test('classic outlane balance (>= 40 seeds whole-game: Lantern 40-55%/life>=40s/armed<=30%; Tide & Atlas 42-53%/life 45-90s/armed<=25%/ranks>=3), Tide calm progression (>= 1 finale/10 min), and calm score balance (Atlas within +-15% of Lantern & Tide)', (tCtx) => {
-  function makeBot() {
-    const st = { left: 0, right: 0, cool: { left: 0, right: 0 } };
-    return (g) => {
-      const inp = {};
-      for (const side of ['left', 'right']) {
-        if (st[side] > 0) {
-          st[side]--;
-          inp[side] = true;
-          if (st[side] === 0) st.cool[side] = 40;
-          continue;
-        }
-        if (st.cool[side] > 0) {
-          st.cool[side]--;
-          continue;
-        }
-        const p = g.world.geo.flippers.pivots[side];
-        for (const b of g.world.balls) {
-          if (b.layer || b.scoopId) continue;
-          const dx = side === 'left' ? b.x - p.x : p.x - b.x;
-          if (dx > -5 && dx < 100 && b.y > p.y - 75 && b.y < p.y + 5 && b.vy > -30) {
-            st[side] = 60;
-            inp[side] = true;
-            break;
-          }
-        }
-      }
-      if (g.tableState.telescopeActive && Math.floor(g.world.time * 4) % 3 === 0) {
-        inp.right = true;
-      }
-      return inp;
-    };
-  }
+// The whole-game Classic balance (outlane share, ball life, armed save, ranks) lives in balance-*.test.js.
+test('Tide calm progression (>= 1 finale/10 min) and calm score balance (Atlas within +-15% of Lantern & Tide)', (tCtx) => {
+  const makeBot = makeClassicBot;
 
-  // 1. Classic whole-game per-table balance over 40 seeds (seeds 101..140, cap 1500 s)
-  const CLASSIC_SEEDS = 40;
-  const CLASSIC_SEED_START = 101;
-  const MAX_GAME_SEC = 1500;
-  for (const tableId of ['lantern', 'tide', 'atlas']) {
-    let tableOutlane = 0;
-    let tableDrains = 0;
-    let armedSteps = 0;
-    let playSteps = 0;
-    const lives = [];
-    const ranksDone = [];
-    for (let s = CLASSIC_SEED_START; s < CLASSIC_SEED_START + CLASSIC_SEEDS; s++) {
-      const g = createGame(tableId, 'classic', { seed: s });
-      const bot = makeBot();
-      const r = createRng(s * 13);
-      const ox = g.world.geo.circles.find((c) => c.id === 'outpost-left').x;
-      let zone = 'centre';
-      let t0 = 0;
-      let ranksCompleted = 0;
-      const prevY = Object.create(null);
-      for (let i = 0; i < Math.round(MAX_GAME_SEC / STEP); i++) {
-        const inp = bot(g);
-        if (g.phase === 'ready') {
-          inp.pull = i % 200 < 60;
-          inp.pullAmount = r() * 0.7;
-        }
-        g.frameEvents = [];
-        const ev = stepFixed(g, inp);
-        if (g.phase === 'playing') {
-          playSteps++;
-          if (g.world.outlaneSaveLeft || g.world.outlaneSaveRight) armedSteps++;
-        }
-        for (const b of g.world.balls) {
-          const py = prevY[b.id] ?? b.y;
-          if (py < 800 && b.y >= 800 && b.layer === 0) {
-            zone =
-              b.x < ox + 2 || (b.x > mirrorX(ox) - 2 && b.x < LANE_X)
-                ? 'outlane'
-                : 'centre';
-          }
-          prevY[b.id] = b.y;
-        }
-        for (const e of ev) {
-          if (e.kind === 'missionComplete') ranksCompleted++;
-          if (e.kind === 'drain' && e.calm === false) {
-            tableDrains++;
-            if (zone === 'outlane') tableOutlane++;
-            lives.push(i * STEP - t0);
-            t0 = i * STEP;
-          }
-          if (e.kind === 'ballReady') t0 = i * STEP;
-        }
-        if (g.phase === 'gameover') break;
-      }
-      ranksDone.push(ranksCompleted);
-    }
-    lives.sort((a, b) => a - b);
-    ranksDone.sort((a, b) => a - b);
-    const median = lives[lives.length >> 1];
-    const outlaneRatio = tableDrains > 0 ? tableOutlane / tableDrains : 0;
-    const armedRatio = playSteps > 0 ? armedSteps / playSteps : 0;
-    const medRanks = ranksDone[ranksDone.length >> 1];
-    tCtx.diagnostic(
-      `classic ${tableId} (seeds ${CLASSIC_SEED_START}..${CLASSIC_SEED_START + CLASSIC_SEEDS - 1}): drains=${tableDrains} outlane=${(outlaneRatio * 100).toFixed(1)}% lifeMed=${median.toFixed(1)}s armed=${(armedRatio * 100).toFixed(1)}% ranksMed=${medRanks}`,
-    );
-    if (tableId === 'lantern') {
-      assert.ok(median >= 40, `${tableId}: classic bot median ball life must be >= 40 s, got ${median.toFixed(1)} s`);
-      assert.ok(
-        outlaneRatio >= 0.40 && outlaneRatio <= 0.55,
-        `${tableId}: classic outlane-drain ratio must be 40-55%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
-      );
-      assert.ok(
-        armedRatio <= 0.30,
-        `${tableId}: classic earned save armed time must be <= 30%, got ${(armedRatio * 100).toFixed(1)}%`,
-      );
-    } else {
-      assert.ok(
-        median >= 45 && median <= 90,
-        `${tableId}: classic bot median ball life must be 45-90 s, got ${median.toFixed(1)} s`,
-      );
-      assert.ok(
-        outlaneRatio >= 0.42 && outlaneRatio <= 0.53,
-        `${tableId}: classic outlane-drain ratio must be 42-53%, got ${(outlaneRatio * 100).toFixed(1)}% (${tableOutlane}/${tableDrains})`,
-      );
-      assert.ok(
-        armedRatio <= 0.25,
-        `${tableId}: classic earned save armed time must be <= 25%, got ${(armedRatio * 100).toFixed(1)}%`,
-      );
-      assert.ok(medRanks >= 3, `${tableId}: classic median completed ranks must be >= 3, got ${medRanks}`);
-    }
-  }
-
-  // 2. Calm bot play: Tide progression (>= 1 finale per 10 bot-min median over 10 seeds, flips >= 1/min)
+  // Calm bot play: Tide progression (>= 1 finale per 10 bot-min median over 10 seeds, flips >= 1/min)
   //    and Atlas score/min within +-15% of Lantern & Tide (>= 5 seeds per table)
   const scorePerMin = {};
   let tideFlipsPerMin = 0;

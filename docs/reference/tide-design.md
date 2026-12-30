@@ -57,7 +57,8 @@ the Tide; at High Tide the Kelp Spiral collects the growing Tide Jackpot. The lo
 Generic mini-board (`TIDE_TABLE.miniBoards.grotto`), Tide's exact lower flippers, no outlanes, own background
 (mini-tide-grotto.webp). Goal: **any 2 of 4 tasks on the first visit, 3 of 4 on later visits, in 38 s**; award
 3000 + Tide Jackpot +300. During the first 10 s of a visit Okto catches a draining ball and sends it back in from the
-top ("Okto catches you"). Grotto scoring is
+top ("Okto catches you"). After that he does so once more per visit, for a ball lost within 2 s of a flipper press
+(round 12, the shared `stepLateCatch`). Grotto scoring is
 about 2.5x the first build so a visit does not cost score per minute (calm bot: 267 pts/s inside, main board ~400).
 - **Collect the pearls:** the pearl clam saucer at the top centre between two rock posts (one capture).
 - **Wake the anemones:** two sleepy anemone bumpers on the right rock shelf, 3 hits.
@@ -96,6 +97,7 @@ Story moments are detected in the table step from the mission state (no table co
 Reduced motion: no glide, bob or sway.
 
 ## Tests
+tests/unit/late-flip-r12.test.js: the late-flip catch. tests/unit/balance-tide.test.js: whole-game Classic balance.
 tests/unit/tide-r11.test.js: stage mapping and renderer path (cache, cap, fallback, reduced motion), every cameo
 moment and the chatter limit, the knock-to-grotto loop with rank tie-ins, grotto freeze/restore, held-flipper exit,
 2.5 s save, ball conservation on all exits, finale deferral, nudge decay, grotto VMAX and grid-drop physics, clam VMAX

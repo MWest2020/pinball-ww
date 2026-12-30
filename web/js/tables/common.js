@@ -3,6 +3,7 @@
 // slingshots, top rollover lanes, and elevated ramp corridors (layer 1).
 
 import {
+  STEP,
   W,
   H,
   XL,
@@ -870,6 +871,40 @@ export function stepCameo(cameo, dt) {
   if (cameo.active.age >= cameo.active.duration) {
     cameo.active = cameo.queue.length > 0 ? cameo.queue.shift() : null;
   }
+}
+
+// Late-flip catch on a second board: a ball that slips away shortly after a flipper press is sent back in from the
+// top, so a late press can still finish the goal. A drain without a recent press ends the visit as before.
+export const LATE_CATCH_Y = 930; // below the flipper tips: a ball here cannot be flipped any more
+export const LATE_CATCH_WINDOW_S = 2; // seconds after the last flipper press in which a lost ball is still caught
+export const LATE_CATCH_SPREAD = 60; // u/s of sideways variation on the way back in
+
+/**
+ * Step the late-flip catch of the active second board (call it from the mini-board's `step`).
+ * `opts`: { catches: number per visit, feed: {x, y, vx, vy}, labelKey, scoopCoolS? }. Returns true on a catch.
+ */
+export function stepLateCatch(game, mb, input, events, opts) {
+  const lc = mb.lateCatch || (mb.lateCatch = { left: opts.catches, pressAge: Infinity });
+  lc.pressAge += STEP;
+  if (game.phase !== 'playing' || game.tilted) return false;
+  const pressed =
+    (input && input.left && !game.prevInput.left) || (input && input.right && !game.prevInput.right);
+  if (pressed) lc.pressAge = 0;
+  if (lc.left <= 0 || lc.pressAge > LATE_CATCH_WINDOW_S) return false;
+  const b = game.world.balls[0];
+  if (!b || b.layer !== 0 || b.scoopId || b.y <= LATE_CATCH_Y || b.vy <= 0) return false;
+  b.x = opts.feed.x;
+  b.y = opts.feed.y;
+  // A little spread, so the second try is not a replay of the first
+  b.vx = opts.feed.vx + (game.rand() - 0.5) * LATE_CATCH_SPREAD;
+  b.vy = opts.feed.vy;
+  b.rampId = null;
+  b.gate = true;
+  if (opts.scoopCoolS) b.scoopCool = game.world.time + opts.scoopCoolS;
+  lc.left--;
+  lc.pressAge = Infinity; // the next catch needs a new press
+  events.push({ kind: 'label', key: opts.labelKey, points: 0, x: XC, y: 700, important: false });
+  return true;
 }
 
 /** Clear active and queued cameos (e.g. at gameover). */
