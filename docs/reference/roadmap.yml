@@ -77,9 +77,9 @@ items:
     title: Both reviewers at 8 on fun, feel and look (a goal, not a gate)
     status: todo
   - id: name
-    title: Final app name (agy's working title "Stillwater Pinball" is not decided)
-    status: todo
-    blocked_by: mark
+    title: Final app name
+    status: done
+    evidence: "Mark (mail, 30 Dec 2026): \"Once Upon a Pinball\"; renamed in the web build, the Android and iOS wrappers and store-prep.md (round 11); package id work.westerweel.pinball kept"
   - id: trailer
     title: 20-30 s trailer made by Mark in Flow from the prompt pack
     status: todo

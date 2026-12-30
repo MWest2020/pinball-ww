@@ -6,8 +6,8 @@ as it is: no build step. The gate for the full version is active only in this ap
 
 | | |
 | --- | --- |
-| Package | `work.westerweel.pinball` (working id, see store-prep.md) |
-| Name on the phone | `Pinball (working title)` |
+| Package | `work.westerweel.pinball` (kept, see store-prep.md) |
+| Name on the phone | `Once Upon a Pinball` |
 | minSdk / target | 24 (Android 7.0) / 36 |
 | Plugins | `@capacitor/app` (back button, pause on leaving), `cordova-plugin-purchase` (Google Play Billing) |
 | Permissions | `INTERNET` (Capacitor's default; the app's CSP still allows only its own files) and `BILLING` (the plugin) |

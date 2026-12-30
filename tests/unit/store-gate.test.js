@@ -286,10 +286,10 @@ test('no network and no tracking in the unlock code; noindex and a strict CSP st
   assert.equal(new Set(ids).size, ids.length, 'every id in index.html once');
 });
 
-test('the Capacitor wrapper: neutral app id, working-title name, web/ shipped as it is', () => {
+test('the Capacitor wrapper: app id work.westerweel.pinball, the name Once Upon a Pinball, web/ shipped as it is', () => {
   const cfg = JSON.parse(fs.readFileSync(new URL('../../capacitor.config.json', import.meta.url), 'utf8'));
   assert.equal(cfg.appId, 'work.westerweel.pinball');
-  assert.equal(cfg.appName, 'Pinball (working title)');
+  assert.equal(cfg.appName, 'Once Upon a Pinball');
   assert.equal(cfg.webDir, 'web');
   assert.equal(cfg.android.webContentsDebuggingEnabled, false);
   const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
