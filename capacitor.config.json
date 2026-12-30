@@ -1,6 +1,6 @@
 {
   "appId": "work.westerweel.pinball",
-  "appName": "Pinball (working title)",
+  "appName": "Once Upon a Pinball",
   "webDir": "web",
   "android": {
     "allowMixedContent": false,
